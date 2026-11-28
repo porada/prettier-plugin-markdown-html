@@ -209,6 +209,58 @@ function createPriorPlugin(
 	};
 }
 
+function createPluginReusingOpeningTag(
+	parser: (typeof MARKDOWN_PARSER_NAMES)[number],
+	tagName: string
+): { plugin: Plugin; preparedLeaves: AST.Node[] } {
+	const nativePrinter = markdownPrinters.mdast;
+	const preparedLeaves: AST.Node[] = [];
+
+	function reuseOpeningTag(parent: AST.Node): boolean {
+		return (
+			parent.children?.some((node, index, children) => {
+				if (
+					node.type !== 'html' ||
+					!node.value?.startsWith(`<${tagName}`)
+				) {
+					return reuseOpeningTag(node);
+				}
+
+				const shared = Object.assign(preparedLeaves[0] ?? node, node);
+
+				children[index] = shared;
+				preparedLeaves.push(shared);
+				return true;
+			}) ?? false
+		);
+	}
+
+	const plugin: Plugin = {
+		parsers: { [parser]: { ...markdownParsers[parser] } },
+		printers: {
+			mdast: {
+				...nativePrinter,
+				async preprocess(ast, options) {
+					const root = (await nativePrinter.preprocess!(
+						ast,
+						options
+					)) as AST.RootNode;
+
+					if (!reuseOpeningTag(root)) {
+						throw new TypeError(
+							`Expected an opening ${tagName} tag`
+						);
+					}
+
+					return root;
+				},
+			},
+		},
+	};
+
+	return { plugin, preparedLeaves };
+}
+
 test('composes native parser preprocess hooks', async () => {
 	const nativePreprocess = markdownParsers.markdown.preprocess;
 
@@ -3801,6 +3853,75 @@ test.each([
 		const output = await format(input, options);
 
 		expect(output).toBe(`See ${openingTag}read</a> now.\n`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('recomputes inline tag layout when a compatible printer reuses a node with different options', async () => {
+	const input =
+		'foo <select   name="bar" id="pick"><option>baz</option></select> qux\n';
+	const { plugin, preparedLeaves } = createPluginReusingOpeningTag(
+		'markdown',
+		'select'
+	);
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [plugin, pluginMarkdownHTML],
+		printWidth: 32,
+		tabWidth: 4,
+	};
+	const secondOptions = { ...options, singleAttributePerLine: true };
+	const fresh = createPluginReusingOpeningTag('markdown', 'select');
+	const expectedOutput = await format(input, {
+		...secondOptions,
+		plugins: [fresh.plugin, pluginMarkdownHTML],
+	});
+
+	const first = await format(input, {
+		...options,
+		singleAttributePerLine: false,
+	});
+	const output = await format(input, secondOptions);
+
+	expect(preparedLeaves).toHaveLength(2);
+	expect(preparedLeaves[1]).toBe(preparedLeaves[0]);
+	expect(first).not.toBe(expectedOutput);
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, secondOptions)).resolves.toBe(output);
+});
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'lets prose wrap before a reused tag in a task item with the `%s` parser',
+	async (parser) => {
+		const paragraph = 'Some long text here <div class="a">hi</div>\n';
+		const task =
+			'- [ ] Some long text here <div class="a" title="hello">hi</div>\n';
+		const { plugin, preparedLeaves } = createPluginReusingOpeningTag(
+			parser,
+			'div'
+		);
+		const fresh = createPluginReusingOpeningTag(parser, 'div');
+		const options = {
+			parser,
+			plugins: [plugin, pluginMarkdownHTML],
+			printWidth: 35,
+			proseWrap: 'always' as const,
+			tabWidth: 4,
+		};
+		const expectedOutput = await format(task, {
+			...options,
+			plugins: [fresh.plugin, pluginMarkdownHTML],
+		});
+
+		await format(paragraph, { ...options, printWidth: 25 });
+		const output = await format(task, options);
+
+		expect(preparedLeaves).toHaveLength(2);
+		expect(preparedLeaves[1]).toBe(preparedLeaves[0]);
+		expect(expectedOutput).toBe(
+			'- [ ] Some long text here\n      <div class="a" title="hello">hi</div>\n'
+		);
+		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);
 	}
 );

@@ -43,6 +43,12 @@ type TagPosition = {
 	following: string;
 };
 
+// Original values and types of separators kept unbroken before inline HTML
+type UnbrokenSeparators = WeakMap<
+	AST.Node,
+	{ node: AST.Node; type: string | undefined; value: string | undefined }
+>;
+
 const CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>$/i;
 
 // The syntax of a table delimiter row after its indentation: cells of hyphens
@@ -60,8 +66,7 @@ const EMBEDDED_ATTRIBUTE_PATTERN = /\s(?:on[a-z][\w:-]*|style)\s*=/i;
 const MARKDOWN_STRUCTURE_PATTERN =
 	/^(?:>|#{1,6}(?:[\t ]|$)|`{3}|~{3}|[*+-](?:[\t ]|$)|\d{1,9}[).](?:[\t ]|$)|[*_](?:[\t ]*[*_]){2,}[\t ]*$|=+[\t ]*$|[\t :|-]*-[\t :|-]*$)/;
 
-// Maximum rounds of paragraph layout before reporting that the tags’ layouts
-// haven’t stabilized
+// Maximum layout rounds before reporting that inline tags failed to settle
 const MAX_LAYOUT_ROUNDS = 8;
 
 // The syntax tree format whose printer updates and removes HTML before printing
@@ -75,19 +80,6 @@ const MEASUREMENT_PREFIXES = ['', '\u0301'];
 const OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
 
 const TAB_STOP = 4;
-
-// The cache records whether Prettier breaks each tag at any width with content,
-// but not without it
-const brokenByContent = new WeakMap<AST.Node, boolean>();
-
-// Inline HTML whose separator from the content before it can no longer break
-const unbreakableBefore = new WeakSet<AST.Node>();
-
-// Those separators as they were, so a paragraph can take them back
-const unbrokenSeparators = new WeakMap<
-	AST.Node,
-	{ node: AST.Node; type: string | undefined; value: string | undefined }
->();
 
 /**
  * Formats the inline HTML of one paragraph, heading, or table cell without
@@ -104,14 +96,15 @@ export default async function formatInlineHTML(
 	const values = new Map<AST.HTMLNode, string>();
 	const closingTags = new Map<string, string>();
 	const singleLineOptions = getSingleLineOptions(options);
+	const unbrokenSeparators: UnbrokenSeparators = new WeakMap();
 
 	for (const fragment of fragments) {
 		if (!fragment.isSingleLine) {
-			keepOffLineStart(fragment, layout, options);
+			keepOffLineStart(fragment, layout, options, unbrokenSeparators);
 		}
 	}
 
-	await releaseParagraphJoins(fragments, layout, options);
+	await releaseParagraphJoins(fragments, layout, options, unbrokenSeparators);
 
 	for (const fragment of fragments) {
 		const { node } = fragment;
@@ -128,7 +121,13 @@ export default async function formatInlineHTML(
 	}
 
 	if (layout) {
-		await layOutParagraph(fragments, layout, values, options);
+		await layOutParagraph(
+			fragments,
+			layout,
+			values,
+			options,
+			unbrokenSeparators
+		);
 	}
 
 	for (const fragment of fragments) {
@@ -151,7 +150,8 @@ export default async function formatInlineHTML(
 async function releaseParagraphJoins(
 	fragments: ReadonlyArray<AST.Fragment>,
 	layout: AST.InlineLayout | undefined,
-	options: ParserOptions
+	options: ParserOptions,
+	unbrokenSeparators: UnbrokenSeparators
 ): Promise<void> {
 	const joined = fragments
 		.map(({ node }) => node)
@@ -160,9 +160,9 @@ async function releaseParagraphJoins(
 	if (
 		layout !== undefined &&
 		joined.length > 0 &&
-		!(await printsAsOneParagraph(layout, options))
+		!(await printsAsOneParagraph(layout, options, unbrokenSeparators))
 	) {
-		releaseUnbroken(joined);
+		releaseUnbroken(joined, unbrokenSeparators);
 	}
 }
 
@@ -172,7 +172,8 @@ async function releaseParagraphJoins(
  */
 async function printsAsOneParagraph(
 	layout: AST.InlineLayout,
-	options: ParserOptions
+	options: ParserOptions,
+	unbrokenSeparators: UnbrokenSeparators
 ): Promise<boolean> {
 	const literals = findParagraphLiterals(layout.paragraph);
 	const values = literals.filter(isHTMLNode).map(({ value }) => value);
@@ -181,6 +182,7 @@ async function printsAsOneParagraph(
 		literals,
 		new Map(),
 		options,
+		unbrokenSeparators,
 		true
 	);
 	const printed =
@@ -208,7 +210,8 @@ async function layOutParagraph(
 	fragments: ReadonlyArray<AST.Fragment>,
 	layout: AST.InlineLayout,
 	values: Map<AST.HTMLNode, string>,
-	options: ParserOptions
+	options: ParserOptions,
+	unbrokenSeparators: UnbrokenSeparators
 ): Promise<void> {
 	const tags = fragments.filter(
 		({ node }) => values.has(node) && OPENING_TAG_PATTERN.test(node.value)
@@ -216,9 +219,16 @@ async function layOutParagraph(
 	const singleLines = new Map(
 		tags.map(({ node }) => [node, values.get(node)!])
 	);
+	// Reuse content-dependent break decisions across rounds with these options
+	const brokenByContent = new WeakMap<AST.Node, boolean>();
 	const layouts = new Map<string, string | undefined>();
 	let changedTag: AST.Fragment | undefined;
-	let printed = await measureParagraph(layout, values, options);
+	let printed = await measureParagraph(
+		layout,
+		values,
+		options,
+		unbrokenSeparators
+	);
 
 	for (let round = 0; round < MAX_LAYOUT_ROUNDS; round += 1) {
 		const updates = new Map<AST.HTMLNode, string>();
@@ -245,7 +255,8 @@ async function layOutParagraph(
 						singleLines.get(fragment.node)!,
 						position,
 						layout,
-						options
+						options,
+						brokenByContent
 					)
 				);
 			}
@@ -268,10 +279,14 @@ async function layOutParagraph(
 			const previousPrinted = printed;
 
 			values.set(fragment.node, value);
-			printed = await measureParagraph(layout, values, options);
+			printed = await measureParagraph(
+				layout,
+				values,
+				options,
+				unbrokenSeparators
+			);
 
-			// A layout that keeps the paragraph from reading as one paragraph
-			// would start Markdown structure
+			// A new Markdown block would split the paragraph
 			if (previousPrinted.measurement && !printed.measurement) {
 				layouts.set(key!, undefined);
 				values.set(fragment.node, previousValue);
@@ -288,10 +303,14 @@ async function layOutParagraph(
 				values.set(node, value);
 			}
 
-			printed = await measureParagraph(layout, values, options);
+			printed = await measureParagraph(
+				layout,
+				values,
+				options,
+				unbrokenSeparators
+			);
 
-			// Later rounds lay out one tag at a time to find any layout that
-			// starts Markdown structure
+			// Trying tags one by one reveals which layout starts a new block
 			if (!printed.measurement) {
 				for (const node of updates.keys()) {
 					values.set(node, singleLines.get(node)!);
@@ -321,13 +340,16 @@ async function layOutParagraph(
 /**
  * Keeps a whitespace separator from breaking its line.
  */
-function keepUnbroken(separator: AST.Node, before: AST.Node): void {
+function keepUnbroken(
+	separator: AST.Node,
+	before: AST.Node,
+	unbrokenSeparators: UnbrokenSeparators
+): void {
 	unbrokenSeparators.set(before, {
 		node: separator,
 		type: separator.type,
 		value: separator.value,
 	});
-	unbreakableBefore.add(before);
 	separator.value = ' ';
 	// Prettier’s Markdown printer may render a `whitespace` node as a line
 	// break, but never a `text` node
@@ -338,14 +360,16 @@ function keepUnbroken(separator: AST.Node, before: AST.Node): void {
  * Restores the separators kept unbroken before some inline HTML, so the HTML
  * takes plain Prettier’s line breaks again.
  */
-function releaseUnbroken(nodes: ReadonlyArray<AST.Node>): void {
+function releaseUnbroken(
+	nodes: ReadonlyArray<AST.Node>,
+	unbrokenSeparators: UnbrokenSeparators
+): void {
 	for (const node of nodes) {
 		const separator = unbrokenSeparators.get(node)!;
 
 		separator.node.type = separator.type;
 		separator.node.value = separator.value;
 		unbrokenSeparators.delete(node);
-		unbreakableBefore.delete(node);
 	}
 }
 
@@ -357,7 +381,8 @@ function releaseUnbroken(nodes: ReadonlyArray<AST.Node>): void {
 async function measureParagraph(
 	layout: AST.InlineLayout,
 	values: ReadonlyMap<AST.HTMLNode, string>,
-	options: ParserOptions
+	options: ParserOptions,
+	unbrokenSeparators: UnbrokenSeparators
 ): Promise<PrintedParagraph> {
 	const literals = findParagraphLiterals(layout.paragraph);
 	const htmlNodes = literals.filter(isHTMLNode);
@@ -374,7 +399,13 @@ async function measureParagraph(
 				)
 			: literals;
 	const allHTMLNodes = allLiterals.filter(isHTMLNode);
-	const paragraph = buildParagraphText(layout, allLiterals, values, options);
+	const paragraph = buildParagraphText(
+		layout,
+		allLiterals,
+		values,
+		options,
+		unbrokenSeparators
+	);
 
 	if (paragraph === undefined) {
 		return { changesReading: false, measurement: undefined };
@@ -397,7 +428,7 @@ async function measureParagraph(
 						: -1,
 					unbreakableIndexes: new Set(
 						htmlNodes.flatMap((node, index) =>
-							unbreakableBefore.has(node) ? [index] : []
+							unbrokenSeparators.has(node) ? [index] : []
 						)
 					),
 					unbreakableSpace,
@@ -810,6 +841,7 @@ function buildParagraphText(
 	literals: ReadonlyArray<AST.Node>,
 	values: ReadonlyMap<AST.HTMLNode, string>,
 	options: ParserOptions,
+	unbrokenSeparators: UnbrokenSeparators,
 	isRejected = false
 ): { text: string; unbreakableSpace: string } | undefined {
 	const sliced = sliceMarkdownSource(
@@ -860,7 +892,7 @@ function buildParagraphText(
 			between = between.replace(/^[\t\n ]+/, unbreakableSpace);
 		}
 
-		if (!hasRemovals && node && unbreakableBefore.has(node)) {
+		if (!hasRemovals && node && unbrokenSeparators.has(node)) {
 			between = between.replace(/[\t\n ]+$/, unbreakableSpace);
 		}
 
@@ -943,7 +975,8 @@ async function formatTagAt(
 	html: string,
 	position: TagPosition,
 	layout: AST.InlineLayout,
-	options: ParserOptions
+	options: ParserOptions,
+	brokenByContent: WeakMap<AST.Node, boolean>
 ): Promise<string | undefined> {
 	const tagName = OPENING_TAG_PATTERN.exec(html)![1]!;
 	const needsContentCheck =
@@ -953,7 +986,8 @@ async function formatTagAt(
 
 	// Prettier lays out unknown tags inline. Match the original name’s width
 	const layoutTagName =
-		needsContentCheck && (await isBrokenByContent(fragment, html, options))
+		needsContentCheck &&
+		(await isBrokenByContent(fragment, html, options, brokenByContent))
 			? 'x'.repeat(tagName.length)
 			: tagName;
 	const sensitivity =
@@ -1002,7 +1036,8 @@ async function formatTagAt(
 async function isBrokenByContent(
 	fragment: AST.Fragment,
 	html: string,
-	options: ParserOptions
+	options: ParserOptions,
+	brokenByContent: WeakMap<AST.Node, boolean>
 ): Promise<boolean> {
 	let isBroken = brokenByContent.get(fragment.node);
 
@@ -1260,7 +1295,8 @@ function getSingleLineOptions(options: ParserOptions): ParserOptions {
 function keepOffLineStart(
 	fragment: AST.Fragment,
 	layout: AST.InlineLayout | undefined,
-	options: ParserOptions
+	options: ParserOptions,
+	unbrokenSeparators: UnbrokenSeparators
 ): void {
 	// Continuation lines indented four columns or more past the container’s
 	// content edge, as after a task item’s checkbox, stay in the paragraph in
@@ -1312,7 +1348,7 @@ function keepOffLineStart(
 		(separator.includes('\n') ||
 			(options.proseWrap === 'always' && /^[\t ]+$/.test(separator)))
 	) {
-		keepUnbroken(separatorNode, fragment.node);
+		keepUnbroken(separatorNode, fragment.node, unbrokenSeparators);
 	}
 }
 
