@@ -1251,7 +1251,7 @@ describe('Inline HTML', () => {
 		const input =
 			'foo <select   class="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"> <option>bar</option></select>\n';
 		const expectedOutput =
-			'foo <select class="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"> <option\n    >bar</option></select>\n';
+			'foo <select class="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"> <option>bar</option></select>\n';
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 

@@ -1,24 +1,45 @@
-import type { Options, ParserOptions } from 'prettier';
+import type { Doc, Options, ParserOptions } from 'prettier';
 import type { AST } from '../types/index.d.ts';
 import * as prettier from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { reportFormatterFailure } from '../report-error/index.ts';
 
 /**
- * Formats an HTML fragment, letting the plugin’s fragment options override
- * Prettier’s matching options.
+ * Formats HTML with fragment options overriding their Prettier counterparts.
  */
 export default async function formatHTML(
 	text: string,
 	options?: Options | ParserOptions,
-	position?: AST.Point
+	position?: AST.Point,
+	precedingColumns = 0
 ): Promise<string> {
 	const htmlOptions = getHTMLOptions(options);
 
 	try {
-		const formatted = await prettier.format(text, htmlOptions);
+		if (precedingColumns === 0) {
+			const formatted = await prettier.format(text, htmlOptions);
+			return formatted.trim();
+		}
 
-		return formatted.trim();
+		// Add the occupied columns after HTML layout so Prettier can’t move the
+		// start of the tag off the line or narrow its continuation lines
+		const { __debug } = prettier as unknown as {
+			__debug: {
+				printDocToString: (
+					doc: Doc,
+					options: Options
+				) => Promise<{ formatted: string }>;
+				printToDoc: (text: string, options: Options) => Promise<Doc>;
+			};
+		};
+		const doc = await __debug.printToDoc(text, htmlOptions);
+		const prefix = 'x'.repeat(precedingColumns);
+		const { formatted } = await __debug.printDocToString(
+			[prefix, doc],
+			htmlOptions
+		);
+
+		return formatted.slice(prefix.length).trim();
 	} catch (error: unknown) {
 		reportFormatterFailure({
 			cause: error,

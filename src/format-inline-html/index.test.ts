@@ -218,6 +218,7 @@ test.each([
 
 test('measures the spaces inside a multiline code span before an opening tag', async () => {
 	const options = {
+		htmlWhitespaceSensitivity: 'strict' as const,
 		parser: 'markdown',
 		plugins: [pluginMarkdownHTML],
 		printWidth: 32,
@@ -225,6 +226,7 @@ test('measures the spaces inside a multiline code span before an opening tag', a
 		tabWidth: 4,
 	};
 	const input = 'Run `git\n      status` <p>ready now</p>\n';
+
 	const output = await format(input, options);
 
 	expect(output).toBe('Run `git       status` <p\n    >ready now</p>\n');

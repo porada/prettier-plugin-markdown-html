@@ -2,8 +2,7 @@
 // closing tags, and self-closing syntax closes any element
 export const FOREIGN_TAG_NAMES: ReadonlySet<string> = new Set(['math', 'svg']);
 
-// The characters that Prettier’s HTML lexer reads as whitespace, as a regular
-// expression character class body
+// Prettier’s HTML whitespace characters for use inside a regex character class
 export const HTML_WHITESPACE = String.raw`\t-\x20\u00a0`;
 
 // A comment that Prettier’s Markdown printer honors as an ignore directive

@@ -32,16 +32,14 @@ type PrintedParagraph = {
 	// Whether the paragraph no longer reads as one paragraph once Prettier
 	// prints it, where measuring it outside its container can show that
 	changesReading: boolean;
-	// The layout when the print still reads as one paragraph containing the
-	// original HTML
+	// Layout if the print still reads as one paragraph with the original HTML
 	measurement: Measurement | undefined;
 };
 
 type TagPosition = {
 	// Columns before the tag on its line, from the paragraph’s content edge
 	column: number;
-	// Text that stands in for the content after the tag, through Prettier’s
-	// next break opportunity
+	// Text after the tag up to the next place Prettier can break the line
 	following: string;
 };
 
@@ -733,8 +731,7 @@ function findAttachedContent(
 
 		content += text;
 
-		// Only whitespace may stand between the content and the element’s own
-		// closing tag
+		// A gap before the element’s own closing tag must be whitespace
 		if (offset + text.length < start) {
 			const isBeforeOwnClosingTag =
 				isClosingTag &&
@@ -876,10 +873,9 @@ function buildParagraphText(
 		previous = node;
 	}
 
-	// A lazy continuation line of equals signs stays paragraph text in GFM, but
-	// would underline a heading without the paragraph’s container. Prettier
-	// escapes such a line when it prints the paragraph, except after a hard
-	// line break
+	// A line of equals signs can be plain text in a GFM container but underline
+	// a heading outside it. Prettier escapes that lazy continuation unless it
+	// follows a hard line break
 	return {
 		text: text
 			.replace(/^[\t ]+/, '')
@@ -944,22 +940,36 @@ async function formatTagAt(
 ): Promise<string | undefined> {
 	const tagName = OPENING_TAG_PATTERN.exec(html)![1]!;
 
-	// An unknown tag name of the same length gives the probe inline layout
-	const probeName = (await isBrokenByContent(fragment, html, options))
+	// Prettier lays out unknown tags inline. Match the original name’s width
+	const layoutTagName = (await isBrokenByContent(fragment, html, options))
 		? 'x'.repeat(tagName.length)
 		: tagName;
-	const prefix = 'x'.repeat(position.column);
+	const sensitivity =
+		options.htmlFragmentWhitespaceSensitivity ??
+		options.htmlWhitespaceSensitivity ??
+		'css';
+	const layoutSensitivity =
+		sensitivity === 'ignore' ||
+		(sensitivity === 'css' && layoutTagName === tagName)
+			? sensitivity
+			: 'strict';
+	// When the HTML printer can move the tag to its own line, add the preceding
+	// columns to the document only after building it
+	const prefix =
+		layoutSensitivity === 'strict' ? 'x'.repeat(position.column) : '';
 	const printWidth =
 		typeof options.htmlFragmentPrintWidth === 'number'
 			? options.htmlFragmentPrintWidth
 			: options.printWidth;
-	const formatted = await formatProbe(
+	const formatted = await formatTagInContext(
 		fragment,
-		`<${probeName}${html.slice(tagName.length + 1)}`,
+		`<${layoutTagName}${html.slice(tagName.length + 1)}`,
 		prefix,
 		position.following,
 		Math.max(printWidth - layout.contentEdge, 1),
-		options
+		options,
+		layoutSensitivity,
+		layoutSensitivity === 'strict' ? 0 : position.column
 	);
 	const end = formatted?.startsWith(`${prefix}<`)
 		? findTagEnd(formatted, prefix.length)
@@ -969,7 +979,7 @@ async function formatTagAt(
 			? /* v8 ignore next -- @preserve */ undefined
 			: keepInParagraph(formatted!.slice(prefix.length, end), layout);
 
-	return tag?.replace(`<${probeName}`, `<${tagName}`);
+	return tag?.replace(`<${layoutTagName}`, `<${tagName}`);
 }
 
 /**
@@ -985,7 +995,7 @@ async function isBrokenByContent(
 	let isBroken = brokenByContent.get(fragment.node);
 
 	if (isBroken === undefined) {
-		const withContent = await formatProbe(
+		const withContent = await formatTagInContext(
 			fragment,
 			html,
 			'',
@@ -993,7 +1003,7 @@ async function isBrokenByContent(
 			Number.POSITIVE_INFINITY,
 			options
 		);
-		const withoutContent = await formatProbe(
+		const withoutContent = await formatTagInContext(
 			fragment,
 			html,
 			'',
@@ -1014,22 +1024,24 @@ async function isBrokenByContent(
 }
 
 /**
- * Formats an opening tag with the supplied text and width. Strict whitespace
- * sensitivity keeps the surrounding text attached to the tag.
+ * Formats an opening tag with surrounding text at the given width. Strict
+ * whitespace sensitivity keeps the Markdown text attached to the tag.
  */
-async function formatProbe(
+async function formatTagInContext(
 	fragment: AST.Fragment,
 	html: string,
 	before: string,
 	after: string,
 	printWidth: number,
-	options: ParserOptions
+	options: ParserOptions,
+	whitespaceSensitivity: 'css' | 'ignore' | 'strict' = 'strict',
+	precedingColumns = 0
 ): Promise<string | undefined> {
 	const tagName = OPENING_TAG_PATTERN.exec(html)![1]!;
-	const probeOptions = {
+	const fragmentOptions = {
 		...options,
 		htmlFragmentPrintWidth: printWidth,
-		htmlFragmentWhitespaceSensitivity: 'strict',
+		htmlFragmentWhitespaceSensitivity: whitespaceSensitivity,
 	};
 
 	const closingTag =
@@ -1037,8 +1049,9 @@ async function formatProbe(
 
 	return formatHTML(
 		`${before}${html}${after}${closingTag}`,
-		probeOptions,
-		fragment.node.position?.start
+		fragmentOptions,
+		fragment.node.position?.start,
+		precedingColumns
 	);
 }
 

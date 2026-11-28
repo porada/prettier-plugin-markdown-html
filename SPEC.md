@@ -364,7 +364,7 @@ The asterisks below appear on the page. Joining the opening `a` tag to the text 
 
 Prettier formats Markdown between raw tags. Inside an HTML block, neither an added blank line nor a collapsed layout may activate Markdown syntax.
 
-Prettier’s HTML formatter applies its whitespace directives, its rules for preformatted elements, and the effective `htmlWhitespaceSensitivity` setting. With `css` or `strict`, it accounts for spacing between inline items. With `ignore`, it may change that spacing. [Embedded languages](#embedded-languages) and source protected by an [ignore directive](#ignore-directives) follow their own formatting rules.
+Prettier’s HTML formatter applies its whitespace directives, its rules for preformatted elements, and the effective `htmlWhitespaceSensitivity` setting. With `css` or `strict`, it accounts for spacing between inline items. With `ignore`, it may change that spacing. A whitespace directive applies to an inline tag only when the directive and tag share an HTML fragment. [Embedded languages](#embedded-languages) and source protected by an [ignore directive](#ignore-directives) follow their own formatting rules.
 
 The plugin uses the HTML formatter’s result and keeps comments where the formatter places them. If the indentation, container prefixes, or line joins the plugin adds around that result would change any text or whitespace inside `pre` or [opaque content](#comments-scripts-preformatted-text), it rejects the region. The plugin introduces no comments, wrappers, markers, or escapes to control parsing or indentation.
 

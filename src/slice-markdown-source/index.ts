@@ -17,8 +17,7 @@ const LIST_MARKER_PATTERN = /^(?:[*+-]|\d{1,9}[).])/;
 
 const TAB_STOP = 4;
 
-// The source of each HTML block that a document was read with, from the content
-// edge of its containers
+// Each HTML block’s original text measured from its container’s content edge
 const htmlBlockTexts = new WeakMap<AST.Node, string>();
 
 /**

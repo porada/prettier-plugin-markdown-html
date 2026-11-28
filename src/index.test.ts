@@ -3746,6 +3746,239 @@ test('supports `htmlFragmentWhitespaceSensitivity`', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each([
+	{
+		htmlWhitespaceSensitivity: 'css',
+		markdownOptions: {},
+		mode: 'default sensitivity',
+	},
+	{
+		htmlWhitespaceSensitivity: 'ignore',
+		markdownOptions: {
+			htmlFragmentWhitespaceSensitivity: 'ignore',
+			htmlWhitespaceSensitivity: 'strict',
+		},
+		mode: 'fragment `ignore` over `strict`',
+	},
+	{
+		htmlWhitespaceSensitivity: 'strict',
+		markdownOptions: {
+			htmlFragmentWhitespaceSensitivity: 'strict',
+			htmlWhitespaceSensitivity: 'ignore',
+		},
+		mode: 'fragment `strict` over `ignore`',
+	},
+	{
+		htmlWhitespaceSensitivity: 'ignore',
+		markdownOptions: { htmlWhitespaceSensitivity: 'ignore' },
+		mode: 'inherited `ignore`',
+	},
+] as const)(
+	'lays out inline opening tags with $mode',
+	async ({ htmlWhitespaceSensitivity, markdownOptions }) => {
+		const input = "See <a href='manual' target='_blank'>read</a> now.\n";
+		const sharedOptions = {
+			bracketSameLine: true,
+			printWidth: 40,
+			singleAttributePerLine: true,
+			tabWidth: 4,
+		};
+		const options = {
+			...sharedOptions,
+			...markdownOptions,
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
+		const html = await format(input, {
+			...sharedOptions,
+			htmlWhitespaceSensitivity,
+			parser: 'html',
+		});
+		const [openingTag] = /<a[^>]*>/.exec(html)!;
+
+		const output = await format(input, options);
+
+		expect(output).toBe(`See ${openingTag}read</a> now.\n`);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('accounts for preceding prose and the container when wrapping an inline opening tag with whitespace sensitivity set to `ignore`', async () => {
+	const input = "> See <a href='manual' target='_blank'>read</a> now.\n";
+	const options = {
+		bracketSameLine: true,
+		htmlFragmentPrintWidth: 38,
+		htmlWhitespaceSensitivity: 'ignore' as const,
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+		printWidth: 80,
+		tabWidth: 4,
+	};
+
+	const output = await format(input, options);
+
+	expect(output).toBe(
+		'> See <a\n>     href="manual"\n>     target="_blank">read</a> now.\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each([
+	{
+		attribute: 'srcset',
+		input: '<img srcset="thumb.png 1x, preview.png 2x, full.png 3x" alt="Preview" /> text.\n',
+		output: '<img\n    srcset="thumb.png 1x, preview.png 2x, full.png 3x"\n    alt="Preview"\n/> text.\n',
+	},
+	{
+		attribute: 'style',
+		input: '<span style="color: red; background-color: blue; font-weight: bold" title="x">styled</span> text.\n',
+		output: '<span\n    style="color: red; background-color: blue; font-weight: bold"\n    title="x">styled</span> text.\n',
+	},
+])(
+	'uses the full continuation width for `$attribute` with whitespace sensitivity set to `ignore`',
+	async ({ input, output: expectedOutput }) => {
+		const before = 'The quick brown fox jumps over the lazy dog and then ';
+		const options = {
+			htmlWhitespaceSensitivity: 'ignore' as const,
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+			printWidth: 80,
+			tabWidth: 4,
+		};
+
+		const output = await format(before + input, options);
+
+		expect(output).toBe(before + expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('rejoins a wrapped inline button’s closing bracket with CSS whitespace sensitivity', async () => {
+	const input =
+		'Click <button type="button" class="btn btn-primary" title="Save">Save changes</button> to continue.\n';
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+		printWidth: 50,
+		tabWidth: 4,
+	};
+
+	const output = await format(input, options);
+
+	expect(output).toBe(
+		'Click <button\n    type="button"\n    class="btn btn-primary"\n    title="Save">Save changes</button> to continue.\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
+test.each([
+	{ output: '<button>Save changes now</button>', tag: 'button' },
+	{ output: '<span\n    >Save changes now</span>', tag: 'span' },
+])(
+	'uses native CSS whitespace sensitivity for a bare `$tag` tag',
+	async ({ output: expectedTag, tag }) => {
+		const before = 'Some text before the long sentence ';
+		const after = ' after text.\n';
+		const input = `${before}<${tag}>Save changes now</${tag}>${after}`;
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+			printWidth: 40,
+			tabWidth: 4,
+		};
+
+		const output = await format(input, options);
+
+		expect(output).toBe(before + expectedTag + after);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each(['parser', 'printer'] as const)(
+	'reports a configured HTML %s failure during inline layout',
+	async (hook) => {
+		const input =
+			'Read the examples and review the basics: <span   class="example" title="Open guide">guide</span> now.\n';
+		const failingHTML =
+			'<span class="example" title="Open guide">xxxxx</span>';
+		const error = new Error('Cannot lay out the opening tag');
+		const { html: parser } = pluginHTML.parsers;
+		const { html: printer } = pluginHTML.printers;
+		const plugin: Plugin = {
+			parsers: {
+				html: {
+					...parser,
+					parse(text, options) {
+						if (
+							hook === 'parser' &&
+							text === failingHTML &&
+							options.printWidth === 64
+						) {
+							throw error;
+						}
+
+						return parser.parse(text, options);
+					},
+				},
+			},
+			printers: {
+				html: {
+					...printer,
+					print(path, options, print, args) {
+						if (
+							hook === 'printer' &&
+							path.isRoot &&
+							options.originalText === failingHTML &&
+							options.printWidth === 64
+						) {
+							throw error;
+						}
+
+						return printer.print(path, options, print, args);
+					},
+				},
+			},
+		};
+		const options = {
+			htmlFragmentPrintWidth: 64,
+			htmlFragmentWhitespaceSensitivity: 'ignore' as const,
+			htmlWhitespaceSensitivity: 'strict' as const,
+			parser: 'markdown' as const,
+			plugins: [plugin, pluginMarkdownHTML],
+			printWidth: 80,
+		};
+		const diagnostic =
+			'(1:42). Prettier can’t format this HTML:\n\nCannot lay out the opening tag';
+
+		const expectedOutput = await format(input, {
+			...options,
+			plugins: [plugin],
+		});
+
+		const result = await formatWithNotices(input, options);
+
+		expect(result).toStrictEqual({
+			notices: [
+				[
+					`[prettier-plugin-markdown-html] Skipped HTML formatting ${diagnostic}`,
+				],
+			],
+			output: expectedOutput,
+		});
+
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+
+		await expect(
+			format(input, options)
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (1:42). Prettier can’t format this HTML:\n\nCannot lay out the opening tag]`
+		);
+	}
+);
+
 test('formats newline-only files as empty', async () => {
 	const input = '\n';
 	const options = {
