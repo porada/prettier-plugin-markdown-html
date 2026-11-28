@@ -1576,38 +1576,43 @@ test.each(MARKDOWN_PARSER_NAMES)(
 	}
 );
 
-test.each(
-	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-		[
-			{
-				input: '<!-- foo -->\n<!-- bar -->\n',
-				output: '<!-- foo -->\n<!-- bar -->\n',
-			},
-			{
-				input: '<!-- foo --><div   >bar</div>\n<!-- baz -->\n',
-				output: '<!-- foo -->\n<div>bar</div>\n<!-- baz -->\n',
-			},
-			{
-				input: '<div></div><div>\n<!-- foo -->\n\n</div>\n',
-				output: '<div></div>\n<div>\n  <!-- foo -->\n\n</div>\n',
-			},
-			{
-				input: '<!-- prettier-ignore --><div>\n<!-- foo -->\n\n</div>\n',
-				output: '<!-- prettier-ignore --><div>\n<!-- foo -->\n\n</div>\n',
-			},
-		].map((row) => ({ ...row, parser }))
-	)
-)(
-	'keeps stable controls around consecutive comments, leading elements, and ignore directives formatted with the `$parser` parser',
-	async ({ input, output: expectedOutput, parser }) => {
+test.each(MARKDOWN_PARSER_NAMES)(
+	'preserves consecutive comments with the `%s` parser',
+	async (parser) => {
+		const input = '<!-- Comment 1 -->\n<!-- Comment 2 -->\n';
 		const options = { parser, plugins: [pluginMarkdownHTML] };
 
 		const result = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual({ notices: [], output: expectedOutput });
+		expect(result).toStrictEqual({ notices: [], output: input });
+	}
+);
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				input: '<!-- Comment 1 --><div   >foo</div>\n<!-- Comment 2 -->\n',
+				output: '<!-- Comment 1 -->\n<div>foo</div>\n<!-- Comment 2 -->\n',
+			},
+			{
+				input: '<div></div><div>\n<!-- Comment -->\n\n</div>\n',
+				output: '<div></div>\n<div>\n  <!-- Comment -->\n\n</div>\n',
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'formats HTML around comments and leading elements with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser }) => {
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+		const expectedResult = { notices: [], output: expectedOutput };
+
+		const result = await formatWithNotices(input, options);
+
+		expect(result).toStrictEqual(expectedResult);
 		await expect(
 			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual({ notices: [], output: expectedOutput });
+		).resolves.toStrictEqual(expectedResult);
 	}
 );
 
@@ -2209,6 +2214,129 @@ test.each([
 		).resolves.toStrictEqual(expectedResult);
 	}
 );
+
+test.each([
+	{
+		input: "<!-- prettier-ignore --><div>\n\nSee  the <a href='guide.md'>guide</a>.\n\n</div>\n",
+		kind: 'closes in a later HTML block',
+		reason: 'An ignore directive covers only part of this `<div>` element. Keep the whole element inside or outside the ignored source.',
+	},
+	{
+		input: "<!-- prettier-ignore --><div>\n\nSee  the <a href='guide.md'>guide</a>.\n\n<p   >More details</p>\n",
+		kind: 'stays open to the end of the container',
+		reason: 'Close `<div>` with `</div>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
+	},
+])(
+	'reports a partially ignored element that $kind',
+	async ({ input, reason }) => {
+		const baseline = {
+			parser: 'markdown' as const,
+			printWidth: 80,
+			tabWidth: 4,
+		};
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const expectedOutput = await format(input, baseline);
+		const expectedResult = {
+			notices: [
+				[
+					`[prettier-plugin-markdown-html] Skipped HTML formatting (1:25). ${reason}`,
+				],
+			],
+			output: expectedOutput,
+		};
+
+		const result = await formatWithNotices(input, options);
+
+		expect(result).toStrictEqual(expectedResult);
+		await expect(
+			formatWithNotices(result.output, options)
+		).resolves.toStrictEqual(expectedResult);
+
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+
+		await expect(
+			format(input, options)
+		).rejects.toThrowErrorMatchingSnapshot();
+	}
+);
+
+test('silences a rejection fully covered by an HTML ignore directive', async () => {
+	const html = '<div><![CDATA[example]]></div>\n';
+	const input = `<!-- prettier-ignore -->${html}`;
+	const baseline = { parser: 'markdown' as const };
+	const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+	const expectedOutput = await format(input, baseline);
+
+	vi.stubEnv('PRETTIER_DEBUG', '1');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+
+	await expect(format(input, options)).resolves.toBe(expectedOutput);
+	await expect(
+		format(html, options)
+	).rejects.toThrowErrorMatchingInlineSnapshot(
+		`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (1:6). This region contains a CDATA section, which the plugin doesn’t support.]`
+	);
+});
+
+test.each([
+	{
+		input: 'Intro.\n\n<!-- prettier-ignore --><p   align="center">text\n',
+		place: 'at the end of the document',
+	},
+	{
+		input: '- <!-- prettier-ignore --><p   align="center">text\n- Next item\n',
+		place: 'at the end of a list item',
+	},
+])(
+	'silences a rejection when an HTML ignore directive covers the final block $place',
+	async ({ input }) => {
+		const baseline = { parser: 'markdown' as const };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const expectedOutput = await format(input, baseline);
+
+		const result = await formatWithNotices(input, options);
+
+		expect(result).toStrictEqual({
+			notices: [],
+			output: expectedOutput,
+		});
+
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+	}
+);
+
+test('silences a rejection in the final ignored block when Prettier adds a trailing newline', async () => {
+	const input = 'Intro.\n\n<!-- prettier-ignore --><p   align="center">text';
+	const baseline = { parser: 'markdown' as const };
+	const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+	const expectedOutput = await format(input, baseline);
+
+	const result = await formatWithNotices(input, options);
+
+	expect(result).toStrictEqual({ notices: [], output: expectedOutput });
+
+	vi.stubEnv('PRETTIER_DEBUG', '1');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+
+	const output = await format(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
 
 test('rejects a region that an ignore comment covers without a notice when the comment would join the next block', async () => {
 	const options = {

@@ -28,8 +28,8 @@ type HTMLNode = {
 
 type Matching = {
 	elements: Regions.Element[];
-	// The elements open after each HTML block, by the block’s position in the
-	// container’s children, outermost first
+	// Elements still open after each block, outermost first, indexed by the
+	// block’s position among the container’s children
 	openElementsAfter: Array<{ elements: Regions.Element[]; index: number }>;
 	unpairedClosingTags: Regions.ClosingTag[];
 };
@@ -227,10 +227,9 @@ export async function matchRawTags(
 }
 
 /**
- * Reads an HTML block with its enclosing elements as context and returns the
- * elements still open at its end. Earlier blocks’ elements require explicit
- * closing tags, as do self-closing HTML elements. A parse failure preserves the
- * existing matches.
+ * Returns the elements still open after parsing an HTML block in context.
+ * Elements opened in earlier blocks and self-closing HTML elements need
+ * explicit closing tags. If parsing fails, earlier matches stay intact.
  */
 async function readBlockStructure(
 	fragment: Regions.Fragment,
@@ -264,8 +263,7 @@ async function readBlockStructure(
 	}
 
 	let offset = 0;
-	// Where the closing tags of self-closing elements of the block start in the
-	// parsed HTML
+	// Closing tag offsets for self-closing elements in the parsed HTML
 	const selfClosedTagOffsets = new Set<number>();
 
 	for (const token of fragment.tokens) {
@@ -393,8 +391,8 @@ async function readBlockStructure(
 
 /**
  * Finds regions in this container and its nested containers. The supplied
- * ancestors are raw elements open around the container. Returns the regions that
- * belong to no region within this container.
+ * ancestors are raw elements open around the container. Returns the regions
+ * that belong to no region within this container.
  */
 async function findContainerRegions(
 	container: Regions.Container,
@@ -441,8 +439,8 @@ async function findContainerRegions(
 		inlineMatchings.set(inline, inlineMatching);
 
 		// A browser reads everything after a raw text element or `pre` that its
-		// paragraph leaves open as the element’s text, so the region runs to the
-		// end of the container
+		// paragraph leaves open as the element’s text, so the region runs to
+		// the end of the container
 		if (leftOpen.length > 0) {
 			spans.push([inline.index, children.length]);
 
@@ -558,8 +556,8 @@ async function findContainerRegions(
 
 		// The region that runs from a paragraph, heading, or table cell to the
 		// end of the container starts there, after the table cells before it.
-		// When the run starts earlier, an enclosing element’s region takes in the
-		// run, so the cells before share its decision
+		// When the run starts earlier, an enclosing element’s region takes in
+		// the run, so the cells before share its decision
 		if (
 			firstLeftOpen &&
 			parent === getRunRegion(inline.index) &&

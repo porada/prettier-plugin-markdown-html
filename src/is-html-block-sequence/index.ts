@@ -31,8 +31,7 @@ const HTML_DECLARATION_PATTERN = /^<![A-Za-z]/;
 // An opening tag’s name at the start of HTML
 const HTML_OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
 
-// The reference renderer treats these tags as block tags, unlike Prettier’s
-// Markdown parser
+// Only the reference renderer treats these names as block tags
 const HTML_REFERENCE_ONLY_BLOCK_TAG_NAMES = new Set(['source']);
 
 // Opening tags of these elements start blocks that continue across blank lines,
@@ -92,8 +91,7 @@ export default function isHTMLBlockSequence(
 }
 
 /**
- * Checks whether a line can interrupt a paragraph with an HTML block in the
- * reference renderer.
+ * Checks whether a line starts an HTML block that interrupts a GFM paragraph.
  */
 export function canInterruptParagraph(line: string): boolean {
 	return readHTMLBlockStart(line, false)?.interruptsParagraph === true;
@@ -194,8 +192,7 @@ export function findBlockStartLines(text: string): number[] {
 }
 
 /**
- * Reads text as HTML blocks and blank lines, noting the first line that doesn’t
- * read that way.
+ * Reads HTML blocks and blank lines until it encounters other Markdown.
  */
 function readHTMLBlocks(text: string): {
 	blockStartLines: number[];

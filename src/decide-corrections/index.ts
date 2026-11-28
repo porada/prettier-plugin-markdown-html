@@ -1,11 +1,11 @@
 import type { AST, Regions } from '../types/index.d.ts';
 import findDocumentRegions, {
 	findElementEnd,
+	findEndFragment,
 } from '../find-document-regions/index.ts';
 import isVoidTag from '../is-void-tag/index.ts';
 
-// The source range of each HTML ignore directive and the element it protects,
-// for each document
+// Ranges where an HTML ignore directive silences notices in its own fragment
 const htmlIgnoredRanges = new WeakMap<
 	Regions.Document,
 	Array<[number, number]>
@@ -60,11 +60,37 @@ export default async function decideCorrections(
 	const initial = await findDocumentRegions(document);
 	const regions = listRegions(initial.regions);
 	const directiveTargets = findIgnoreDirectiveTargets(document);
-	const directiveRanges = findHTMLIgnoredRanges(
-		document,
+	const directiveRanges: Array<[number, number]> = [];
+	const localDirectiveRanges: Array<[number, number]> = [];
+
+	for (const { element, start } of matchTargetElements(
 		directiveTargets,
 		regions
-	);
+	)) {
+		const range: [number, number] = [
+			start,
+			findElementEnd(element, document),
+		];
+
+		directiveRanges.push(range);
+
+		const { fragment } = element.opening;
+		const endFragment = findEndFragment(element);
+
+		if (endFragment === fragment) {
+			localDirectiveRanges.push(range);
+		} else if (endFragment === undefined && fragment.isBlock) {
+			// An unclosed target extends to the container’s end. Its ignore
+			// directive can only silence a rejection within this HTML block
+			localDirectiveRanges.push([
+				start,
+				fragment.node.position!.end.offset!,
+			]);
+		}
+	}
+
+	htmlIgnoredRanges.set(document, localDirectiveRanges);
+
 	const ignoredRanges = mergeRanges(directiveRanges);
 	const ignoredClosingTags = new Set(
 		directiveTargets.flatMap(({ isAttributeDirective, target }) =>
@@ -73,8 +99,6 @@ export default async function decideCorrections(
 				: []
 		)
 	);
-
-	htmlIgnoredRanges.set(document, directiveRanges);
 
 	return {
 		closingTags: decideVoidClosingTags(
@@ -255,25 +279,6 @@ function getForeignContent(region: Regions.Region): ForeignContent {
  */
 function findOpenEnd({ endTag }: Regions.Element): number {
 	return endTag ? endTag.position.offset! : Number.POSITIVE_INFINITY;
-}
-
-/**
- * Finds the source range of each HTML ignore directive and the element it
- * protects, in source order of the directives. Each range runs from the
- * directive to where the element’s source ends, which is the end of its
- * container if nothing closes it.
- */
-function findHTMLIgnoredRanges(
-	document: Regions.Document,
-	targets: ReadonlyArray<DirectiveTarget>,
-	regions: ReadonlyArray<Regions.Region>
-): Array<[number, number]> {
-	return matchTargetElements(targets, regions).map(
-		({ element, start }): [number, number] => [
-			start,
-			findElementEnd(element, document),
-		]
-	);
 }
 
 /**

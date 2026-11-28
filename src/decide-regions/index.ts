@@ -19,13 +19,7 @@ import renderRegionHTML, {
 	locateHTMLOffset,
 } from '../render-region-html/index.ts';
 
-// A region whose layout can’t preserve the document: the plugin’s layout check
-// fails, Prettier’s Markdown parser no longer reads a fragment of the formatted
-// document in its source role, an HTML block of the formatted document takes in
-// the Markdown that Prettier prints on the next line, formatting would move an
-// ignore comment to a line of its own where it would protect part of an
-// element on the next pass, or no unused character can mark the region’s
-// fragments during the role check
+// Why the plugin can’t preserve or verify a region’s layout in Markdown
 type LayoutProblem =
 	| {
 			// The plugin’s layout error
@@ -63,8 +57,7 @@ export type RegionDecisions = {
 	// The element that each HTML ignore directive protects, with where the
 	// directive starts, read from the source before any formatting
 	htmlIgnoreTargets: Array<{ element: Regions.Element; start: number }>;
-	// The problem that rejects each rejected region, from the acceptance rules or
-	// from the region’s formatting and layout
+	// Why each region was rejected during acceptance, formatting, or layout
 	problems: Map<Regions.Region, Rejection>;
 	// HTML nodes that corrections remove from the current layout: inline
 	// fragments and HTML blocks left without content
@@ -256,8 +249,8 @@ export function listContainerAncestors(
 }
 
 /**
- * Finds the innermost region whose source contains a point, among the given regions
- * and the regions nested in them.
+ * Finds the innermost region whose source contains a point, among the given
+ * regions and the regions nested in them.
  */
 export function findRegionAt(
 	regions: ReadonlyArray<Regions.Region>,

@@ -306,13 +306,23 @@ test('rejects HTML paragraphs that their HTML blocks leave open before footnote 
 	});
 });
 
-test('acknowledges elements that close in HTML that a Markdown ignore directive protects when an HTML ignore directive protects the whole element', async () => {
+test('reports an element whose opening and closing blocks have separate ignore directives', async () => {
 	const input =
 		'<!-- prettier-ignore --><DIV   class="foo">\n\nbar\n\n<!-- prettier-ignore -->\n</DIV>\n';
+	const expectedOutput = await format(input, {
+		...FORMAT_OPTIONS,
+		plugins: [],
+	});
 
-	await expect(formatWithNotices(input)).resolves.toStrictEqual({
-		notices: [],
-		output: input,
+	const result = await formatWithNotices(input);
+
+	expect(result).toStrictEqual({
+		notices: [
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:25). An ignore directive covers only part of this `<DIV>` element. Keep the whole element inside or outside the ignored source.',
+			],
+		],
+		output: expectedOutput,
 	});
 });
 

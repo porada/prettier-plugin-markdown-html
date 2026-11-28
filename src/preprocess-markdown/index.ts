@@ -63,8 +63,7 @@ const MAX_LIST_NUMBER = 999_999_999;
 export const formattedHTMLNodes = new WeakSet<AST.Node>();
 
 /**
- * Reports regions whose layout fails, so formatting can start again with those
- * regions rejected.
+ * Identifies regions to reject before retrying Markdown layout.
  */
 class RegionLayoutError extends Error {
 	readonly rejections: ReadonlyArray<{
@@ -89,8 +88,8 @@ class RegionLayoutError extends Error {
 }
 
 /**
- * Formats raw HTML region by region and reports rejected regions as notices. The
- * optional printer checks whether each fragment keeps its source role.
+ * Formats raw HTML region by region and reports rejected regions as notices.
+ * The optional printer checks whether each fragment keeps its source role.
  */
 export default async function preprocessMarkdown(
 	root: AST.Node,
@@ -132,15 +131,14 @@ export default async function preprocessMarkdown(
 		} catch (error: unknown) {
 			const { problems } = decisions;
 
-			// A failure that no accepted region can explain isn’t an HTML problem
+			// Only failures tied to a region can be handled by retrying layout
 			if (!(error instanceof RegionLayoutError)) {
 				throw error;
 			}
 
 			restoreNodes(snapshots);
 
-			// One that rejects no further region would fail again the same way,
-			// so the remaining accepted regions are rejected with it
+			// Reject the remaining regions if a retry would fail the same way
 			const isRepeated = error.rejections.every(({ region }) =>
 				problems.has(region)
 			);
@@ -192,9 +190,8 @@ async function checkRoles(
 	for (;;) {
 		const sentinels = createRoleSentinels(decisions, excluded);
 
-		// Without sentinels, the role check can’t locate any fragment, so every
-		// region it would check falls back to plain Prettier. The trial print
-		// still runs, so an error that Prettier raises comes first
+		// Without sentinels, the affected regions fall back to plain Prettier.
+		// Print first so Prettier can report its own error if printing fails
 		if (sentinels.size === 0) {
 			await print(root, sentinels);
 
@@ -217,8 +214,7 @@ async function checkRoles(
 	].parse(printed.text, { originalText: '' } as ParserOptions)) as AST.Node;
 	const changedBlocks = findChangedBlocks(decisions, formattedRoot, printed);
 
-	// A changed block can take in later fragments, which get another check
-	// once the block is rejected
+	// Check roles on the next pass. A changed block can absorb later fragments
 	if (changedBlocks.length > 0) {
 		return changedBlocks;
 	}
@@ -310,8 +306,7 @@ async function layOutDocument(
 }
 
 /**
- * Applies closing tag corrections to accepted regions and removes inline nodes
- * they leave empty.
+ * Corrects closing tags in accepted regions and removes emptied inline nodes.
  */
 function applyClosingTagCorrections(
 	root: AST.RootNode,
@@ -366,8 +361,8 @@ function replaceClosingTags(
 }
 
 /**
- * Describes why a region’s formatting or layout failed. The error’s own location
- * in the original Markdown applies when it lies in the region.
+ * Describes why a region’s formatting or layout failed. The error’s own
+ * location in the original Markdown applies when it lies in the region.
  */
 function describeLayoutFailure(
 	error: unknown,
@@ -827,8 +822,7 @@ function collectIgnoredNodes(root: AST.RootNode): {
 		}
 	}
 
-	// Prettier honors ignore ranges only at the document root, and only when
-	// they’re closed
+	// Only closed ignore ranges at the document root take effect
 	let rangeStart: number | undefined;
 
 	for (const [index, child] of root.children.entries()) {

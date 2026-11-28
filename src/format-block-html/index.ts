@@ -15,8 +15,7 @@ import isRawTextTag from '../is-raw-text-tag/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 
-// A line containing only closing tags, as Prettier prints for elements whose
-// closing tags were omitted
+// Prettier can print omitted closing tags together on a line of their own
 const CLOSING_TAGS_LINE_PATTERN =
 	/^[\t ]*(?:<\/[a-z][^\s/<>]*[\t ]*>[\t ]*)+$/i;
 
@@ -275,8 +274,8 @@ function findCommentEnd(
 }
 
 /**
- * Joins a skeleton’s pieces into the HTML that Prettier formats, closing the raw
- * ancestors at the end.
+ * Joins a skeleton’s pieces into the HTML that Prettier formats, closing the
+ * raw ancestors at the end.
  */
 function renderSkeleton(scope: AST.BlockScope, skeleton: Skeleton): string {
 	const lines = skeleton.pieces.map((piece) => piece.text);
@@ -724,8 +723,7 @@ function findTakenInContent(
 	node: AST.HTMLNode,
 	values: ReadonlyMap<AST.HTMLNode, string>
 ): TakenInContent | undefined {
-	// If the source fragment already ends in such a block, nothing follows it
-	// on the next line
+	// If the source block already continues, it can’t absorb a new sibling here
 	if (
 		!endsInContinuingBlock(values.get(node)!) ||
 		endsInContinuingBlock(readHTMLBlockText(node))
@@ -832,8 +830,7 @@ async function finishFragment(
 }
 
 /**
- * Checks whether a comment is an ignore or attribute ignore directive that
- * Prettier’s HTML printer honors.
+ * Checks for ignore and attribute ignore directives in HTML comments.
  */
 function isHTMLIgnoreDirective(comment: string): boolean {
 	const value = comment.slice(4, -3).trim();
@@ -1328,8 +1325,7 @@ function checkHTMLBlocks(
 	) {
 		reportUnsafeLayout({
 			position: node.position?.start,
-			// The formatted HTML still forms blocks, but one has a different
-			// end condition
+			// A block still forms, but its end condition has changed
 			reason: isOnlyLeftOpen
 				? /* v8 ignore next -- @preserve */ 'After formatting, this HTML block would remain open in GitHub Flavored Markdown and include the Markdown that follows.'
 				: 'After formatting, GitHub Flavored Markdown would no longer recognize this as an HTML block, and some of its content would be interpreted as Markdown.',
@@ -1349,8 +1345,8 @@ function reportMisplacedMarkdown(scope: AST.BlockScope): never {
 }
 
 /**
- * Checks whether an HTML node is an HTML block of an accepted region. Prettier’s
- * other HTML blocks are left to its Markdown formatter.
+ * Checks whether an HTML node is an HTML block of an accepted region.
+ * Prettier’s other HTML blocks are left to its Markdown formatter.
  */
 function isFragment(
 	scope: Pick<AST.BlockScope, 'blockFragments'>,

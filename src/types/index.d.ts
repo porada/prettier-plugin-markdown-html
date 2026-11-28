@@ -100,15 +100,13 @@ declare module 'prettier' {
 
 export namespace AST {
 	export type BlockScope = {
-		// Prettier ignore comments that protect nodes, including both ends of
-		// each ignored range
+		// Ignore comments for nodes and for both ends of ignored ranges
 		activeIgnoreComments: ReadonlySet<Node>;
 		ancestors: string[];
 		// The HTML blocks of accepted regions
 		blockFragments: ReadonlySet<Node>;
 		children: Node[];
-		// Whether the container’s end also ends an HTML block left open as its
-		// last child
+		// Whether the last child’s HTML block ends with its container
 		endsOpenBlocks: boolean;
 		formattedNodes: WeakSet<Node>;
 		ignoredNodes: ReadonlySet<Node>;
@@ -130,8 +128,7 @@ export namespace AST {
 		// including checkbox width and list continuation indentation
 		contentEdge: number;
 		paragraph: Node;
-		// Inline HTML that corrections removed from the paragraph, whose source
-		// the layout leaves out
+		// Inline HTML omitted from layout after corrections remove it
 		removedNodes?: ReadonlyArray<HTMLNode>;
 	};
 
@@ -351,9 +348,9 @@ export namespace Regions {
 	};
 
 	// Why a region doesn’t qualify for formatting, at the first point in source
-	// order that shows it. When Prettier can’t parse or format the region’s HTML,
-	// the cause is Prettier’s error. Acceptance checks only the parse, and the
-	// formatting of each region decides whether formatting throws
+	// order that shows it. When Prettier can’t parse or format the region’s
+	// HTML, the cause is Prettier’s error. Acceptance checks only the parse,
+	// and the formatting of each region decides whether formatting throws
 	export type Problem =
 		| {
 				cause: unknown;

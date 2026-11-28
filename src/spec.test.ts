@@ -1,5 +1,7 @@
 import type { Options, Plugin } from 'prettier';
+import type { AST } from './types/index.d.ts';
 import { format } from 'prettier';
+import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from './index.ts';
 
@@ -4429,22 +4431,25 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 			],
 		},
 		{
-			context: 'that covers the entire region',
+			context: 'at the start of a region',
 			input: '<!-- prettier-ignore --><details   open>\n\nRun `prettier --write .` to format the project.\n\n</details>\n',
-			notices: [],
+			notices: [
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:25). An ignore directive covers only part of this `<details>` element. Keep the whole element inside or outside the ignored source.',
+				],
+			],
 		},
 	])(
 		'rejects an element that continues past the HTML block of its HTML ignore directive $context',
 		async ({ input, notices }) => {
-			await expect(
-				formatWithNotices(input, SPEC_EXAMPLE_OPTIONS)
-			).resolves.toStrictEqual({
-				notices,
-				output: await format(input, {
-					...SPEC_EXAMPLE_OPTIONS,
-					plugins: [],
-				}),
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
 			});
+
+			const result = await formatWithNotices(input, SPEC_EXAMPLE_OPTIONS);
+
+			expect(result).toStrictEqual({ notices, output: expectedOutput });
 		}
 	);
 
@@ -4950,6 +4955,74 @@ describe('Supported Syntax', () => {
 			await expect(
 				format(expectedOutput, SPEC_EXAMPLE_OPTIONS)
 			).resolves.toBe(expectedOutput);
+		}
+	);
+
+	test.each([
+		{ location: 'the fragment', omitPosition: false, position: '3:11' },
+		{ location: 'the cell', omitPosition: true, position: '3:1' },
+	])(
+		'reports an escaped pipe in tokenless table-cell HTML at $location',
+		async ({ omitPosition, position }) => {
+			const input = String.raw`| Key | Action |
+| --- | --- |
+| <kbd   >\|</kbd> | Splits cells |
+`;
+			const parserPlugin = {
+				parsers: {
+					markdown: {
+						...markdownParsers.markdown,
+						async parse(text, options) {
+							const root = (await markdownParsers.markdown.parse(
+								text,
+								options
+							)) as AST.RootNode;
+							const pipe =
+								root.children[0]?.children?.[1]?.children?.[0]
+									?.children?.[1];
+
+							if (pipe?.type !== 'text' || pipe.value !== '|') {
+								throw new TypeError(
+									'Expected a pipe in the table cell'
+								);
+							}
+
+							pipe.type = 'html';
+							pipe.value = String.raw`\|`;
+
+							if (omitPosition) {
+								delete pipe.position;
+							}
+
+							return root;
+						},
+					},
+				},
+			} satisfies Plugin;
+			const baseline = {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [parserPlugin],
+			};
+			const options = {
+				...baseline,
+				plugins: [parserPlugin, pluginMarkdownHTML],
+			};
+			const expectedOutput = await format(input, baseline);
+
+			const result = await formatWithNotices(input, options);
+
+			expect(expectedOutput).toContain(String.raw`<kbd   >\|</kbd>`);
+			expect(result).toStrictEqual({
+				notices: [
+					[
+						`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). The raw HTML in this table cell contains an escaped pipe (\`\\|\`).`,
+					],
+				],
+				output: expectedOutput,
+			});
+			await expect(format(result.output, options)).resolves.toBe(
+				result.output
+			);
 		}
 	);
 

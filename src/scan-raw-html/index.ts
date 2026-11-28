@@ -26,9 +26,8 @@ export type ScanState =
 			name: string;
 	  };
 
-// Delimiters of the opaque constructs that Prettier’s HTML parser reads, in the
-// order it tries them. Declarations and processing instructions end at the
-// first `>`
+// Opaque delimiters in the order Prettier’s HTML parser tries them. The first
+// `>` closes a declaration or processing instruction
 const OPAQUE_DELIMITERS: ReadonlyArray<
 	readonly [start: string, end: string, construct: Regions.OpaqueConstruct]
 > = [
@@ -38,9 +37,9 @@ const OPAQUE_DELIMITERS: ReadonlyArray<
 	['<?', '>', 'processing-instruction'],
 ];
 
-// Prettier’s HTML lexer ends a tag name at whitespace, `/`, `<`, `=`, `>`, or a
-// quote. An opening tag’s name starts with an ASCII letter. A closing tag’s
-// name can follow whitespace and start with any other character
+// Prettier’s HTML lexer ends a tag name at whitespace, a quote, `/`, `<`, `=`,
+// or `>`. Opening names start with an ASCII letter. Closing names allow leading
+// whitespace and any character allowed in a tag name
 const TAG_NAME = String.raw`[^\0${HTML_WHITESPACE}/<=>"']`;
 const TAG_START_PATTERN = new RegExp(
 	String.raw`<(?:(\/[${HTML_WHITESPACE}]*)(${TAG_NAME}*)|([a-z]${TAG_NAME}*))`,

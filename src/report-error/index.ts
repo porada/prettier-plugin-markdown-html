@@ -111,8 +111,7 @@ export function reportRejectedRegion(details: ErrorDetails): never {
 }
 
 /**
- * Retains the underlying error and exposes the original Markdown position
- * to Prettier when available.
+ * Keeps the cause and gives Prettier the Markdown position when available.
  */
 function createError(
 	ErrorClass:
@@ -124,8 +123,7 @@ function createError(
 	const error = new ErrorClass(createMessage(summary, details), { cause });
 
 	if (position) {
-		// Prettier’s CLI reports errors with a `loc` as syntax errors, without
-		// a stack trace
+		// Prettier’s CLI omits the stack trace when an error has a `loc`
 		Object.defineProperty(error, 'loc', {
 			value: { start: { column: position.column, line: position.line } },
 		});

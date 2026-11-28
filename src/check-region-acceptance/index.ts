@@ -31,8 +31,8 @@ export default async function checkRegionAcceptance(
 }
 
 /**
- * Decides whether a region and the regions nested in it qualify for formatting. The
- * verdict reports the region’s first problem in source order.
+ * Decides whether a region and the regions nested in it qualify for formatting.
+ * The verdict reports the region’s first problem in source order.
  */
 async function decideRegion(
 	region: Regions.Region,
@@ -137,8 +137,8 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 			problems.push({ element, kind: 'split-element', position });
 		}
 
-		// Foreign content can’t span Markdown or end at another element’s
-		// closing tag
+		// SVG and MathML must close in the block or inline region where they
+		// open, before any enclosing element closes
 		if (isSplitForeignElement(element)) {
 			problems.push({
 				construct: element.name as 'math' | 'svg',
@@ -175,7 +175,10 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 		) {
 			problems.push({
 				kind: 'escaped-pipe',
-				position: fragment.tokens[0]!.position,
+				position:
+					fragment.tokens[0]?.position ??
+					fragment.node.position?.start ??
+					region.position,
 			});
 		}
 
