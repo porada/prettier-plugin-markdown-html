@@ -5,7 +5,6 @@ import type {
 	ParserInitializer,
 	ParserName,
 	ParseWithCompatibility,
-	PluginOptions,
 	PluginWithParsers,
 	PluginWithPrinters,
 	PrinterInitializer,
@@ -33,22 +32,6 @@ test('exposes valid types', () => {
 	expectTypeOf<ParserInitializer>().toBeFunction();
 	expectTypeOf<ParserName>().toEqualTypeOf<'markdown' | 'remark'>();
 	expectTypeOf<ParseWithCompatibility>().toBeFunction();
-
-	expectTypeOf<PluginOptions>()
-		.toHaveProperty('htmlFragmentBracketSameLine')
-		.toEqualTypeOf<PrettierOptions['bracketSameLine']>();
-	expectTypeOf<PluginOptions>()
-		.toHaveProperty('htmlFragmentEmbeddedLanguageFormatting')
-		.toEqualTypeOf<PrettierOptions['embeddedLanguageFormatting']>();
-	expectTypeOf<PluginOptions>()
-		.toHaveProperty('htmlFragmentPrintWidth')
-		.toEqualTypeOf<PrettierOptions['printWidth']>();
-	expectTypeOf<PluginOptions>()
-		.toHaveProperty('htmlFragmentSingleAttributePerLine')
-		.toEqualTypeOf<PrettierOptions['singleAttributePerLine']>();
-	expectTypeOf<PluginOptions>()
-		.toHaveProperty('htmlFragmentWhitespaceSensitivity')
-		.toEqualTypeOf<PrettierOptions['htmlWhitespaceSensitivity']>();
 
 	expectTypeOf<Regions.BlockRegion>().toBeObject();
 	expectTypeOf<Regions.ClosingTag>().toBeObject();

@@ -12,6 +12,7 @@ import type {
 	ResolvedPriorPrinter,
 } from '../types/index.d.ts';
 import { printers as markdownPrinters } from 'prettier/plugins/markdown';
+import { MARKDOWN_HTML_AST_FORMAT } from '../constants/index.ts';
 import { reportUnsupportedASTFormat } from '../report-error/index.ts';
 
 type ParserDelegationContext = {
@@ -26,6 +27,7 @@ type ParserOptionsWithDelegation = ParserOptions & {
 
 type ParserResolverState = {
 	entryOptions: NonNullable<ResolvedPriorParser['entryOptions']>;
+	entrySelection: Pick<ParserOptions, 'astFormat' | 'locEnd' | 'locStart'>;
 	lifecycleState: ResolvedPriorParser['lifecycleState'];
 	name: string;
 	parserByPluginIndex: Map<number, Promise<Parser>>;
@@ -38,7 +40,7 @@ type ParserResolverState = {
 
 type PrinterResolverState = {
 	plugins: ParserOptions['plugins'];
-	printerByPluginIndex: Map<number, Promise<Printer>>;
+	printerByRegistration: Map<string, Promise<Printer>>;
 	priorPrinter?: Promise<ResolvedPriorPrinter | undefined>;
 };
 
@@ -50,17 +52,39 @@ const PARSER_MARKER = Symbol.for('prettier-plugin-markdown-html.parser');
 const PARSER_ORIGIN = Symbol.for('prettier-plugin-markdown-html.parser-origin');
 const PRINTER_MARKER = Symbol.for('prettier-plugin-markdown-html.printer');
 
+type ParserOrigin = Pick<Parser, ParserHookName>;
+type WithParserOrigin = { [PARSER_ORIGIN]?: ParserOrigin };
+
 /**
  * Marks a parser so resolver chains can recognize this plugin’s wrappers.
  */
-export function markParserAsOwn(parser: Parser): Parser {
+export function markParserAsOwn(
+	parser: Parser & { preprocess: NonNullable<Parser['preprocess']> }
+): Parser {
+	const origin = { parse: parser.parse, preprocess: parser.preprocess };
+
 	Object.defineProperty(parser, PARSER_MARKER, { value: true });
 	// Copies retain the original hook identities even when they override a hook
 	Object.defineProperty(parser, PARSER_ORIGIN, {
 		enumerable: true,
-		value: { parse: parser.parse, preprocess: parser.preprocess },
+		value: origin,
 	});
+	// A copy of just the public fields can retain either original hook
+	Object.defineProperty(origin.parse, PARSER_ORIGIN, { value: origin });
+	Object.defineProperty(origin.preprocess, PARSER_ORIGIN, { value: origin });
+
 	return parser;
+}
+
+/**
+ * Finds the original pair of hooks in a copy of this plugin’s parser.
+ */
+function getParserOrigin(parser: Parser): ParserOrigin | undefined {
+	return (
+		(parser as WithParserOrigin)[PARSER_ORIGIN] ??
+		(parser.parse as WithParserOrigin)[PARSER_ORIGIN] ??
+		(parser.preprocess as WithParserOrigin | undefined)?.[PARSER_ORIGIN]
+	);
 }
 
 /**
@@ -167,6 +191,11 @@ export function createPriorParserResolver(
 					locStart: currentParser.locStart,
 					plugins: options.plugins,
 				},
+				entrySelection: {
+					astFormat: options.astFormat,
+					locEnd: options.locEnd,
+					locStart: options.locStart,
+				},
 				lifecycleState: {},
 				name:
 					typeof options.parser === 'string' ? options.parser : name,
@@ -231,7 +260,9 @@ async function findPriorParser(
 	omittedPluginIndexes = new Set<number>()
 ): Promise<ResolvedPriorParser | undefined> {
 	let isFirstParser = startIndex === state.plugins.length - 1;
-	let parserPlugin: ParserOptions['plugins'][number] | undefined;
+	let parserPlugin:
+		| { astFormat: string; plugin: ParserOptions['plugins'][number] }
+		| undefined;
 
 	for (let index = startIndex; index >= 0; index -= 1) {
 		const plugin = state.plugins[index];
@@ -255,19 +286,26 @@ async function findPriorParser(
 			continue;
 		}
 
-		assertCompatibleParser(state, parser, expectedAstFormat);
+		if (parser.astFormat !== MARKDOWN_HTML_AST_FORMAT) {
+			assertCompatibleParser(state, parser, expectedAstFormat);
+		}
 
-		parserPlugin ??= plugin;
+		parserPlugin ??= { astFormat: parser.astFormat, plugin };
 
-		const origin = Reflect.get(parser, PARSER_ORIGIN) as
-			Pick<Parser, ParserHookName> | undefined;
 		const parserHook = parser[hook];
+		const origin = getParserOrigin(parser);
+		const selection = state.entrySelection;
 
-		// Treat the selected copied wrapper as entered, even for lazy parsers
-		// This assumes the plugin list has not changed before first entry
+		// Prettier captures the format and location hooks before the selected
+		// parser runs. A wrapper can remove itself before delegating to us
 		if (
+			(isEntryParser &&
+				((parser.astFormat === selection.astFormat &&
+					parser.locEnd === selection.locEnd &&
+					parser.locStart === selection.locStart) ||
+					origin !== undefined)) ||
 			parserHook === currentParser[hook] ||
-			(origin && (isEntryParser || parserHook === origin[hook]))
+			(origin && parserHook === origin[hook])
 		) {
 			omittedPluginIndexes.add(index);
 			continue;
@@ -302,13 +340,14 @@ async function findPriorParser(
 			entryOptions: state.entryOptions,
 			lifecycleState: state.lifecycleState,
 			parser,
-			plugin: parserPlugin,
+			plugin: parserPlugin.plugin,
 			get plugins() {
 				const plugins = state.lifecycleState.plugins ?? state.plugins;
 				return plugins.some((plugin) => omittedPlugins.has(plugin))
 					? plugins.filter((plugin) => !omittedPlugins.has(plugin))
 					: plugins;
 			},
+			printerFormat: parserPlugin.astFormat,
 		};
 	}
 
@@ -389,7 +428,7 @@ export function createPriorPrinterResolver(
 		if (!state) {
 			state = {
 				plugins: options.plugins,
-				printerByPluginIndex: new Map(),
+				printerByRegistration: new Map(),
 			};
 
 			resolverStateByPlugins.set(options.plugins, state);
@@ -431,11 +470,14 @@ async function findPriorPrinter(
 		const parserPluginIndex = state.plugins.lastIndexOf(priorParser.plugin);
 
 		if (parserPluginIndex !== -1) {
+			const astFormat =
+				priorParser.printerFormat ?? priorParser.parser.astFormat;
 			const printer = await resolvePriorPrinterCandidate(
 				state,
 				parserPluginIndex,
 				currentPrinter,
-				omittedPluginIndexes
+				omittedPluginIndexes,
+				astFormat
 			);
 
 			if (printer === NO_PRINTER_PREPROCESS) {
@@ -444,6 +486,7 @@ async function findPriorPrinter(
 
 			if (printer) {
 				return {
+					astFormat,
 					plugins: omitPluginIndexes(
 						state.plugins,
 						omittedPluginIndexes
@@ -468,6 +511,7 @@ async function findPriorPrinter(
 
 		if (printer) {
 			return {
+				astFormat: 'mdast',
 				plugins: omitPluginIndexes(state.plugins, omittedPluginIndexes),
 				printer,
 			};
@@ -489,22 +533,23 @@ function findCurrentPrinterPluginIndexes(
 	for (let index = state.plugins.length - 1; index >= 0; index -= 1) {
 		const plugin = state.plugins[index];
 
-		if (!hasPrinters(plugin) || !Object.hasOwn(plugin.printers, 'mdast')) {
+		if (!hasPrinters(plugin)) {
 			continue;
 		}
 
-		const printerOrInitializer = plugin.printers.mdast;
+		for (const format of [MARKDOWN_HTML_AST_FORMAT, 'mdast']) {
+			const printer = Object.hasOwn(plugin.printers, format)
+				? plugin.printers[format]
+				: undefined;
 
-		if (!printerOrInitializer) {
-			continue;
-		}
-
-		if (typeof printerOrInitializer === 'function') {
-			continue;
-		}
-
-		if (isCurrentPrinter(printerOrInitializer, currentPrinter)) {
-			indexes.add(index);
+			if (
+				printer &&
+				typeof printer !== 'function' &&
+				isCurrentPrinter(printer, currentPrinter)
+			) {
+				indexes.add(index);
+				break;
+			}
 		}
 	}
 
@@ -518,21 +563,26 @@ async function resolvePriorPrinterCandidate(
 	state: PrinterResolverState,
 	index: number,
 	currentPrinter: Printer,
-	omittedPluginIndexes: Set<number>
+	omittedPluginIndexes: Set<number>,
+	format = 'mdast'
 ): Promise<Printer | typeof NO_PRINTER_PREPROCESS | undefined> {
 	const plugin = state.plugins[index];
 
-	if (!hasPrinters(plugin) || !Object.hasOwn(plugin.printers, 'mdast')) {
+	if (!hasPrinters(plugin) || !Object.hasOwn(plugin.printers, format)) {
 		return undefined;
 	}
 
-	const printerOrInitializer = plugin.printers.mdast;
+	const printerOrInitializer = plugin.printers[format];
 
 	if (!printerOrInitializer) {
 		return undefined;
 	}
 
-	const printer = await resolvePrinter(state, index, printerOrInitializer);
+	const printer = await resolvePrinter(
+		state,
+		`${index}:${format}`,
+		printerOrInitializer
+	);
 
 	if (isCurrentPrinter(printer, currentPrinter)) {
 		omittedPluginIndexes.add(index);
@@ -559,21 +609,21 @@ function isCurrentPrinter(printer: Printer, currentPrinter: Printer): boolean {
 }
 
 /**
- * Resolves and caches a printer or initializer by plugin index.
+ * Resolves and caches a printer or initializer by its plugin index and format.
  */
 async function resolvePrinter(
 	state: PrinterResolverState,
-	index: number,
+	registration: string,
 	printerOrInitializer: Printer | PrinterInitializer
 ): Promise<Printer> {
-	const cachedPrinter = state.printerByPluginIndex.get(index);
+	const cachedPrinter = state.printerByRegistration.get(registration);
 
 	if (cachedPrinter) {
 		return cachedPrinter;
 	}
 
 	const printer = initializePrinter(printerOrInitializer);
-	state.printerByPluginIndex.set(index, printer);
+	state.printerByRegistration.set(registration, printer);
 	return printer;
 }
 
@@ -589,10 +639,67 @@ async function initializePrinter(
 }
 
 /**
- * Removes this plugin’s parsers and printer from a plugin, keeping anything
- * else it provides, such as languages from a plugin that bundles this one.
+ * Removes this plugin’s hooks for embedded Markdown. Parsers that use its AST
+ * format fall back to `mdast` if no printer for that format remains.
  */
-export function withoutOwnHooks(plugin: unknown): unknown {
+export function withoutOwnHooks(
+	plugins: ReadonlyArray<unknown>,
+	parserName: ParserName
+): unknown[] {
+	const remaining = plugins.map(removeOwnHooks);
+
+	if (
+		remaining.some(
+			(plugin) =>
+				hasPrinters(plugin) &&
+				Object.hasOwn(plugin.printers, MARKDOWN_HTML_AST_FORMAT)
+		)
+	) {
+		return remaining;
+	}
+
+	for (const [index, plugin] of remaining.entries()) {
+		if (!hasParsers(plugin)) {
+			continue;
+		}
+
+		const parser = plugin.parsers[parserName];
+
+		if (!parser) {
+			continue;
+		}
+
+		const replayParser =
+			typeof parser === 'function'
+				? async () => withNativeMarkdownFormat(await parser())
+				: withNativeMarkdownFormat(parser);
+
+		if (replayParser !== parser) {
+			remaining[index] = {
+				...plugin,
+				parsers: { ...plugin.parsers, [parserName]: replayParser },
+			};
+		}
+	}
+
+	return remaining;
+}
+
+/**
+ * Returns a parser for embedded Markdown, replacing this plugin’s AST format
+ * with `mdast` when necessary.
+ */
+function withNativeMarkdownFormat(parser: Parser): Parser {
+	return parser.astFormat === MARKDOWN_HTML_AST_FORMAT
+		? { ...parser, astFormat: 'mdast' }
+		: parser;
+}
+
+/**
+ * Removes this plugin’s parsers and printer from one plugin while keeping its
+ * other registrations, such as its languages.
+ */
+function removeOwnHooks(plugin: unknown): unknown {
 	const parsers = hasParsers(plugin)
 		? Object.entries(plugin.parsers).filter(
 				([, parser]) =>
@@ -766,14 +873,16 @@ export async function withPriorPrinterOptions<T>(
 	priorPrinter: ResolvedPriorPrinter,
 	callback: (options: ParserOptions) => T
 ): Promise<Awaited<T>> {
-	const { locEnd, locStart, plugins } = options;
+	const { astFormat, locEnd, locStart, plugins } = options;
 	const delegatedPlugins = priorPrinter.plugins;
 
+	options.astFormat = priorPrinter.astFormat;
 	options.plugins = delegatedPlugins;
 
 	try {
 		return await callback(options);
 	} finally {
+		options.astFormat = astFormat;
 		options.locEnd = locEnd;
 		options.locStart = locStart;
 

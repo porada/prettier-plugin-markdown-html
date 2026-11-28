@@ -76,8 +76,7 @@ export function isFormatterFailure(error: unknown): error is Error {
 }
 
 /**
- * Throws an error for a parser from another plugin whose syntax trees this
- * plugin can’t work with.
+ * Throws when another plugin’s parser declares an unsupported AST format.
  */
 export function reportUnsupportedASTFormat({
 	expected,

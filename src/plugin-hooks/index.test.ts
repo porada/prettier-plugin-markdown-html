@@ -29,11 +29,12 @@ function getDirectParser(
 	return parser;
 }
 
-function getMdastPrinter(plugin: Plugin): Printer {
-	const printer = plugin.printers?.mdast;
+function getMarkdownPrinter(plugin: Plugin): Printer {
+	const { astFormat } = getDirectParser(plugin, 'markdown');
+	const printer = plugin.printers?.[astFormat];
 
 	if (!printer) {
-		throw new TypeError('Expected an `mdast` printer');
+		throw new TypeError('Expected the printer for the Markdown parser');
 	}
 
 	return printer;
@@ -191,7 +192,7 @@ async function createEntryOptionsFixture(
 	const originalOptions = { ...options };
 	const resolvePriorParser = createPriorParserResolver(
 		parserName,
-		currentParser.astFormat,
+		markdownParsers[parserName].astFormat,
 		currentParser
 	);
 	const resolved = await resolvePriorParser(options, hook);
@@ -416,7 +417,7 @@ test('returns `undefined` without prior hooks', async () => {
 		resolvePriorParser(parserOptions, 'parse')
 	).resolves.toBeUndefined();
 
-	const currentPrinter = getMdastPrinter(pluginMarkdownHTML);
+	const currentPrinter = getMarkdownPrinter(pluginMarkdownHTML);
 	const resolvePriorPrinter = createPriorPrinterResolver(
 		currentPrinter,
 		async () => {
@@ -498,7 +499,7 @@ test('preserves the selected parser name between hooks', async () => {
 });
 
 test('resolves printer-only plugins without a matching parser', async () => {
-	const currentPrinter = getMdastPrinter(pluginMarkdownHTML);
+	const currentPrinter = getMarkdownPrinter(pluginMarkdownHTML);
 	const fallbackPrinter = createPriorPrinter('fallback');
 
 	const fallbackPlugin: Plugin = {
@@ -532,7 +533,7 @@ test('resolves printer-only plugins without a matching parser', async () => {
 });
 
 test('resolves preprocessing extensions that reuse the current print hook', async () => {
-	const currentPrinter = getMdastPrinter(pluginMarkdownHTML);
+	const currentPrinter = getMarkdownPrinter(pluginMarkdownHTML);
 	const priorPrinter: Printer = {
 		...createPriorPrinter('foo'),
 		print: currentPrinter.print,
@@ -559,7 +560,7 @@ test('resolves preprocessing extensions that reuse the current print hook', asyn
 
 test('rejects native printing when the current printer has an unrelated print hook', async () => {
 	const currentPrinter: Printer = {
-		...getMdastPrinter(pluginMarkdownHTML),
+		...getMarkdownPrinter(pluginMarkdownHTML),
 		print: () => 'foo',
 	};
 	const plugin: Plugin = {
@@ -582,7 +583,7 @@ test('rejects native printing when the current printer has an unrelated print ho
 });
 
 test('returns `undefined` for printers without `preprocess`', async () => {
-	const currentPrinter = getMdastPrinter(pluginMarkdownHTML);
+	const currentPrinter = getMarkdownPrinter(pluginMarkdownHTML);
 	const parser = markdownParsers.markdown;
 
 	const printer: Printer = {
@@ -627,7 +628,7 @@ test('returns `undefined` for printers without `preprocess`', async () => {
 });
 
 test('reuses resolved lazy printers while falling back', async () => {
-	const currentPrinter = getMdastPrinter(pluginMarkdownHTML);
+	const currentPrinter = getMarkdownPrinter(pluginMarkdownHTML);
 	const fallbackPrinter = createPriorPrinter('fallback');
 
 	const fallbackPlugin: Plugin = {
@@ -729,10 +730,11 @@ test('sets and restores prior parser location functions', async () => {
 	expect(options.plugins).toBe(originalPlugins);
 });
 
-test('preserves location functions around rejected printer preprocessing', async () => {
+test('restores the AST format and location functions after rejected printer preprocessing', async () => {
 	const currentParser = getDirectParser(pluginMarkdownHTML, 'markdown');
 
 	const options = {
+		astFormat: currentParser.astFormat,
 		locEnd: currentParser.locEnd,
 		locStart: currentParser.locStart,
 		plugins: [pluginMarkdownHTML],
@@ -742,6 +744,7 @@ test('preserves location functions around rejected printer preprocessing', async
 	const error = new Error();
 	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 		await Promise.resolve();
+		expect(delegatedOptions.astFormat).toBe('mdast');
 		expect(delegatedOptions.locEnd).toBe(currentParser.locEnd);
 		expect(delegatedOptions.locStart).toBe(currentParser.locStart);
 
@@ -755,6 +758,7 @@ test('preserves location functions around rejected printer preprocessing', async
 		withPriorPrinterOptions(
 			options,
 			{
+				astFormat: 'mdast',
 				plugins: [],
 				printer: markdownPrinters.mdast,
 			},
@@ -766,10 +770,11 @@ test('preserves location functions around rejected printer preprocessing', async
 	expect(options).toStrictEqual(originalOptions);
 });
 
-test('preserves location functions around resolved printer preprocessing', async () => {
+test('restores the AST format and location functions after successful printer preprocessing', async () => {
 	const currentParser = getDirectParser(pluginMarkdownHTML, 'markdown');
 
 	const options = {
+		astFormat: currentParser.astFormat,
 		locEnd: currentParser.locEnd,
 		locStart: currentParser.locStart,
 		plugins: [pluginMarkdownHTML],
@@ -778,6 +783,7 @@ test('preserves location functions around resolved printer preprocessing', async
 	const originalOptions = { ...options };
 	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 		await Promise.resolve();
+		expect(delegatedOptions.astFormat).toBe('mdast');
 		expect(delegatedOptions.locEnd).toBe(currentParser.locEnd);
 		expect(delegatedOptions.locStart).toBe(currentParser.locStart);
 
@@ -789,6 +795,7 @@ test('preserves location functions around resolved printer preprocessing', async
 		withPriorPrinterOptions(
 			options,
 			{
+				astFormat: 'mdast',
 				plugins: [],
 				printer: markdownPrinters.mdast,
 			},
@@ -836,7 +843,7 @@ test('restores parser delegation after rejected hooks', async () => {
 
 	const resolvePriorParser = createPriorParserResolver(
 		'markdown',
-		currentParser.astFormat,
+		markdownParsers.markdown.astFormat,
 		currentParser
 	);
 
@@ -1005,6 +1012,7 @@ test('preserves plugin lists reassigned by prior hooks', async () => {
 	await withPriorPrinterOptions(
 		printerOptions,
 		{
+			astFormat: 'mdast',
 			plugins: delegatedPlugins,
 			printer: markdownPrinters.mdast,
 		},
@@ -1072,14 +1080,16 @@ test.each(MARKDOWN_PARSER_NAMES)(
 	async (parserName) => {
 		let parserLocations:
 			Pick<ParserOptions, 'locEnd' | 'locStart'> | undefined;
-		let printerLocations:
-			Pick<ParserOptions, 'locEnd' | 'locStart'> | undefined;
-
 		const nativeParser = markdownParsers[parserName];
 
 		const locEnd: Parser['locEnd'] = (node) => nativeParser.locEnd(node);
 		const locStart: Parser['locStart'] = (node) =>
 			nativeParser.locStart(node);
+		const observePrinterOptions = vi.fn((options: ParserOptions) => {
+			expect(options.astFormat).toBe(nativeParser.astFormat);
+			expect(options.locEnd).toBe(locEnd);
+			expect(options.locStart).toBe(locStart);
+		});
 
 		const priorPlugin: Plugin = {
 			parsers: {
@@ -1101,12 +1111,7 @@ test.each(MARKDOWN_PARSER_NAMES)(
 				},
 			},
 			printers: {
-				mdast: createPriorPrinter('locations', (options) => {
-					printerLocations = {
-						locEnd: options.locEnd,
-						locStart: options.locStart,
-					};
-				}),
+				mdast: createPriorPrinter('locations', observePrinterOptions),
 			},
 		};
 
@@ -1118,8 +1123,7 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		expect(output).toBe('<span id="locations">bar</span>\n');
 		expect(parserLocations?.locEnd).toBe(locEnd);
 		expect(parserLocations?.locStart).toBe(locStart);
-		expect(printerLocations?.locEnd).toBe(locEnd);
-		expect(printerLocations?.locStart).toBe(locStart);
+		expect(observePrinterOptions).toHaveBeenCalledTimes(1);
 	}
 );
 
@@ -1202,39 +1206,37 @@ test.each([
 
 		const currentParser = getDirectParser(pluginMarkdownHTML, parserName);
 
-		let parseCallCount = 0;
-		let preprocessCallCount = 0;
-
 		const priorPlugin = createPriorPlugin(parserName);
 		const priorParser = getDirectParser(priorPlugin, parserName);
+		const priorParse = vi.fn(priorParser.parse);
+		const priorPreprocess = vi.fn(priorParser.preprocess);
+		priorParser.parse = priorParse;
+		priorParser.preprocess = priorPreprocess;
 
-		const priorParse = vi.spyOn(priorParser, 'parse');
-		const priorPreprocess = vi.spyOn(priorParser, 'preprocess');
-
+		const parse = vi.fn<Parser['parse']>((text, options) => {
+			if (parse.mock.calls.length > 3) {
+				throw new Error('Repeated parse');
+			}
+			return currentParser.parse(text, options);
+		});
+		const preprocess = vi.fn<NonNullable<Parser['preprocess']>>(
+			async (text, options) => {
+				if (preprocess.mock.calls.length > 3) {
+					throw new Error('Repeated preprocess');
+				}
+				return currentParser.preprocess!(text, options);
+			}
+		);
 		const wrapperPlugin: Plugin = {
 			parsers: {
 				[parserName]: {
 					...currentParser,
-					async parse(text, options) {
-						parseCallCount += 1;
-
-						if (parseCallCount > 3) {
-							throw new Error();
-						}
-
-						await Promise.resolve();
-						return currentParser.parse(text, options);
-					},
-					async preprocess(text, options) {
-						preprocessCallCount += 1;
-
-						if (preprocessCallCount > 3) {
-							throw new Error();
-						}
-
-						await Promise.resolve();
-						return currentParser.preprocess!(text, options);
-					},
+					astFormat:
+						mainPlugin === 'none'
+							? markdownParsers[parserName].astFormat
+							: currentParser.astFormat,
+					parse,
+					preprocess,
 				},
 			},
 		};
@@ -1254,8 +1256,8 @@ test.each([
 		expect(output).toBe(
 			includePrior ? 'Parser <span id="bar">baz</span>\n' : 'foo\n'
 		);
-		expect(parseCallCount).toBe(1);
-		expect(preprocessCallCount).toBe(1);
+		expect(parse).toHaveBeenCalledTimes(1);
+		expect(preprocess).toHaveBeenCalledTimes(1);
 		expect(priorParse).toHaveBeenCalledTimes(Number(includePrior));
 		expect(priorPreprocess).toHaveBeenCalledTimes(Number(includePrior));
 	}
@@ -1295,6 +1297,9 @@ test.each([
 
 				return {
 					...currentParser,
+					astFormat: includeMain
+						? currentParser.astFormat
+						: markdownParsers[parserName].astFormat,
 					parse: vi.fn(
 						async (text: string, options: ParserOptions) => {
 							parseCallCount += 1;
@@ -1381,7 +1386,7 @@ test.each([
 		const currentParser = getDirectParser(pluginMarkdownHTML, parserName);
 		const resolvePriorParser = createPriorParserResolver(
 			parserName,
-			currentParser.astFormat,
+			markdownParsers[parserName].astFormat,
 			currentParser
 		);
 
@@ -2412,24 +2417,21 @@ test.each(MARKDOWN_PARSER_NAMES)(
 	'avoids recursion through wrappers that inherit from the current parser with the `%s` parser',
 	async (parserName) => {
 		const parser = getDirectParser(pluginMarkdownHTML, parserName);
-		let parseCallCount = 0;
-
+		const parse = vi.fn<Parser['parse']>((text, options) => {
+			if (parse.mock.calls.length > 1) {
+				throw new Error('Repeated parse');
+			}
+			return parser.parse(text, options);
+		});
 		const wrapperParser = {
-			parse: (text: string, options: ParserOptions) => {
-				parseCallCount += 1;
-
-				if (parseCallCount > 1) {
-					throw new Error();
-				}
-
-				return parser.parse(text, options);
-			},
-		} as unknown as Parser;
+			astFormat: markdownParsers[parserName].astFormat,
+			parse,
+		};
 
 		Object.setPrototypeOf(wrapperParser, parser);
 
 		const wrapperPlugin: Plugin = {
-			parsers: { [parserName]: wrapperParser },
+			parsers: { [parserName]: wrapperParser as unknown as Parser },
 		};
 
 		const expectedOutput = await format('foo\n', {
@@ -2437,13 +2439,16 @@ test.each(MARKDOWN_PARSER_NAMES)(
 			plugins: [wrapperPlugin],
 		});
 
+		expect(parse).toHaveBeenCalledTimes(1);
+		parse.mockClear();
+
 		const output = await format('foo\n', {
 			parser: parserName,
 			plugins: [wrapperPlugin, pluginMarkdownHTML],
 		});
 
 		expect(output).toBe(expectedOutput);
-		expect(parseCallCount).toBe(1);
+		expect(parse).not.toHaveBeenCalled();
 	}
 );
 
@@ -2471,14 +2476,17 @@ test.each(MARKDOWN_PARSER_NAMES)(
 				},
 			},
 			printers: {
-				mdast: createPriorPrinter('copied', (options) => {
-					printerLocations = {
-						locEnd: options.locEnd,
-						locStart: options.locStart,
-					};
-					includesCurrentPlugin =
-						options.plugins.includes(pluginMarkdownHTML);
-				}),
+				[currentParser.astFormat]: createPriorPrinter(
+					'copied',
+					(options) => {
+						printerLocations = {
+							locEnd: options.locEnd,
+							locStart: options.locStart,
+						};
+						includesCurrentPlugin =
+							options.plugins.includes(pluginMarkdownHTML);
+					}
+				),
 			},
 		};
 
@@ -2491,6 +2499,195 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		expect(printerLocations?.locEnd).toBe(priorParser.locEnd);
 		expect(printerLocations?.locStart).toBe(priorParser.locStart);
 		expect(includesCurrentPlugin).toBe(false);
+	}
+);
+
+test('delegates through a custom parse hook on a field-picked parser and keeps its printer', async () => {
+	const { astFormat, hasPragma, locEnd, locStart, parse, preprocess } =
+		getDirectParser(pluginMarkdownHTML, 'markdown');
+	const customParse = vi.fn<Parser['parse']>((text, options) =>
+		parse(text, options)
+	);
+	const wrapper: Plugin = {
+		parsers: {
+			markdown: {
+				astFormat,
+				hasPragma,
+				locEnd,
+				locStart,
+				parse: customParse,
+				preprocess,
+			},
+		},
+		printers: { [astFormat]: createPriorPrinter('copied') },
+	};
+
+	const output = await format('ignored\n', {
+		parser: 'markdown',
+		plugins: [createPriorPlugin('markdown'), wrapper, pluginMarkdownHTML],
+	});
+
+	expect(output).toBe('Parser <span id="copied">baz</span>\n');
+	expect(customParse).toHaveBeenCalledTimes(1);
+});
+
+test.each(
+	(
+		[
+			'after this plugin',
+			'alone',
+			'before this plugin',
+			'with the native printer',
+		] as const
+	).flatMap((placement) => [
+		{
+			placement,
+			preprocessing: 'with a wrapped preprocess hook',
+			preprocesses: true,
+		},
+		{
+			placement,
+			preprocessing: 'without a preprocess hook',
+			preprocesses: false,
+		},
+	])
+)(
+	'formats through a delegating parser $placement $preprocessing',
+	async ({ placement, preprocesses }) => {
+		const { astFormat, hasPragma, locEnd, locStart, parse, preprocess } =
+			getDirectParser(pluginMarkdownHTML, 'markdown');
+		const customParse = vi.fn<Parser['parse']>((text, options) =>
+			parse(text, options)
+		);
+		const customPreprocess = vi.fn(preprocess);
+		const useNativePrinter = placement === 'with the native printer';
+		const wrapper: Plugin = {
+			parsers: {
+				markdown: {
+					astFormat: useNativePrinter ? 'mdast' : astFormat,
+					hasPragma,
+					locEnd,
+					locStart,
+					parse: customParse,
+					...(preprocesses && { preprocess: customPreprocess }),
+				},
+			},
+			...(useNativePrinter
+				? {}
+				: {
+						printers: {
+							[astFormat]: getMarkdownPrinter(pluginMarkdownHTML),
+						},
+					}),
+		};
+		const plugins = {
+			'after this plugin': [pluginMarkdownHTML, wrapper],
+			'alone': [wrapper],
+			'before this plugin': [wrapper, pluginMarkdownHTML],
+			'with the native printer': [wrapper],
+		}[placement];
+		const options = { parser: 'markdown' as const, plugins };
+		const input =
+			'<p   align="center">foo</p>\n\n```markdown\n*   bar\n\n<div   >baz</div>\n```\n';
+		const expectedOutput = await format(input, {
+			...options,
+			plugins: useNativePrinter ? [] : [pluginMarkdownHTML],
+		});
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(
+			customParse.mock.calls.filter(([text]) => text === input)
+		).toHaveLength(1);
+		expect(
+			customPreprocess.mock.calls.filter(([text]) => text === input)
+		).toHaveLength(Number(preprocesses));
+	}
+);
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parserName) => [
+		{
+			parserName,
+			removal: 'keeps its registration',
+			removes: false,
+			usesNativeEnd: false,
+		},
+		{
+			parserName,
+			removal: 'removes its registration',
+			removes: true,
+			usesNativeEnd: false,
+		},
+		{
+			parserName,
+			removal:
+				'removes its registration and shares the end location hook',
+			removes: true,
+			usesNativeEnd: true,
+		},
+	])
+)(
+	'reaches the native delegate when a copied wrapper $removal with the `$parserName` parser',
+	async ({ parserName, removes, usesNativeEnd }) => {
+		const native = markdownParsers[parserName];
+		const { hasPragma, locEnd, locStart, parse } = getDirectParser(
+			pluginMarkdownHTML,
+			parserName
+		);
+		const delegateParse = vi.fn<Parser['parse']>(async (text, options) => {
+			expect(options.locEnd).toBe(native.locEnd);
+			expect(options.locStart).toBe(native.locStart);
+
+			const root = (await native.parse(text, options)) as AST.RootNode;
+			const [heading] = root.children;
+
+			if (
+				heading?.type !== 'heading' ||
+				!('depth' in heading) ||
+				typeof heading.depth !== 'number'
+			) {
+				throw new TypeError('Expected a Markdown heading');
+			}
+
+			expect(locEnd(heading)).toBe(native.locEnd(heading));
+			expect(locStart(heading)).toBe(native.locStart(heading));
+			heading.depth = 2;
+			return root;
+		});
+		const delegate: Plugin = {
+			parsers: { [parserName]: { ...native, parse: delegateParse } },
+		};
+		const wrapperParse = vi.fn<Parser['parse']>((text, options) => {
+			if (removes) {
+				options.plugins = options.plugins.filter(
+					(plugin) => plugin !== wrapper
+				);
+			}
+
+			return parse(text, options);
+		});
+		const wrapper: Plugin = {
+			parsers: {
+				[parserName]: {
+					astFormat: 'mdast',
+					hasPragma,
+					locEnd: usesNativeEnd ? native.locEnd : locEnd,
+					locStart,
+					parse: wrapperParse,
+				},
+			},
+		};
+
+		const output = await format('# foo\n', {
+			parser: parserName,
+			plugins: [pluginMarkdownHTML, delegate, wrapper],
+		});
+
+		expect(output).toBe('## foo\n');
+		expect(wrapperParse).toHaveBeenCalledTimes(1);
+		expect(delegateParse).toHaveBeenCalledTimes(1);
 	}
 );
 
@@ -2539,8 +2736,8 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		expect(getDirectParser(firstPlugin, parserName).parse).not.toBe(
 			getDirectParser(secondPlugin, parserName).parse
 		);
-		expect(getMdastPrinter(firstPlugin).preprocess).not.toBe(
-			getMdastPrinter(secondPlugin).preprocess
+		expect(getMarkdownPrinter(firstPlugin).preprocess).not.toBe(
+			getMarkdownPrinter(secondPlugin).preprocess
 		);
 
 		const input = '<div id = "foo">bar</div>\n';

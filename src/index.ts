@@ -4,6 +4,7 @@ import * as prettier from 'prettier';
 import { doc } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
+import { MARKDOWN_HTML_AST_FORMAT } from './constants/index.ts';
 import { omitParserOptions } from './format-html/index.ts';
 import {
 	callParserWithCompatibility,
@@ -47,9 +48,8 @@ function createParser(name: ParserName): Parser {
 		text: string,
 		options: ParserOptions
 	): Promise<unknown> {
-		// Markdown embedded in another document leaves this plugin out, so
-		// plain Prettier parses and prints it, with whatever syntax tree its
-		// parser produces
+		// Plain Prettier handles embedded Markdown from parsing through
+		// printing, so the embedded parser can return its own syntax tree
 		if (replaysEmbedded(options, name)) {
 			const root: AST.Node = {
 				children: [],
@@ -110,8 +110,12 @@ function createParser(name: ParserName): Parser {
 			: text;
 	};
 
-	const parser: Parser = {
+	const parser = {
 		...nativeParser,
+		astFormat: MARKDOWN_HTML_AST_FORMAT,
+		// Distinct location hooks identify copies of this parser
+		locEnd: (node: unknown) => nativeParser.locEnd(node),
+		locStart: (node: unknown) => nativeParser.locStart(node),
 		parse,
 		preprocess,
 	};
@@ -131,8 +135,7 @@ export const parsers: Plugin['parsers'] = {
 };
 
 /**
- * Prepares a Markdown syntax tree for printing with the prior or native
- * printer’s preprocessing.
+ * Uses the prior or native printer to preprocess the Markdown tree.
  */
 async function prepareRoot(
 	ast: AST.Node,
@@ -185,8 +188,9 @@ const mdastPrinter: Printer<AST.Node> = {
 			return markdownPrinters.mdast.embed!(path, options);
 		}
 
-		const plugins = options.plugins!.map(
-			withoutOwnHooks
+		const plugins = withoutOwnHooks(
+			options.plugins!,
+			embedded.parserName
 		) as ParserOptions['plugins'];
 
 		return async (textToDoc) => {
@@ -217,7 +221,10 @@ const mdastPrinter: Printer<AST.Node> = {
 
 		const prepared = await prepareRoot(ast, options);
 
-		if (isEmbedded(options)) {
+		if (
+			isEmbedded(options) ||
+			(options.parser !== 'markdown' && options.parser !== 'remark')
+		) {
 			return prepared;
 		}
 
@@ -345,7 +352,7 @@ const resolvePriorPrinter = createPriorPrinterResolver(
 );
 
 export const printers: Plugin['printers'] = {
-	mdast: markPrinterAsOwn(mdastPrinter),
+	[MARKDOWN_HTML_AST_FORMAT]: markPrinterAsOwn(mdastPrinter),
 };
 
 export const options: Plugin['options'] = {

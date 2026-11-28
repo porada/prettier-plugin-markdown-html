@@ -46,9 +46,11 @@ export type ResolvedPriorParser = {
 	parser: Parser;
 	plugin: ParserOptions['plugins'][number];
 	plugins: ParserOptions['plugins'];
+	printerFormat?: string;
 };
 
 export type ResolvedPriorPrinter = {
+	astFormat: string;
 	plugins: ParserOptions['plugins'];
 	printer: Printer;
 };
