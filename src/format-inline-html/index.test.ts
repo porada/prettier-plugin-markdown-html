@@ -1,6 +1,7 @@
 import type { ParserOptions, Plugin } from 'prettier';
 import type { AST } from '../types/index.d.ts';
 import { format } from 'prettier';
+import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';
@@ -93,6 +94,64 @@ test('formats void and closing tags', async () => {
 
 	expect(voidFragment.node.value).toBe('<img src="foo.png" />');
 	expect(closingFragment.node.value).toBe('</span>');
+});
+
+test.each([
+	{ input: '<img   src="foo.png">', output: '<img src="foo.png" />' },
+	{ input: '<x-foo   id="bar" />', output: '<x-foo id="bar" />' },
+])('lays out $input without a content check', async ({ input, output }) => {
+	const source = `See ${input} now.\n`;
+	const { fragment, layout } = await parseParagraph(source);
+	const parse = vi.spyOn(pluginHTML.parsers.html, 'parse');
+	onTestFinished(() => {
+		parse.mockRestore();
+	});
+
+	await formatInlineHTML(
+		[fragment],
+		layout,
+		{ ...OPTIONS, originalText: source },
+		new WeakSet()
+	);
+
+	expect(fragment.node.value).toBe(output);
+	expect(parse.mock.calls.map(([text]) => text)).toStrictEqual([
+		input,
+		`${output} x`,
+	]);
+});
+
+test('reuses closing tags with the same case in each inline formatting call', async () => {
+	const parse = vi.spyOn(pluginHTML.parsers.html, 'parse');
+	onTestFinished(() => {
+		parse.mockRestore();
+	});
+	const values = ['</X-foo>', '</x-foo>', '</X-foo >', '</x-foo>'];
+	const expected = ['</X-foo>', '</x-foo>', '</X-foo>', '</x-foo>'];
+	const first = values.map((value) => createFragment(value));
+	const second = values.map((value) => createFragment(value));
+
+	await formatInlineHTML(first, undefined, OPTIONS, new WeakSet());
+	await formatInlineHTML(
+		second,
+		undefined,
+		{ ...OPTIONS, htmlFragmentWhitespaceSensitivity: 'strict' },
+		new WeakSet()
+	);
+
+	expect(first.map(({ node }) => node.value)).toStrictEqual(expected);
+	expect(second.map(({ node }) => node.value)).toStrictEqual(expected);
+	expect(
+		parse.mock.calls.map(([text, options]) => [
+			text,
+			options.htmlWhitespaceSensitivity,
+		])
+	).toStrictEqual([
+		['<X-foo></X-foo>', 'css'],
+		['<x-foo></x-foo>', 'css'],
+		['<X-foo></X-foo>', 'strict'],
+		['<x-foo></x-foo>', 'strict'],
+	]);
 });
 
 test('keeps other HTML tokens unchanged', async () => {

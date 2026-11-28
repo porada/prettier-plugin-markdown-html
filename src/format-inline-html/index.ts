@@ -4,7 +4,7 @@ import type { AST } from '../types/index.d.ts';
 import { format, util } from 'prettier';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import findTagEnd from '../find-tag-end/index.ts';
-import formatHTML from '../format-html/index.ts';
+import formatHTML, { usesNativeHTML } from '../format-html/index.ts';
 import isBlockTag from '../is-block-tag/index.ts';
 import {
 	canInterruptParagraph,
@@ -49,6 +49,10 @@ const CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>$/i;
 // with optional colons, separated by pipes, with optional pipes at both ends
 const DELIMITER_ROW_PATTERN =
 	/^\|?[\t\v\f ]*:?-+:?[\t\v\f ]*(?:\|[\t\v\f ]*:?-+:?[\t\v\f ]*)*\|?[\t\v\f ]*$/;
+
+// These attributes can invoke configured CSS or JavaScript formatters even when
+// the tag cannot have children
+const EMBEDDED_ATTRIBUTE_PATTERN = /\s(?:on[a-z][\w:-]*|style)\s*=/i;
 
 // Line starts that interrupt a paragraph or turn its lines into another
 // construct: block quotes, ATX headings, fences, list items, thematic breaks,
@@ -98,6 +102,8 @@ export default async function formatInlineHTML(
 	formattedNodes: WeakSet<AST.Node>
 ): Promise<void> {
 	const values = new Map<AST.HTMLNode, string>();
+	const closingTags = new Map<string, string>();
+	const singleLineOptions = getSingleLineOptions(options);
 
 	for (const fragment of fragments) {
 		if (!fragment.isSingleLine) {
@@ -112,7 +118,8 @@ export default async function formatInlineHTML(
 		const formatted = await formatTag(
 			fragment,
 			node.value,
-			getSingleLineOptions(options)
+			singleLineOptions,
+			closingTags
 		);
 
 		if (formatted !== undefined) {
@@ -939,11 +946,16 @@ async function formatTagAt(
 	options: ParserOptions
 ): Promise<string | undefined> {
 	const tagName = OPENING_TAG_PATTERN.exec(html)![1]!;
+	const needsContentCheck =
+		canHaveContent(tagName, html) ||
+		EMBEDDED_ATTRIBUTE_PATTERN.test(html) ||
+		!usesNativeHTML(options);
 
 	// Prettier lays out unknown tags inline. Match the original name’s width
-	const layoutTagName = (await isBrokenByContent(fragment, html, options))
-		? 'x'.repeat(tagName.length)
-		: tagName;
+	const layoutTagName =
+		needsContentCheck && (await isBrokenByContent(fragment, html, options))
+			? 'x'.repeat(tagName.length)
+			: tagName;
 	const sensitivity =
 		options.htmlFragmentWhitespaceSensitivity ??
 		options.htmlWhitespaceSensitivity ??
@@ -1044,8 +1056,7 @@ async function formatTagInContext(
 		htmlFragmentWhitespaceSensitivity: whitespaceSensitivity,
 	};
 
-	const closingTag =
-		isVoidTag(tagName) || html.endsWith('/>') ? '' : `</${tagName}>`;
+	const closingTag = canHaveContent(tagName, html) ? `</${tagName}>` : '';
 
 	return formatHTML(
 		`${before}${html}${after}${closingTag}`,
@@ -1152,13 +1163,14 @@ function isHTMLNode(node: AST.Node): node is AST.HTMLNode {
 async function formatTag(
 	fragment: AST.Fragment,
 	html: string,
-	options: ParserOptions
+	options: ParserOptions,
+	closingTags: Map<string, string>
 ): Promise<string | undefined> {
 	const position = fragment.node.position?.start;
 	const closingTagName = CLOSING_TAG_PATTERN.exec(html)?.[1];
 
 	if (closingTagName) {
-		return formatClosingTag(closingTagName, options, position);
+		return formatClosingTag(closingTagName, options, position, closingTags);
 	}
 
 	const tagName = OPENING_TAG_PATTERN.exec(html)?.[1];
@@ -1167,7 +1179,7 @@ async function formatTag(
 		return undefined;
 	}
 
-	if (isVoidTag(tagName) || html.endsWith('/>')) {
+	if (!canHaveContent(tagName, html)) {
 		return formatHTML(html, options, position);
 	}
 
@@ -1187,6 +1199,13 @@ async function formatTag(
 }
 
 /**
+ * Checks whether the tag is neither void nor self-closing.
+ */
+function canHaveContent(tagName: string, html: string): boolean {
+	return !isVoidTag(tagName) && !html.endsWith('/>');
+}
+
+/**
  * Formats a closing tag with the name that Prettier prints for its element.
  * Prettier lowercases known HTML element names but keeps the case of others,
  * such as custom elements and SVG names.
@@ -1194,15 +1213,27 @@ async function formatTag(
 async function formatClosingTag(
 	tagName: string,
 	options: ParserOptions,
-	position: AST.Point | undefined
+	position: AST.Point | undefined,
+	closingTags: Map<string, string>
 ): Promise<string> {
+	const cached = closingTags.get(tagName);
+
+	if (cached !== undefined) {
+		return cached;
+	}
+
 	const formatted = await formatHTML(
 		`<${tagName}></${tagName}>`,
 		options,
 		position
 	);
+	const closingTag = formatted.slice(formatted.lastIndexOf('</')).trimEnd();
 
-	return formatted.slice(formatted.lastIndexOf('</')).trimEnd();
+	if (usesNativeHTML(options)) {
+		closingTags.set(tagName, closingTag);
+	}
+
+	return closingTag;
 }
 
 /**

@@ -442,8 +442,8 @@ async function formatScopes(
 		return;
 	}
 
-	// After a nested list that starts an item, the item’s HTML blocks print at
-	// the nested list’s indentation
+	// If a list item starts with a nested list, indent the HTML blocks that
+	// follow to match the nested list
 	const blockLayout =
 		layout.isListItem && container.children[0]?.type === 'list'
 			? {
@@ -780,13 +780,15 @@ function isNumberedAsOne(
 	list: AST.ParentNode,
 	options: ParserOptions
 ): boolean {
-	const [first, second, third] = list.children.map((item) =>
-		Number(
-			/^\d+/.exec(
-				options.originalText.slice(item.position?.start.offset)
-			)?.[0]
-		)
-	);
+	const [first, second, third] = list.children
+		.slice(0, 3)
+		.map((item) =>
+			Number(
+				/^\d+/.exec(
+					options.originalText.slice(item.position?.start.offset)
+				)?.[0]
+			)
+		);
 
 	if (second !== 1) {
 		return false;

@@ -1,7 +1,7 @@
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { expect, test, vi } from 'vite-plus/test';
-import formatHTML from './index.ts';
+import formatHTML, { usesNativeHTML } from './index.ts';
 
 vi.mock(import('prettier'), async (importActual) => {
 	const actual = await importActual();
@@ -62,4 +62,13 @@ test('removes HTML extensions from file paths', async () => {
 		parser: 'html',
 		plugins: [pluginHTML],
 	});
+});
+
+test('allows native HTML registrations and excludes unresolved plugins', () => {
+	expect(usesNativeHTML({})).toBe(true);
+	expect(usesNativeHTML({ plugins: [pluginHTML] })).toBe(true);
+	expect(usesNativeHTML({ plugins: ['prettier-plugin-foo'] })).toBe(false);
+	expect(usesNativeHTML({ plugins: [new URL('file:///foo.mjs')] })).toBe(
+		false
+	);
 });

@@ -9,11 +9,13 @@ import type {
 import type { PluginOptions } from './index.ts';
 import type { AST } from './types/index.d.ts';
 import { format, formatWithCursor } from 'prettier';
+import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginHTML from 'prettier/plugins/html';
 import {
 	parsers as markdownParsers,
 	printers as markdownPrinters,
 } from 'prettier/plugins/markdown';
+import { parsers as cssParsers } from 'prettier/plugins/postcss';
 import { format as standaloneFormat } from 'prettier/standalone';
 import { expect, expectTypeOf, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from './index.ts';
@@ -3978,6 +3980,205 @@ test.each(['parser', 'printer'] as const)(
 		);
 	}
 );
+
+test.each(
+	(['parser', 'printer'] as const).flatMap((hook) => [
+		{
+			column: 5,
+			failingHTML: '<img src="foo.png" />x',
+			hook,
+			input: 'See <img  src="foo.png"> now.\n',
+			occurrence: 1,
+			stage: 'running the content check for an image',
+		},
+		{
+			column: 55,
+			failingHTML: '<a></a>',
+			hook,
+			input: 'See <a  href="foo">first</a> and <a  href="bar">second</a>.\n',
+			occurrence: 2,
+			stage: 'formatting a repeated closing tag',
+		},
+	])
+)(
+	'reports a configured HTML $hook failure while $stage',
+	async ({ column, failingHTML, hook, input, occurrence }) => {
+		const { html: parser } = pluginHTML.parsers;
+		const { html: printer } = pluginHTML.printers;
+		const error = new Error('Cannot format this HTML fragment');
+		let matchingCallCount = 0;
+
+		const failOnMatch = (text: string) => {
+			if (text === failingHTML && ++matchingCallCount === occurrence) {
+				throw error;
+			}
+		};
+
+		const plugin: Plugin =
+			hook === 'parser'
+				? {
+						parsers: {
+							html: {
+								...parser,
+								parse(text, options) {
+									failOnMatch(text);
+									return parser.parse(text, options);
+								},
+							},
+						},
+					}
+				: {
+						parsers: { html: parser },
+						printers: {
+							html: {
+								...printer,
+								print(path, options, print, args) {
+									if (path.isRoot) {
+										failOnMatch(options.originalText);
+									}
+									return printer.print(
+										path,
+										options,
+										print,
+										args
+									);
+								},
+							},
+						},
+					};
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [plugin, pluginMarkdownHTML],
+		};
+		const diagnostic = `(1:${column}). Prettier can’t format this HTML:\n\nCannot format this HTML fragment`;
+
+		const expectedOutput = await format(input, {
+			...options,
+			plugins: [plugin],
+		});
+
+		const result = await formatWithNotices(input, options);
+
+		expect(result).toStrictEqual({
+			notices: [
+				[
+					`[prettier-plugin-markdown-html] Skipped HTML formatting ${diagnostic}`,
+				],
+			],
+			output: expectedOutput,
+		});
+
+		matchingCallCount = 0;
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+
+		await expect(
+			format(input, options)
+		).rejects.toThrowErrorMatchingSnapshot();
+	}
+);
+
+test.each([
+	{
+		attribute: 'onclick',
+		input: 'See <img onclick="alert( 1 )" src="foo.png"> now.\n',
+		parser: babelParsers.babel,
+		parserName: 'babel',
+	},
+	{
+		attribute: 'style',
+		input: 'See <img style="color:red" src="foo.png"> now.\n',
+		parser: cssParsers.css,
+		parserName: 'css',
+	},
+])(
+	'reports a configured embedded parser failure during the content check for an image with `$attribute`',
+	async ({ input, parser, parserName }) => {
+		const error = new Error('Cannot format the embedded attribute');
+		const plugin: Plugin = {
+			parsers: {
+				[parserName]: {
+					...parser,
+					parse(text, options) {
+						if (
+							options.printWidth === Number.POSITIVE_INFINITY &&
+							options.htmlWhitespaceSensitivity === 'strict'
+						) {
+							throw error;
+						}
+
+						return parser.parse(text, options);
+					},
+				},
+			},
+		};
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [plugin, pluginMarkdownHTML],
+		};
+
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+
+		let result: unknown;
+
+		try {
+			await format(input, options);
+		} catch (caughtError: unknown) {
+			result = caughtError;
+		}
+
+		expect(result).toBeInstanceOf(Error);
+		expect((result as Error).cause).toBe(error);
+		expect(result).toMatchObject({
+			loc: { start: { column: 5, line: 1 } },
+			message:
+				'[prettier-plugin-markdown-html] `PRETTIER_DEBUG` stopped formatting (1:5). Prettier can’t format this HTML:\n\nCannot format the embedded attribute',
+		});
+	}
+);
+
+test('skips image content checks and reuses closing tags for repeated linked badges', async () => {
+	const parse = vi.spyOn(pluginHTML.parsers.html, 'parse');
+	onTestFinished(() => {
+		parse.mockRestore();
+	});
+
+	const image = '<img src="foo.png" />';
+	const badge = '<a href="/foo"><img  src="foo.png"></a>';
+	const input = `Badges: ${badge} ${badge} ${badge}\n`;
+	const formattedBadge = `<a href="/foo">${image}</a>`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+		printWidth: 160,
+		tabWidth: 4,
+	};
+
+	const output = await format(input, options);
+	const closingTagCalls = parse.mock.calls.filter(
+		([text]) => text === '<a></a>'
+	);
+	const contentCheckInputs = parse.mock.calls
+		.filter(
+			([text, htmlOptions]) =>
+				htmlOptions.printWidth === Number.POSITIVE_INFINITY &&
+				htmlOptions.htmlWhitespaceSensitivity === 'strict' &&
+				(text === image || text === `${image}x`)
+		)
+		.map(([text]) => text);
+
+	expect(output).toBe(
+		`Badges: ${formattedBadge} ${formattedBadge} ${formattedBadge}\n`
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(closingTagCalls).toHaveLength(1);
+	expect(contentCheckInputs).toStrictEqual([]);
+});
 
 test('formats newline-only files as empty', async () => {
 	const input = '\n';

@@ -49,6 +49,28 @@ export default async function formatHTML(
 }
 
 /**
+ * Checks whether all plugins are resolved and any HTML hooks they register are
+ * Prettier’s own. Format HTML first to load the built-in parser and printer.
+ */
+export function usesNativeHTML({
+	plugins = [],
+}: Pick<Options, 'plugins'>): boolean {
+	return plugins.every((plugin) => {
+		if (typeof plugin === 'string' || plugin instanceof URL) {
+			return false;
+		}
+
+		const parser = plugin.parsers?.html;
+		const printer = plugin.printers?.html;
+
+		return (
+			(parser === undefined || parser === pluginHTML.parsers.html) &&
+			(printer === undefined || printer === pluginHTML.printers.html)
+		);
+	});
+}
+
+/**
  * Reports a formatter failure if the configured parser rejects the HTML output.
  */
 export async function checkFormattedHTML(

@@ -239,10 +239,10 @@ function getListItemIndentation(
 }
 
 /**
- * Moves the cursor past a list marker and its following whitespace. If more
- * than four columns follow the marker, only one belongs to it and the rest
- * start indented code. A line with no content after the marker also uses only
- * one column.
+ * Moves past a list marker and its following whitespace. A marker with no
+ * content on its line uses one column of indentation. If more than four columns
+ * separate the marker from its content, the first belongs to the marker and the
+ * rest start indented code.
  */
 function readListMarker(line: string, cursor: LineCursor): void {
 	/* v8 ignore next -- @preserve */
