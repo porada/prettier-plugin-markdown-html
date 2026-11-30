@@ -43,6 +43,8 @@ type TagPosition = {
 	following: string;
 };
 
+type ContentEdges = Pick<AST.InlineLayout, 'containerEdge' | 'contentEdge'>;
+
 // Original values and types of separators kept unbroken before inline HTML
 type UnbrokenSeparators = WeakMap<
 	AST.Node,
@@ -59,6 +61,9 @@ const DELIMITER_ROW_PATTERN =
 // These attributes can invoke configured CSS or JavaScript formatters even when
 // the tag cannot have children
 const EMBEDDED_ATTRIBUTE_PATTERN = /\s(?:on[a-z][\w:-]*|style)\s*=/i;
+
+// One-line ATX headings or setext underlines with optional container prefixes
+const HEADING_PATTERN = /^(?<atx>#{1,6})[\t ][^\n]*$|\n[\t >]*(?:=+|-+)[\t ]*$/;
 
 // Prettier escapes lazy setext underlines unless they follow a hard break
 const LAZY_UNDERLINE_PATTERN =
@@ -86,10 +91,108 @@ const OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
 const TAB_STOP = 4;
 
 /**
+ * Checks that tags stay on one line in the printed heading. In setext headings,
+ * opening tags must also match the HTML formatter’s layout.
+ */
+export async function checkHeadingLayout(
+	sourceHeading: AST.Node,
+	nodes: ReadonlyArray<AST.HTMLNode>,
+	printedHeading: AST.Node | undefined,
+	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string },
+	containerEdge: number,
+	options: ParserOptions
+): Promise<void> {
+	const sourceMarker = readHeadingMarker(sourceHeading, options.originalText);
+	const printedMarker =
+		printedHeading && readHeadingMarker(printedHeading, text);
+	const tags = printedHeading ? findHTMLNodes(printedHeading) : [];
+	const indexes = new Map(
+		tags.map(({ position }, index) => [position!.start.offset!, index])
+	);
+	const contentEnd = text.lastIndexOf(
+		'\n',
+		(printedHeading?.position?.end.offset ?? 0) - 1
+	);
+	const contents = text.slice(0, contentEnd);
+	const contentEdge = printedHeading
+		? measureWidth(
+				getLinePrefix(text, printedHeading.position!.start.offset!),
+				options
+			)
+		: 0;
+	const edges = { containerEdge, contentEdge };
+	const brokenByContent = new WeakMap<AST.Node, boolean>();
+
+	for (const node of nodes) {
+		const index = indexes.get(offsets.get(node)!);
+		const tag = index === undefined ? undefined : tags[index];
+
+		if (
+			!sourceMarker ||
+			!printedMarker ||
+			tag?.value !== node.value ||
+			node.value.includes('\n')
+		) {
+			reportUnsafeLayout({
+				position: node.position?.start,
+				reason: 'Couldn’t verify a stable layout for this heading’s inline HTML.',
+			});
+		}
+
+		if (
+			printedMarker.atx !== undefined ||
+			!OPENING_TAG_PATTERN.test(node.value)
+		) {
+			continue;
+		}
+
+		const { end, start } = tag.position!;
+		const column = measureWidth(
+			getLinePrefix(text, start.offset!),
+			options
+		);
+		const value = await formatTagAt(
+			node,
+			node.value,
+			{
+				column: column - contentEdge,
+				following: measureFollowingText(
+					contents,
+					end.offset!,
+					tags.slice(index! + 1)
+				),
+			},
+			edges,
+			options,
+			brokenByContent
+		);
+
+		if (value !== node.value) {
+			reportUnsafeLayout({
+				position: node.position?.start,
+				reason: 'Couldn’t keep this tag on one line in the underlined heading with the current HTML formatting options.',
+			});
+		}
+	}
+}
+
+/**
+ * Distinguishes ATX and setext headings by the Markdown in their source span.
+ */
+function readHeadingMarker(
+	{ position }: AST.Node,
+	text: string
+): Record<string, string | undefined> | undefined {
+	return HEADING_PATTERN.exec(
+		text.slice(position?.start.offset, position?.end.offset)
+	)?.groups;
+}
+
+/**
  * Formats the inline HTML of one paragraph, heading, or table cell without
  * changing its relationship with the surrounding Markdown. Tags start from
- * their one-line forms. In a paragraph with a known layout, opening tags then
- * take Prettier’s HTML layout at their positions in the formatted lines.
+ * their one-line forms. Paragraphs lay them out at their printed positions.
+ * Headings keep those forms only if the document’s trial print verifies them.
  */
 export default async function formatInlineHTML(
 	fragments: ReadonlyArray<AST.Fragment>,
@@ -260,7 +363,7 @@ async function layOutParagraph(
 				layouts.set(
 					key,
 					await formatTagAt(
-						fragment,
+						fragment.node,
 						singleLines.get(fragment.node)!,
 						position,
 						layout,
@@ -727,21 +830,20 @@ function findTagPosition(
 	const start = formattedNodes[index]!.position!.start.offset!;
 	const end = formattedNodes[index]!.position!.end.offset!;
 
-	const attached = findAttachedContent(
+	const following = measureFollowingText(
 		formatted,
 		end,
 		formattedNodes.slice(index + 1),
-		`\t\n\f\r ${measurement.unbreakableSpace}`
+		measurement.unbreakableSpace
 	);
-	const following = `${'x'.repeat(util.getStringWidth(attached.content))}${attached.following}`;
 
-	const lineStart = formatted.lastIndexOf('\n', start - 1) + 1;
+	const prefix = getLinePrefix(formatted, start);
 
 	// The reparse includes the continuation indentation relative to the
-	// container. The HTML formatter measures from the paragraph’s content edge.
+	// container. The HTML formatter measures from the paragraph’s content edge
 	const column =
-		measureWidth(formatted.slice(lineStart, start), options) -
-		(lineStart === 0
+		measureWidth(prefix, options) -
+		(prefix.length === start
 			? prefixWidth
 			: layout.contentEdge - layout.containerEdge);
 
@@ -749,6 +851,32 @@ function findTagPosition(
 		column: layout.paragraph.children?.[0] === fragment.node ? 0 : column,
 		following,
 	};
+}
+
+/**
+ * Substitutes width-equivalent text for the content attached to a tag.
+ */
+function measureFollowingText(
+	formatted: string,
+	end: number,
+	laterNodes: ReadonlyArray<AST.HTMLNode>,
+	unbreakableSpace = ''
+): string {
+	const { content, following } = findAttachedContent(
+		formatted,
+		end,
+		laterNodes,
+		`\t\n\f\r ${unbreakableSpace}`
+	);
+
+	return `${'x'.repeat(util.getStringWidth(content))}${following}`;
+}
+
+/**
+ * Returns the text from the start of the line up to the given offset.
+ */
+function getLinePrefix(text: string, offset: number): string {
+	return text.slice(text.lastIndexOf('\n', offset - 1) + 1, offset);
 }
 
 /**
@@ -1002,10 +1130,10 @@ function findJoinedLeadingNode(
  * would start Markdown structure.
  */
 async function formatTagAt(
-	fragment: AST.Fragment,
+	node: AST.HTMLNode,
 	html: string,
 	position: TagPosition,
-	layout: AST.InlineLayout,
+	layout: ContentEdges,
 	options: ParserOptions,
 	brokenByContent: WeakMap<AST.Node, boolean>
 ): Promise<string | undefined> {
@@ -1018,7 +1146,7 @@ async function formatTagAt(
 	// Prettier lays out unknown tags inline. Match the original name’s width
 	const layoutTagName =
 		needsContentCheck &&
-		(await isBrokenByContent(fragment, html, options, brokenByContent))
+		(await isBrokenByContent(node, html, options, brokenByContent))
 			? 'x'.repeat(tagName.length)
 			: tagName;
 	const sensitivity =
@@ -1039,7 +1167,7 @@ async function formatTagAt(
 			? options.htmlFragmentPrintWidth
 			: options.printWidth;
 	const formatted = await formatTagInContext(
-		fragment,
+		node,
 		`<${layoutTagName}${html.slice(tagName.length + 1)}`,
 		prefix,
 		position.following,
@@ -1065,16 +1193,16 @@ async function formatTagAt(
  * following Markdown content, so these tags use inline layout.
  */
 async function isBrokenByContent(
-	fragment: AST.Fragment,
+	node: AST.HTMLNode,
 	html: string,
 	options: ParserOptions,
 	brokenByContent: WeakMap<AST.Node, boolean>
 ): Promise<boolean> {
-	let isBroken = brokenByContent.get(fragment.node);
+	let isBroken = brokenByContent.get(node);
 
 	if (isBroken === undefined) {
 		const withContent = await formatTagInContext(
-			fragment,
+			node,
 			html,
 			'',
 			'x',
@@ -1082,7 +1210,7 @@ async function isBrokenByContent(
 			options
 		);
 		const withoutContent = await formatTagInContext(
-			fragment,
+			node,
 			html,
 			'',
 			'',
@@ -1095,7 +1223,7 @@ async function isBrokenByContent(
 			withoutContent !== undefined &&
 			findTagLines(withContent) > 1 &&
 			findTagLines(withoutContent) === 1;
-		brokenByContent.set(fragment.node, isBroken);
+		brokenByContent.set(node, isBroken);
 	}
 
 	return isBroken;
@@ -1106,7 +1234,7 @@ async function isBrokenByContent(
  * whitespace sensitivity keeps the Markdown text attached to the tag.
  */
 async function formatTagInContext(
-	fragment: AST.Fragment,
+	node: AST.HTMLNode,
 	html: string,
 	before: string,
 	after: string,
@@ -1127,7 +1255,7 @@ async function formatTagInContext(
 	return formatHTML(
 		`${before}${html}${after}${closingTag}`,
 		fragmentOptions,
-		fragment.node.position?.start,
+		node.position?.start,
 		precedingColumns
 	);
 }
@@ -1148,7 +1276,7 @@ function findTagLines(formatted: string): number {
  */
 function keepInParagraph(
 	tag: string,
-	layout: AST.InlineLayout
+	layout: ContentEdges
 ): string | undefined {
 	const lines = tag.split('\n');
 	const unsafeLine = lines.findIndex(
@@ -1173,10 +1301,7 @@ function keepInParagraph(
  * indentation counts from the container’s content edge, where four columns or
  * more keep any non-blank line in the paragraph.
  */
-function startsMarkdownStructure(
-	line: string,
-	layout: AST.InlineLayout
-): boolean {
+function startsMarkdownStructure(line: string, layout: ContentEdges): boolean {
 	const content = line.trimStart();
 	let column = layout.contentEdge;
 

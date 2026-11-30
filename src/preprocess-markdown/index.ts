@@ -20,7 +20,9 @@ import decideRegions, {
 import formatBlockHTML, {
 	getScopeOptions,
 } from '../format-block-html/index.ts';
-import formatInlineHTML from '../format-inline-html/index.ts';
+import formatInlineHTML, {
+	checkHeadingLayout,
+} from '../format-inline-html/index.ts';
 import removeHTMLNode from '../remove-html-node/index.ts';
 import { isFormatterFailure } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
@@ -37,6 +39,9 @@ type ScopeLayout = Pick<
 type ScopeState = {
 	// HTML blocks of accepted regions
 	blockFragments: Set<AST.HTMLNode>;
+	// Columns before each container’s content, excluding extra indentation that
+	// Prettier adds to later children of a list item
+	containerEdges: Map<AST.Node, number>;
 	decisions: RegionDecisions;
 	// HTML of accepted regions
 	fragments: Set<AST.HTMLNode>;
@@ -108,7 +113,7 @@ export default async function preprocessMarkdown(
 	// Each failed attempt rejects at least one more region
 	for (;;) {
 		try {
-			await layOutDocument(root, {
+			const state = await layOutDocument(root, {
 				decisions,
 				ignoredNodes,
 				options,
@@ -117,7 +122,7 @@ export default async function preprocessMarkdown(
 			// Without fragments, no role can change
 			const changes =
 				print && decisions.documentRegions.document.fragments.length > 0
-					? await checkRoles(root, decisions, options, print)
+					? await checkRoles(root, state, print)
 					: [];
 
 			if (changes.length > 0) {
@@ -167,18 +172,19 @@ export default async function preprocessMarkdown(
 }
 
 /**
- * Checks that inline HTML stays inline and blocks keep their layout after a
- * trial print.
+ * Checks the trial print for changes to HTML block layout and inline roles,
+ * then verifies one-line tags in headings.
  */
 async function checkRoles(
 	root: AST.RootNode,
-	decisions: RegionDecisions,
-	options: ParserOptions,
+	state: ScopeState,
 	print: (
 		root: AST.RootNode,
 		sentinels: ReadonlyMap<AST.Node, string>
 	) => Promise<string>
 ): Promise<Array<{ problem: Rejection; region: Regions.Region }>> {
+	const { decisions, options } = state;
+
 	// Characters that something other than a sentinel printed
 	const excluded = new Set<string>();
 	let printed: ReturnType<typeof locateRoleSentinels>;
@@ -216,7 +222,74 @@ async function checkRoles(
 		return changedBlocks;
 	}
 
-	return findChangedRoles(decisions, formattedRoot, printed.offsets);
+	const changedRoles = findChangedRoles(
+		decisions,
+		formattedRoot,
+		printed.offsets
+	);
+
+	return changedRoles.length > 0
+		? changedRoles
+		: checkHeadingLayouts(state, formattedRoot, printed);
+}
+
+/**
+ * Finds heading regions whose inline tags fail the trial layout check.
+ */
+async function checkHeadingLayouts(
+	{ containerEdges, decisions, options }: ScopeState,
+	formattedRoot: AST.Node,
+	printed: ReturnType<typeof locateRoleSentinels>
+): Promise<Array<{ problem: Rejection; region: Regions.Region }>> {
+	const rejections: Array<{ problem: Rejection; region: Regions.Region }> =
+		[];
+	let printedHeadings: AST.Node[] | undefined;
+
+	for (const region of listRegions(decisions)) {
+		if (
+			region.kind !== 'inline' ||
+			region.node.type !== 'heading' ||
+			isRejected(decisions, region)
+		) {
+			continue;
+		}
+
+		const nodes = region.fragments
+			.map(({ node }) => node)
+			.filter((node) => formattedHTMLNodes.has(node));
+
+		if (nodes.length === 0) {
+			continue;
+		}
+
+		printedHeadings ??= [...indexParents(formattedRoot).keys()].filter(
+			({ type }) => type === 'heading'
+		);
+		const offset = printed.offsets.get(nodes[0]!)!;
+		const heading = printedHeadings.find(
+			({ position }) =>
+				position!.start.offset! <= offset &&
+				offset < position!.end.offset!
+		);
+
+		try {
+			await checkHeadingLayout(
+				region.node,
+				nodes,
+				heading,
+				printed,
+				containerEdges.get(region.container.node)!,
+				options
+			);
+		} catch (error: unknown) {
+			rejections.push({
+				region,
+				problem: describeLayoutFailure(error, region),
+			});
+		}
+	}
+
+	return rejections;
 }
 
 /**
@@ -229,7 +302,7 @@ async function layOutDocument(
 		ignoredNodes,
 		options,
 	}: Pick<ScopeState, 'decisions' | 'ignoredNodes' | 'options'>
-): Promise<void> {
+): Promise<ScopeState> {
 	const rejectedNodes = listRejectedNodes(decisions);
 
 	applyClosingTagCorrections(root, decisions, rejectedNodes);
@@ -242,6 +315,7 @@ async function layOutDocument(
 		blockFragments: new Set(
 			accepted.filter(({ isBlock }) => isBlock).map(({ node }) => node)
 		),
+		containerEdges: new Map(),
 		decisions,
 		fragments: new Set(accepted.map(({ node }) => node)),
 		ignoredNodes,
@@ -290,6 +364,8 @@ async function layOutDocument(
 			]);
 		}
 	}
+
+	return state;
 }
 
 /**
@@ -378,6 +454,7 @@ async function formatScopes(
 	nestingIndentation = 0
 ): Promise<void> {
 	const { blockFragments, ignoredNodes, options } = state;
+	state.containerEdges.set(container, layout.prefixWidth);
 
 	for (const [index, child] of container.children.entries()) {
 		if (!isParentNode(child)) {
@@ -569,7 +646,7 @@ function getInlineLayout(
 }
 
 /**
- * Identifies the inline node’s parent and whether its tag must fit on one line.
+ * Identifies the inline node’s parent and whether to skip paragraph joins.
  */
 function toInlineFragment(
 	fragment: Regions.Fragment,

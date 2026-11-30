@@ -3139,16 +3139,18 @@ test.each([
 		};
 		const output = input.replace('alt="">', 'alt="" />');
 
-		await expect(formatWithNotices(input, options)).resolves.toStrictEqual({
-			notices: [],
-			output,
-		});
-		await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
-			{
-				notices: [],
-				output,
-			}
+		const { notices, output: formatted } = await formatWithNotices(
+			input,
+			options
 		);
+
+		expect(formatted).toBe(output);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(formatted, options);
+		expect(secondOutput).toBe(formatted);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
 	}
 );
 

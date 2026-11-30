@@ -1344,6 +1344,203 @@ describe('Inline HTML', () => {
 		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);
 	});
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'leaves a Setext heading to plain Prettier when attributes need separate lines with the `%s` parser',
+		async (parser) => {
+			const heading =
+				"See <a href='docs' title='Guide'>the guide</a>\nfor setup\n---\n";
+			const input = `${heading}\nPress <kbd   >S</kbd> to save.\n`;
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				htmlFragmentSingleAttributePerLine: true,
+				parser,
+			} satisfies Options;
+			const expectedHeading = await format(heading, {
+				...options,
+				plugins: [],
+			});
+			const expectedNotices = [
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:5). Couldn’t keep this tag on one line in the underlined heading with the current HTML formatting options.',
+				],
+			];
+			const expectedOutput = `${expectedHeading}\nPress <kbd>S</kbd> to save.\n`;
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			const { notices: secondNotices, output: secondOutput } =
+				await formatWithNotices(output, options);
+			expect(secondOutput).toBe(output);
+
+			expect(notices).toStrictEqual(expectedNotices);
+			expect(secondNotices).toStrictEqual(expectedNotices);
+		}
+	);
+
+	test.each([
+		{
+			input: "See <a href='docs' title='Guide'>Docs-install-quickly</a>\nfor setup\n---\n",
+			position: '1:5',
+			printWidth: 45,
+		},
+		{
+			input: "> Read the guide\n> See <a href='docs' title='Guide'>the guide</a>\n> ---\n",
+			position: '2:7',
+			printWidth: 42,
+		},
+	])(
+		'leaves a Setext heading to plain Prettier when a tag exceeds the available width in %j',
+		async ({ input, position, printWidth }) => {
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				htmlFragmentPrintWidth: printWidth,
+			} satisfies Options;
+			const expectedNotices = [
+				[
+					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). Couldn’t keep this tag on one line in the underlined heading with the current HTML formatting options.`,
+				],
+			];
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			const { notices: secondNotices, output: secondOutput } =
+				await formatWithNotices(output, options);
+			expect(secondOutput).toBe(output);
+
+			expect(notices).toStrictEqual(expectedNotices);
+			expect(secondNotices).toStrictEqual(expectedNotices);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'rejects a Setext heading when list continuation indentation lets its tag wrap with the `%s` parser',
+		async (parser) => {
+			const input = `- Intro
+
+   See <a href='docs' title='Guide'>the guide</a>
+   for setup
+   ---
+
+   See <a href='docs' title='Guide'>the guide</a>
+   for setup
+`;
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				htmlFragmentPrintWidth: 40,
+				parser,
+				tabWidth: 3,
+			} satisfies Options;
+			const plainOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+			const expectedHeading = plainOutput.slice(
+				0,
+				plainOutput.lastIndexOf('\n\n')
+			);
+			const expectedNotices = [
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (3:8). Couldn’t keep this tag on one line in the underlined heading with the current HTML formatting options.',
+				],
+			];
+			const expectedOutput = `${expectedHeading}
+
+   See <a href="docs" title="Guide"
+      >the guide</a>
+   for setup
+`;
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			const { notices: secondNotices, output: secondOutput } =
+				await formatWithNotices(output, options);
+			expect(secondOutput).toBe(output);
+
+			expect(notices).toStrictEqual(expectedNotices);
+			expect(secondNotices).toStrictEqual(expectedNotices);
+		}
+	);
+
+	test.each([
+		{
+			input: "See <a href='docs' title='Guide'>Docs install quickly</a>\nfor setup\n---\n",
+			output: 'See <a href="docs" title="Guide">Docs install quickly</a>\nfor setup\n---\n',
+			printWidth: 45,
+		},
+		{
+			input: "Read the guide\nSee <a href='docs' title='Guide'>the guide</a>\n===\n",
+			output: 'Read the guide\nSee <a href="docs" title="Guide">the guide</a>\n===\n',
+			printWidth: 42,
+		},
+		{
+			input: "Check the instructions\nSee <img src='logo' alt='Guide'>\n---\n",
+			output: 'Check the instructions\nSee <img src="logo" alt="Guide" />\n---\n',
+			printWidth: 34,
+		},
+	])(
+		'formats a fitting tag in a Setext heading at width $printWidth in $input',
+		async ({ input, output: expectedOutput, printWidth }) => {
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				htmlFragmentPrintWidth: printWidth,
+			} satisfies Options;
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			const { notices: secondNotices, output: secondOutput } =
+				await formatWithNotices(output, options);
+			expect(secondOutput).toBe(output);
+
+			expect(notices).toStrictEqual([]);
+			expect(secondNotices).toStrictEqual([]);
+		}
+	);
+
+	test.each([
+		{
+			input: "Read <img src='logo'> ~~~foo bar\nfor setup\n---\n",
+			options: { printWidth: 28, proseWrap: 'always' },
+			position: '1:6',
+		},
+		{
+			input: "See <a title='setup\nand usage'>the guide</a>\nfor setup\n---\n",
+			options: {},
+			position: '1:5',
+		},
+	] satisfies Array<{ input: string; options: Options; position: string }>)(
+		'leaves a Setext heading to plain Prettier when the printed layout is uncertain in %j',
+		async ({ input, options: overrides, position }) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, ...overrides };
+			const expectedNotices = [
+				[
+					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). Couldn’t verify a stable layout for this heading’s inline HTML.`,
+				],
+			];
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			const { notices: secondNotices, output: secondOutput } =
+				await formatWithNotices(output, options);
+			expect(secondOutput).toBe(output);
+
+			expect(notices).toStrictEqual(expectedNotices);
+			expect(secondNotices).toStrictEqual(expectedNotices);
+		}
+	);
 });
 
 describe('Line Breaks', () => {
