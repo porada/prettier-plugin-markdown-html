@@ -17,7 +17,14 @@ import {
 } from 'prettier/plugins/markdown';
 import { parsers as cssParsers } from 'prettier/plugins/postcss';
 import { format as standaloneFormat } from 'prettier/standalone';
-import { expect, expectTypeOf, onTestFinished, test, vi } from 'vite-plus/test';
+import {
+	assert,
+	expect,
+	expectTypeOf,
+	onTestFinished,
+	test,
+	vi,
+} from 'vite-plus/test';
 import * as pluginMarkdownHTML from './index.ts';
 
 test('exposes correct public API', () => {
@@ -326,10 +333,12 @@ test('leaves raw HTML in unrelated `mdast` parsers to plain Prettier', async () 
 	};
 	const expectedResult = await formatWithNotices(input, baseline);
 
-	const result = await formatWithNotices(input, options);
+	const { notices, output } = await formatWithNotices(input, options);
 
-	expect(expectedResult).toStrictEqual({ notices: [], output: input });
-	expect(result).toStrictEqual(expectedResult);
+	expect(expectedResult.output).toBe(input);
+	expect(expectedResult.notices).toStrictEqual([]);
+	expect(output).toBe(expectedResult.output);
+	expect(notices).toStrictEqual(expectedResult.notices);
 });
 
 test('leaves an unrelated `mdast` parser to its fallback printer', async () => {
@@ -371,9 +380,10 @@ test('leaves raw HTML alone under an alias for this plugin’s parser', async ()
 	};
 	const expectedOutput = await format(input, { parser: 'markdown' });
 
-	const result = await formatWithNotices(input, options);
+	const { notices, output } = await formatWithNotices(input, options);
 
-	expect(result).toStrictEqual({ notices: [], output: expectedOutput });
+	expect(output).toBe(expectedOutput);
+	expect(notices).toStrictEqual([]);
 });
 
 test('checks footnote definitions as printed with another Markdown parser', async () => {
@@ -515,19 +525,17 @@ test.each(['script', 'style', 'textarea', 'title'])(
 	async (tagName) => {
 		const input = `Before <${tagName} id = "foo" class = "bar">baz</${tagName}> After\n`;
 
-		const result = await formatWithNotices(input, {
+		const { notices, output } = await formatWithNotices(input, {
 			parser: 'markdown',
 			plugins: [pluginMarkdownHTML],
 		});
 
-		expect(result).toStrictEqual({
-			notices: [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Keep \`<${tagName}>\` and \`</${tagName}>\` together in one HTML block.`,
-				],
+		expect(output).toBe(await format(input, { parser: 'markdown' }));
+		expect(notices).toStrictEqual([
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Keep \`<${tagName}>\` and \`</${tagName}>\` together in one HTML block.`,
 			],
-			output: await format(input, { parser: 'markdown' }),
-		});
+		]);
 	}
 );
 
@@ -622,15 +630,13 @@ test.each([
 ] as const)(
 	'leaves raw text that takes in later Markdown to plain Prettier with the `$parserName` parser',
 	async ({ input, notice, parserName }) => {
-		const result = await formatWithNotices(input, {
+		const { notices, output } = await formatWithNotices(input, {
 			parser: parserName,
 			plugins: [pluginMarkdownHTML],
 		});
 
-		expect(result).toStrictEqual({
-			notices: [[notice]],
-			output: await format(input, { parser: parserName }),
-		});
+		expect(output).toBe(await format(input, { parser: parserName }));
+		expect(notices).toStrictEqual([[notice]]);
 	}
 );
 
@@ -1072,15 +1078,13 @@ test.each([
 			.join('\n');
 		const markdown = `${prefix === '  ' ? '- baz\n\n' : ''}${content}\n`;
 
-		const result = await formatWithNotices(markdown, {
+		const { notices, output } = await formatWithNotices(markdown, {
 			parser: parserName,
 			plugins: [pluginMarkdownHTML],
 		});
 
-		expect(result).toStrictEqual({
-			notices: [[notice]],
-			output: await format(markdown, { parser: parserName }),
-		});
+		expect(output).toBe(await format(markdown, { parser: parserName }));
+		expect(notices).toStrictEqual([[notice]]);
 	}
 );
 
@@ -1089,19 +1093,17 @@ test.each(MARKDOWN_PARSER_NAMES)(
 	async (parserName) => {
 		const input = '<div title="\n  \n<div>"></div>\n';
 
-		const result = await formatWithNotices(input, {
+		const { notices, output } = await formatWithNotices(input, {
 			parser: parserName,
 			plugins: [pluginMarkdownHTML],
 		});
 
-		expect(result).toStrictEqual({
-			notices: [
-				[
-					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-				],
+		expect(output).toBe(await format(input, { parser: parserName }));
+		expect(notices).toStrictEqual([
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 			],
-			output: await format(input, { parser: parserName }),
-		});
+		]);
 	}
 );
 
@@ -1228,19 +1230,17 @@ test.each(MARKDOWN_PARSER_NAMES)(
 	async (parserName) => {
 		const input = '> > <div title="\n> >\n>><div>"></div>\n';
 
-		const result = await formatWithNotices(input, {
+		const { notices, output } = await formatWithNotices(input, {
 			parser: parserName,
 			plugins: [pluginMarkdownHTML],
 		});
 
-		expect(result).toStrictEqual({
-			notices: [
-				[
-					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:5). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-				],
+		expect(output).toBe(await format(input, { parser: parserName }));
+		expect(notices).toStrictEqual([
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:5). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 			],
-			output: await format(input, { parser: parserName }),
-		});
+		]);
 	}
 );
 
@@ -1256,19 +1256,17 @@ test('leaves elements around a tag split across HTML nodes to plain Prettier', a
 <p>foo</p>
 `;
 
-	const result = await formatWithNotices(input, {
+	const { notices, output } = await formatWithNotices(input, {
 		parser: 'markdown',
 		plugins: [pluginMarkdownHTML],
 	});
 
-	expect(result).toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (2:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-			],
+	expect(output).toBe(await format(input, { parser: 'markdown' }));
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 		],
-		output: await format(input, { parser: 'markdown' }),
-	});
+	]);
 });
 
 test('leaves a root tag split across HTML nodes to plain Prettier', async () => {
@@ -1279,37 +1277,33 @@ test('leaves a root tag split across HTML nodes to plain Prettier', async () => 
 </div>
 `;
 
-	const result = await formatWithNotices(input, {
+	const { notices, output } = await formatWithNotices(input, {
 		parser: 'markdown',
 		plugins: [pluginMarkdownHTML],
 	});
 
-	expect(result).toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-			],
+	expect(output).toBe(await format(input, { parser: 'markdown' }));
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 		],
-		output: await format(input, { parser: 'markdown' }),
-	});
+	]);
 });
 
 test('leaves HTML blocks after tabs in list items to plain Prettier', async () => {
 	const input = '- foo\n\t<details><span>\n\tbar\n';
 
-	const result = await formatWithNotices(input, {
+	const { notices, output } = await formatWithNotices(input, {
 		parser: 'markdown',
 		plugins: [pluginMarkdownHTML],
 	});
 
-	expect(result).toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (2:2). Close `<details>` with `</details>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-			],
+	expect(output).toBe(await format(input, { parser: 'markdown' }));
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:2). Close `<details>` with `</details>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		],
-		output: await format(input, { parser: 'markdown' }),
-	});
+	]);
 });
 
 test('respects `bracketSameLine`', async () => {
@@ -1462,15 +1456,11 @@ test.each([
 			plugins: [pluginMarkdownHTML],
 		};
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual({
-			notices: [],
-			output: await format(input, { parser: 'markdown' }),
-		});
-		await expect(format(result.output, options)).resolves.toBe(
-			result.output
-		);
+		expect(output).toBe(await format(input, { parser: 'markdown' }));
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
 	}
 );
 
@@ -1523,16 +1513,17 @@ test.each([
 			plugins: [pluginMarkdownHTML],
 		};
 
-		const result = await formatWithNotices(input, options);
+		const { notices: actualNotices, output } = await formatWithNotices(
+			input,
+			options
+		);
 
-		expect(result).toStrictEqual({
-			notices: notices.map((notice) => [
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(actualNotices).toStrictEqual(
+			notices.map((notice) => [
 				`[prettier-plugin-markdown-html] Skipped HTML formatting ${notice}`,
-			]),
-			output: expectedOutput,
-		});
-		await expect(format(result.output, options)).resolves.toBe(
-			result.output
+			])
 		);
 	}
 );
@@ -1582,12 +1573,17 @@ test.each([
 			plugins: [pluginMarkdownHTML],
 		};
 
-		await expect(formatWithNotices(input, options)).resolves.toStrictEqual({
-			notices: notices.map((notice) => [
+		const { notices: actualNotices, output } = await formatWithNotices(
+			input,
+			options
+		);
+
+		expect(output).toBe(await format(input, { parser: 'markdown' }));
+		expect(actualNotices).toStrictEqual(
+			notices.map((notice) => [
 				`[prettier-plugin-markdown-html] Skipped HTML formatting ${notice}`,
-			]),
-			output: await format(input, { parser: 'markdown' }),
-		});
+			])
+		);
 	}
 );
 
@@ -1602,18 +1598,16 @@ test.each([
 			plugins: [pluginMarkdownHTML],
 		};
 
-		const result = await formatWithNotices(
+		const { notices, output } = await formatWithNotices(
 			`\`\`\`\n${characters}\n\`\`\`\n\n<div   >foo</div>\n\nbar <b   >baz</b> <i   >qux</i>\n`,
 			options
 		);
 
-		expect(result).toStrictEqual({
-			notices: [],
-			output: `\`\`\`\n${characters}\n\`\`\`\n\n<div>foo</div>\n\nbar <b>baz</b> <i>qux</i>\n`,
-		});
-		await expect(format(result.output, options)).resolves.toBe(
-			result.output
+		expect(output).toBe(
+			`\`\`\`\n${characters}\n\`\`\`\n\n<div>foo</div>\n\nbar <b>baz</b> <i>qux</i>\n`
 		);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
 	}
 );
 
@@ -1643,21 +1637,21 @@ test.each(
 	async ({ input, parser, position }) => {
 		const options = { parser, plugins: [pluginMarkdownHTML] };
 		const expectedOutput = await format(input, { parser });
-		const expectedResult = {
-			notices: [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, this HTML block would combine with the HTML block after it, so formatting the result again would change it.`,
-				],
+		const expectedNotices = [
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, this HTML block would combine with the HTML block after it, so formatting the result again would change it.`,
 			],
-			output: expectedOutput,
-		};
+		];
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(output).toBe(expectedOutput);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, options);
+		expect(secondOutput).toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(secondNotices).toStrictEqual(expectedNotices);
 	}
 );
 
@@ -1667,21 +1661,23 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		const input =
 			'<div>\n\n<!-- foo --><p   >bar</p>\n<p   >baz</p>\n\n</div>\n';
 		const options = { parser, plugins: [pluginMarkdownHTML] };
-		const expectedResult = {
-			notices: [
-				[
-					'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). After formatting, this HTML block would combine with the HTML block after it, so formatting the result again would change it.',
-				],
+		const expectedNotices = [
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). After formatting, this HTML block would combine with the HTML block after it, so formatting the result again would change it.',
 			],
-			output: '<div>\n\n<!-- foo --><p   >bar</p>\n<p>baz</p>\n\n</div>\n',
-		};
+		];
+		const expectedOutput =
+			'<div>\n\n<!-- foo --><p   >bar</p>\n<p>baz</p>\n\n</div>\n';
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(output).toBe(expectedOutput);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, options);
+		expect(secondOutput).toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(secondNotices).toStrictEqual(expectedNotices);
 	}
 );
 
@@ -1691,9 +1687,10 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		const input = '<!-- Comment 1 -->\n<!-- Comment 2 -->\n';
 		const options = { parser, plugins: [pluginMarkdownHTML] };
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual({ notices: [], output: input });
+		expect(output).toBe(input);
+		expect(notices).toStrictEqual([]);
 	}
 );
 
@@ -1714,14 +1711,16 @@ test.each(
 	'formats HTML around comments and leading elements with the `$parser` parser',
 	async ({ input, output: expectedOutput, parser }) => {
 		const options = { parser, plugins: [pluginMarkdownHTML] };
-		const expectedResult = { notices: [], output: expectedOutput };
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(output).toBe(expectedOutput);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, options);
+		expect(secondOutput).toBe(output);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
 	}
 );
 
@@ -1753,14 +1752,19 @@ test.each([
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML, barPlugin],
 		};
-		const expectedResult = { notices: [], output };
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output: formatted } = await formatWithNotices(
+			input,
+			options
+		);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(formatted).toBe(output);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(formatted, options);
+		expect(secondOutput).toBe(formatted);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
 	}
 );
 
@@ -1770,56 +1774,76 @@ test('reports a notice for each region that marker characters running out reject
 		`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). The plugin can’t check this document’s HTML layout because every character it can use as a marker already appears in the text.`,
 	];
 
-	await expect(
-		formatWithNotices(input, {
-			parser: 'markdown',
-			plugins: [pluginMarkdownHTML],
-		})
-	).resolves.toStrictEqual({
-		notices: [notice('5:1'), notice('7:5')],
-		output: await format(input, { parser: 'markdown' }),
+	const { notices, output } = await formatWithNotices(input, {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
 	});
+
+	expect(output).toBe(await format(input, { parser: 'markdown' }));
+	expect(notices).toStrictEqual([notice('5:1'), notice('7:5')]);
 });
 
 test('reports plain Prettier’s error before marker characters run out when `PRETTIER_DEBUG` is set', async () => {
+	const input = `\`\`\`\n${MARKER_CHARACTERS.join('')}\n\`\`\`\n\n<div>foo</div>\n\n\`\`\`js\nconst =\n\`\`\`\n`;
+
 	vi.stubEnv('PRETTIER_DEBUG', '1');
 	onTestFinished(() => {
 		vi.unstubAllEnvs();
 	});
-	const input = `\`\`\`\n${MARKER_CHARACTERS.join('')}\n\`\`\`\n\n<div>foo</div>\n\n\`\`\`js\nconst =\n\`\`\`\n`;
-	let error: unknown;
+	const baseline = { parser: 'markdown' };
+	const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+
+	let expectedError: unknown;
 
 	try {
-		await format(input, { parser: 'markdown' });
-	} catch (caughtError: unknown) {
-		error = caughtError;
+		await format(input, baseline);
+	} catch (error: unknown) {
+		expectedError = error;
 	}
 
-	expect(error).toBeInstanceOf(Error);
-	await expect(
-		format(input, { parser: 'markdown', plugins: [pluginMarkdownHTML] })
-	).rejects.toThrow((error as Error).message);
+	let result: unknown;
+
+	try {
+		await format(input, options);
+	} catch (error: unknown) {
+		result = error;
+	}
+
+	assert.instanceOf(expectedError, Error);
+	assert.instanceOf(result, Error);
+	expect(result.message).toBe(expectedError.message);
 });
 
 test('reports plain Prettier’s error for fenced code in a span preserved after an empty list marker when `PRETTIER_DEBUG` is set', async () => {
+	const input =
+		'    npm install\n-\n  ```js\n  const a=\n  ```\n  <div>Docs</div>\n';
+
 	vi.stubEnv('PRETTIER_DEBUG', '1');
 	onTestFinished(() => {
 		vi.unstubAllEnvs();
 	});
-	const input =
-		'    npm install\n-\n  ```js\n  const a=\n  ```\n  <div>Docs</div>\n';
-	let error: unknown;
+	const baseline = { parser: 'markdown' };
+	const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+
+	let expectedError: unknown;
 
 	try {
-		await format(input, { parser: 'markdown' });
-	} catch (caughtError: unknown) {
-		error = caughtError;
+		await format(input, baseline);
+	} catch (error: unknown) {
+		expectedError = error;
 	}
 
-	expect(error).toBeInstanceOf(Error);
-	await expect(
-		format(input, { parser: 'markdown', plugins: [pluginMarkdownHTML] })
-	).rejects.toThrow((error as Error).message);
+	let result: unknown;
+
+	try {
+		await format(input, options);
+	} catch (error: unknown) {
+		result = error;
+	}
+
+	assert.instanceOf(expectedError, Error);
+	assert.instanceOf(result, Error);
+	expect(result.message).toBe(expectedError.message);
 });
 
 test('formats the table cells before a cell that leaves `pre` open', async () => {
@@ -1830,14 +1854,16 @@ test('formats the table cells before a cell that leaves `pre` open', async () =>
 		plugins: [pluginMarkdownHTML],
 	};
 
-	await expect(formatWithNotices(input, options)).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:27). Close `<pre>` with `</pre>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-			],
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(
+		'| foo            | bar       |\n| -------------- | --------- |\n| <kbd>baz</kbd> | qux <pre> |\n\n<p   >quux</p>\n'
+	);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:27). Close `<pre>` with `</pre>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		],
-		output: '| foo            | bar       |\n| -------------- | --------- |\n| <kbd>baz</kbd> | qux <pre> |\n\n<p   >quux</p>\n',
-	});
+	]);
 });
 
 test.each([
@@ -1858,14 +1884,19 @@ test.each([
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML],
 		};
-		const expectedResult = { notices: [], output };
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output: formatted } = await formatWithNotices(
+			input,
+			options
+		);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(formatted).toBe(output);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(formatted, options);
+		expect(secondOutput).toBe(formatted);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
 	}
 );
 
@@ -1987,10 +2018,12 @@ test('leaves Markdown embedded in code blocks to plain Prettier', async () => {
 		plugins: [pluginMarkdownHTML],
 	};
 
-	await expect(formatWithNotices(input, options)).resolves.toStrictEqual({
-		notices: [],
-		output: '<p align="center">foo</p>\n\n```markdown\n<script>alert(3)</script>\n\n<div   >\n\nbar\n```\n',
-	});
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(
+		'<p align="center">foo</p>\n\n```markdown\n<script>alert(3)</script>\n\n<div   >\n\nbar\n```\n'
+	);
+	expect(notices).toStrictEqual([]);
 });
 
 test.each([
@@ -2308,10 +2341,13 @@ test.each([
 			plugins: [pluginMarkdownHTML],
 		};
 
-		await expect(formatWithNotices(input, options)).resolves.toStrictEqual({
-			notices: [],
-			output,
-		});
+		const { notices, output: formatted } = await formatWithNotices(
+			input,
+			options
+		);
+
+		expect(formatted).toBe(output);
+		expect(notices).toStrictEqual([]);
 	}
 );
 
@@ -2779,14 +2815,19 @@ test('formats inline HTML on an indented continuation line of a genuine paragrap
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
 	};
-	const expectedResult = { notices: [], output };
 
-	await expect(formatWithNotices(input, options)).resolves.toStrictEqual(
-		expectedResult
+	const { notices, output: formatted } = await formatWithNotices(
+		input,
+		options
 	);
-	await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
-		expectedResult
-	);
+
+	expect(formatted).toBe(output);
+	const { notices: secondNotices, output: secondOutput } =
+		await formatWithNotices(formatted, options);
+	expect(secondOutput).toBe(formatted);
+
+	expect(notices).toStrictEqual([]);
+	expect(secondNotices).toStrictEqual([]);
 });
 
 test('formats an indented continuation line in a block quote paragraph that does not start with an empty list item', async () => {
@@ -2796,14 +2837,19 @@ test('formats an indented continuation line in a block quote paragraph that does
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
 	};
-	const expectedResult = { notices: [], output };
 
-	await expect(formatWithNotices(input, options)).resolves.toStrictEqual(
-		expectedResult
+	const { notices, output: formatted } = await formatWithNotices(
+		input,
+		options
 	);
-	await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
-		expectedResult
-	);
+
+	expect(formatted).toBe(output);
+	const { notices: secondNotices, output: secondOutput } =
+		await formatWithNotices(formatted, options);
+	expect(secondOutput).toBe(formatted);
+
+	expect(notices).toStrictEqual([]);
+	expect(secondNotices).toStrictEqual([]);
 });
 
 test.each([
@@ -2816,13 +2862,15 @@ test.each([
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML],
 		};
-		const result = await formatWithNotices(input, options);
+		const { notices: actualNotices, output: formatted } =
+			await formatWithNotices(input, options);
 
-		expect(result.notices).toStrictEqual([]);
-		expect(result.output).not.toContain("'");
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(result);
+		expect(actualNotices).toStrictEqual([]);
+		expect(formatted).not.toContain("'");
+		const { notices, output } = await formatWithNotices(formatted, options);
+
+		expect(output).toBe(formatted);
+		expect(notices).toStrictEqual(actualNotices);
 	}
 );
 
@@ -2845,14 +2893,19 @@ test.each([
 			plugins: [pluginMarkdownHTML],
 			...rowOptions,
 		};
-		const expectedResult = { notices: [], output };
 
-		await expect(formatWithNotices(input, options)).resolves.toStrictEqual(
-			expectedResult
+		const { notices, output: formatted } = await formatWithNotices(
+			input,
+			options
 		);
-		await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
-			expectedResult
-		);
+
+		expect(formatted).toBe(output);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(formatted, options);
+		expect(secondOutput).toBe(formatted);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
 	}
 );
 
@@ -2901,16 +2954,18 @@ test.each([
 		expect(plainRoot.children!.map(({ type }) => type)).toStrictEqual(
 			blocks
 		);
-		await expect(formatWithNotices(input, options)).resolves.toStrictEqual({
-			notices: rejection,
-			output,
-		});
-		await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
-			{
-				notices: blocks.length > 1 ? [] : rejection,
-				output: secondOutput,
-			}
+		const { notices, output: formatted } = await formatWithNotices(
+			input,
+			options
 		);
+
+		expect(formatted).toBe(output);
+		const { notices: secondNotices, output: nextOutput } =
+			await formatWithNotices(formatted, options);
+		expect(nextOutput).toBe(secondOutput);
+
+		expect(notices).toStrictEqual(rejection);
+		expect(secondNotices).toStrictEqual(blocks.length > 1 ? [] : rejection);
 	}
 );
 
@@ -2921,14 +2976,19 @@ test('keeps a genuine title on the line after a titleless link reference definit
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
 	};
-	const expectedResult = { notices: [], output };
 
-	await expect(formatWithNotices(input, options)).resolves.toStrictEqual(
-		expectedResult
+	const { notices, output: formatted } = await formatWithNotices(
+		input,
+		options
 	);
-	await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
-		expectedResult
-	);
+
+	expect(formatted).toBe(output);
+	const { notices: secondNotices, output: secondOutput } =
+		await formatWithNotices(formatted, options);
+	expect(secondOutput).toBe(formatted);
+
+	expect(notices).toStrictEqual([]);
+	expect(secondNotices).toStrictEqual([]);
 });
 
 test('rejects a quoted paragraph after a titled link reference definition when formatting widens it into a setext heading', async () => {
@@ -2946,14 +3006,16 @@ test('rejects a quoted paragraph after a titled link reference definition when f
 		],
 	];
 
-	await expect(formatWithNotices(input, options)).resolves.toStrictEqual({
-		notices: notices(2),
-		output,
-	});
-	await expect(formatWithNotices(output, options)).resolves.toStrictEqual({
-		notices: notices(3),
-		output,
-	});
+	const { notices: actualNotices, output: formatted } =
+		await formatWithNotices(input, options);
+
+	expect(formatted).toBe(output);
+	const { notices: secondNotices, output: secondOutput } =
+		await formatWithNotices(formatted, options);
+	expect(secondOutput).toBe(formatted);
+
+	expect(actualNotices).toStrictEqual(notices(2));
+	expect(secondNotices).toStrictEqual(notices(3));
 });
 
 test.each<{
@@ -3042,16 +3104,16 @@ test.each<{
 			...rowOptions,
 		};
 
-		await expect(formatWithNotices(input, options)).resolves.toStrictEqual({
-			notices,
-			output,
-		});
-		await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
-			{
-				notices: secondNotices,
-				output,
-			}
-		);
+		const { notices: actualNotices, output: formatted } =
+			await formatWithNotices(input, options);
+
+		expect(formatted).toBe(output);
+		const { notices: nextNotices, output: secondOutput } =
+			await formatWithNotices(formatted, options);
+		expect(secondOutput).toBe(formatted);
+
+		expect(actualNotices).toStrictEqual(notices);
+		expect(nextNotices).toStrictEqual(secondNotices);
 	}
 );
 
@@ -3075,14 +3137,19 @@ test.each([
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML],
 		};
-		const expectedResult = { notices: [], output };
 
-		await expect(formatWithNotices(input, options)).resolves.toStrictEqual(
-			expectedResult
+		const { notices, output: formatted } = await formatWithNotices(
+			input,
+			options
 		);
-		await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
-			expectedResult
-		);
+
+		expect(formatted).toBe(output);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(formatted, options);
+		expect(secondOutput).toBe(formatted);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
 	}
 );
 
@@ -3142,21 +3209,22 @@ test.each([
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML],
 		};
-		const expectedResult = {
-			notices: [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, GitHub Flavored Markdown would no longer recognize this as an HTML block, and some of its content would be interpreted as Markdown.`,
-				],
+		const expectedNotices = [
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, GitHub Flavored Markdown would no longer recognize this as an HTML block, and some of its content would be interpreted as Markdown.`,
 			],
-			output: await format(input, { parser: 'markdown' }),
-		};
+		];
+		const expectedOutput = await format(input, { parser: 'markdown' });
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(output).toBe(expectedOutput);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, options);
+		expect(secondOutput).toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(secondNotices).toStrictEqual(expectedNotices);
 	}
 );
 
@@ -3188,14 +3256,19 @@ test.each(
 			...(printWidth === undefined ? {} : { printWidth }),
 			...(proseWrap === undefined ? {} : { proseWrap }),
 		};
-		const expectedResult = { notices: [], output };
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output: formatted } = await formatWithNotices(
+			input,
+			options
+		);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(formatted).toBe(output);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(formatted, options);
+		expect(secondOutput).toBe(formatted);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
 	}
 );
 
@@ -3255,12 +3328,15 @@ test.each([
 		};
 		const expectedResult = await formatWithNotices(twin, options);
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(output).toBe(expectedResult.output);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, options);
+		expect(secondOutput).toBe(output);
+
+		expect(notices).toStrictEqual(expectedResult.notices);
+		expect(secondNotices).toStrictEqual(expectedResult.notices);
 	}
 );
 
@@ -3293,33 +3369,33 @@ test.each([
 			plugins: [pluginMarkdownHTML],
 			tabWidth,
 		};
-		const expectedResult = { notices: [], output: expectedOutput };
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual(expectedResult);
-		await expect(
-			formatWithNotices(result.output, options)
-		).resolves.toStrictEqual(expectedResult);
+		expect(output).toBe(expectedOutput);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, options);
+		expect(secondOutput).toBe(output);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
 	}
 );
 
 test('keeps plain Prettier’s indentation for a rejected HTML block that stays in its container', async () => {
 	const input = '- bar\n\n </div>\n- [ ] task\n';
 
-	await expect(
-		formatWithNotices(input, {
-			parser: 'markdown',
-			plugins: [pluginMarkdownHTML],
-		})
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:2). No opening `<div>` matches this `</div>` in the same Markdown region.',
-			],
-		],
-		output: input,
+	const { notices, output } = await formatWithNotices(input, {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
 	});
+
+	expect(output).toBe(input);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:2). No opening `<div>` matches this `</div>` in the same Markdown region.',
+		],
+	]);
 });
 
 test('reads HTML on a lazy continuation line as text of the paragraph it continues', async () => {
@@ -3328,14 +3404,17 @@ test('reads HTML on a lazy continuation line as text of the paragraph it continu
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
 	};
-	const expectedResult = { notices: [], output: '1. bar <p>x</p>\n' };
+	const expectedOutput = '1. bar <p>x</p>\n';
 
-	const result = await formatWithNotices(input, options);
+	const { notices, output } = await formatWithNotices(input, options);
 
-	expect(result).toStrictEqual(expectedResult);
-	await expect(
-		formatWithNotices(result.output, options)
-	).resolves.toStrictEqual(expectedResult);
+	expect(output).toBe(expectedOutput);
+	const { notices: secondNotices, output: secondOutput } =
+		await formatWithNotices(output, options);
+	expect(secondOutput).toBe(output);
+
+	expect(notices).toStrictEqual([]);
+	expect(secondNotices).toStrictEqual([]);
 });
 
 test('rejects an unclosed tag on a lazy continuation line only for its tag matching', async () => {
@@ -3344,29 +3423,26 @@ test('rejects an unclosed tag on a lazy continuation line only for its tag match
 		plugins: [pluginMarkdownHTML],
 	};
 
-	const result = await formatWithNotices(
+	const { notices, output } = await formatWithNotices(
 		'  1) bar\n    <span>\n- [ ] task\n',
 		options
 	);
 
-	expect(result).toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (2:5). Close `<span>` with `</span>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-			],
+	expect(output).toBe('1. bar\n   <span>\n\n- [ ] task\n');
+	const { notices: secondNotices, output: secondOutput } =
+		await formatWithNotices(output, options);
+	expect(secondOutput).toBe(output);
+
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:5). Close `<span>` with `</span>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		],
-		output: '1. bar\n   <span>\n\n- [ ] task\n',
-	});
-	await expect(
-		formatWithNotices(result.output, options)
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (2:4). Close `<span>` with `</span>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-			],
+	]);
+	expect(secondNotices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:4). Close `<span>` with `</span>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		],
-		output: result.output,
-	});
+	]);
 });
 
 test.each([
@@ -3402,18 +3478,15 @@ test('keeps plain Prettier’s indentation for indented code after a nested list
 	};
 	const plainOptions = { parser: 'markdown' as const, tabWidth: 4 };
 
-	const result = await formatWithNotices(input, options);
+	const { notices, output } = await formatWithNotices(input, options);
 
-	expect(result).toStrictEqual({
-		notices: [],
-		output: await format(input, plainOptions),
-	});
-	await expect(
-		formatWithNotices(result.output, options)
-	).resolves.toStrictEqual({
-		notices: [],
-		output: await format(result.output, plainOptions),
-	});
+	expect(output).toBe(await format(input, plainOptions));
+	const { notices: secondNotices, output: secondOutput } =
+		await formatWithNotices(output, options);
+	expect(secondOutput).toBe(await format(output, plainOptions));
+
+	expect(notices).toStrictEqual([]);
+	expect(secondNotices).toStrictEqual([]);
 });
 
 test('leaves Markdown embedded in MDX to plain Prettier when a later plugin supplies the Markdown parser', async () => {
@@ -4327,22 +4400,18 @@ test('reports rejected regions with the file and the Markdown position', async (
 	});
 	const resultWithoutSource = await formatWithNotices(input, options);
 
-	expect(resultWithSource).toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting in `foo/bar.md` (1:15). No opening `<p>` matches this `</p>` in the same Markdown region.',
-			],
+	expect(resultWithSource.output).toBe('<div><p></div></p>\n');
+	expect(resultWithSource.notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting in `foo/bar.md` (1:15). No opening `<p>` matches this `</p>` in the same Markdown region.',
 		],
-		output: '<div><p></div></p>\n',
-	});
-	expect(resultWithoutSource).toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:15). No opening `<p>` matches this `</p>` in the same Markdown region.',
-			],
+	]);
+	expect(resultWithoutSource.output).toBe(resultWithSource.output);
+	expect(resultWithoutSource.notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:15). No opening `<p>` matches this `</p>` in the same Markdown region.',
 		],
-		output: '<div><p></div></p>\n',
-	});
+	]);
 });
 
 test('formats in standalone mode', async () => {

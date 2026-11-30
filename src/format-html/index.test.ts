@@ -8,7 +8,10 @@ vi.mock(import('prettier'), async (importActual) => {
 
 	return {
 		...actual,
-		format: vi.fn(async (text: string) => Promise.resolve(text)),
+		format: vi.fn(async (text: string) => {
+			await Promise.resolve();
+			return text;
+		}),
 	};
 });
 
@@ -16,7 +19,7 @@ test('formats HTML', async () => {
 	const output = await formatHTML('foo');
 
 	expect(output).toBe('foo');
-	expect(format).toHaveBeenCalledWith('foo', {
+	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
 		endOfLine: 'lf',
 		filepath: undefined,
 		parser: 'html',
@@ -32,7 +35,7 @@ test('overrides line endings, appends plugins, and omits parser options', async 
 	});
 
 	expect(output).toBe('foo');
-	expect(format).toHaveBeenCalledWith('foo', {
+	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
 		endOfLine: 'lf',
 		filepath: undefined,
 		parser: 'html',
@@ -44,7 +47,7 @@ test('passes the Markdown file path', async () => {
 	const output = await formatHTML('foo', { filepath: 'foo/bar.md' });
 
 	expect(output).toBe('foo');
-	expect(format).toHaveBeenCalledWith('foo', {
+	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
 		endOfLine: 'lf',
 		filepath: 'foo/bar.md',
 		parser: 'html',
@@ -56,7 +59,7 @@ test('removes HTML extensions from file paths', async () => {
 	const output = await formatHTML('foo', { filepath: 'foo/bar.htm.html' });
 
 	expect(output).toBe('foo');
-	expect(format).toHaveBeenCalledWith('foo', {
+	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
 		endOfLine: 'lf',
 		filepath: 'foo/bar',
 		parser: 'html',

@@ -16,6 +16,70 @@ const OPTIONS = {
 	tabWidth: 4,
 } as ParserOptions;
 
+function createFailingHTMLPlugin(failure: 'parse' | 'print'): Plugin {
+	const { html: parser } = pluginHTML.parsers;
+	const { html: printer } = pluginHTML.printers;
+
+	return {
+		parsers: {
+			html: {
+				...parser,
+				parse(text, options) {
+					const index = text.indexOf('<x-bad');
+
+					if (failure === 'parse' && index !== -1) {
+						const lines = text.slice(0, index).split('\n');
+
+						throw Object.assign(new SyntaxError('Bad tag'), {
+							loc: {
+								start: {
+									column: lines.at(-1)!.length + 1,
+									line: lines.length,
+								},
+							},
+						});
+					}
+
+					return parser.parse(text, options);
+				},
+			},
+		},
+		printers: {
+			html: {
+				...printer,
+				print(path, options, print, args) {
+					if (
+						failure === 'print' &&
+						(path.node as { name?: string }).name === 'x-bad'
+					) {
+						throw new Error('Failed to print');
+					}
+
+					return printer.print(path, options, print, args);
+				},
+			},
+		},
+	};
+}
+
+async function formatWithNotices(
+	input: string,
+	plugins: Plugin[]
+): Promise<{ notices: unknown[][]; output: string }> {
+	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+
+	try {
+		const output = await format(input, {
+			parser: 'markdown',
+			plugins: [...plugins, pluginMarkdownHTML],
+		});
+
+		return { notices: [...warn.mock.calls], output };
+	} finally {
+		warn.mockRestore();
+	}
+}
+
 test('processes root nodes only', async () => {
 	const node: AST.Node = { type: 'html', value: '<p   id="foo">bar</p>' };
 
@@ -327,70 +391,6 @@ test('keeps inline block tags off line starts only next to their separator', asy
 	expect(positionlessSeparator.type).toBe('whitespace');
 });
 
-function createFailingHTMLPlugin(failure: 'parse' | 'print'): Plugin {
-	const { html: parser } = pluginHTML.parsers;
-	const { html: printer } = pluginHTML.printers;
-
-	return {
-		parsers: {
-			html: {
-				...parser,
-				parse(text, options) {
-					const index = text.indexOf('<x-bad');
-
-					if (failure === 'parse' && index !== -1) {
-						const lines = text.slice(0, index).split('\n');
-
-						throw Object.assign(new SyntaxError('Bad tag'), {
-							loc: {
-								start: {
-									column: lines.at(-1)!.length + 1,
-									line: lines.length,
-								},
-							},
-						});
-					}
-
-					return parser.parse(text, options);
-				},
-			},
-		},
-		printers: {
-			html: {
-				...printer,
-				print(path, options, print, args) {
-					if (
-						failure === 'print' &&
-						(path.node as { name?: string }).name === 'x-bad'
-					) {
-						throw new Error('Failed to print');
-					}
-
-					return printer.print(path, options, print, args);
-				},
-			},
-		},
-	};
-}
-
-async function formatWithNotices(
-	input: string,
-	plugins: Plugin[]
-): Promise<{ notices: unknown[][]; output: string }> {
-	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-
-	try {
-		const output = await format(input, {
-			parser: 'markdown',
-			plugins: [...plugins, pluginMarkdownHTML],
-		});
-
-		return { notices: [...warn.mock.calls], output };
-	} finally {
-		warn.mockRestore();
-	}
-}
-
 test('passes on failures that no region explains', async () => {
 	const input = '<div   >foo</div>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
@@ -402,7 +402,7 @@ test('passes on failures that no region explains', async () => {
 		preprocessMarkdown(
 			root,
 			{ ...OPTIONS, originalText: input },
-			async () => Promise.reject(error)
+			vi.fn().mockRejectedValue(error)
 		)
 	).rejects.toBe(error);
 });
@@ -602,65 +602,63 @@ test('rejects only the region that Prettier can’t format with the configured p
 });
 
 test('tries an inline region on its own when its container’s HTML fails to format', async () => {
-	await expect(
-		formatWithNotices('foo <b   >bar</b>\n\n<x-bad   >baz</x-bad>\n', [
-			createFailingHTMLPlugin('print'),
-		])
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). Prettier can’t format this HTML:\n\nFailed to print',
-			],
+	const { notices, output } = await formatWithNotices(
+		'foo <b   >bar</b>\n\n<x-bad   >baz</x-bad>\n',
+		[createFailingHTMLPlugin('print')]
+	);
+
+	expect(output).toBe('foo <b>bar</b>\n\n<x-bad   >baz</x-bad>\n');
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). Prettier can’t format this HTML:\n\nFailed to print',
 		],
-		output: 'foo <b>bar</b>\n\n<x-bad   >baz</x-bad>\n',
-	});
+	]);
 });
 
 test('keeps inline HTML formatted when an HTML block beside it fails to parse', async () => {
-	await expect(
-		formatWithNotices(
-			'foo <b   >bar</b>\n\n<div>\n<x-bad   >baz</x-bad>\n</div>\n',
-			[createFailingHTMLPlugin('parse')]
-		)
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (4:1). Prettier can’t format this HTML:\n\nBad tag',
-			],
+	const { notices, output } = await formatWithNotices(
+		'foo <b   >bar</b>\n\n<div>\n<x-bad   >baz</x-bad>\n</div>\n',
+		[createFailingHTMLPlugin('parse')]
+	);
+
+	expect(output).toBe(
+		'foo <b>bar</b>\n\n<div>\n<x-bad   >baz</x-bad>\n</div>\n'
+	);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (4:1). Prettier can’t format this HTML:\n\nBad tag',
 		],
-		output: 'foo <b>bar</b>\n\n<div>\n<x-bad   >baz</x-bad>\n</div>\n',
-	});
+	]);
 });
 
 test('tries a region on its own with its corrections when its HTML fails to format', async () => {
-	await expect(
-		formatWithNotices(
-			'> <div   >\n> <x-bad>foo</x-bad></br>\n> </div>\n>\n> bar\n\nbaz\n',
-			[createFailingHTMLPlugin('print')]
-		)
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). Prettier can’t format this HTML:\n\nFailed to print',
-			],
+	const { notices, output } = await formatWithNotices(
+		'> <div   >\n> <x-bad>foo</x-bad></br>\n> </div>\n>\n> bar\n\nbaz\n',
+		[createFailingHTMLPlugin('print')]
+	);
+
+	expect(output).toBe(
+		'> <div   >\n> <x-bad>foo</x-bad></br>\n> </div>\n>\n> bar\n\nbaz\n'
+	);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). Prettier can’t format this HTML:\n\nFailed to print',
 		],
-		output: '> <div   >\n> <x-bad>foo</x-bad></br>\n> </div>\n>\n> bar\n\nbaz\n',
-	});
+	]);
 });
 
 test('locates a parse failure on a later line of a region', async () => {
-	await expect(
-		formatWithNotices('<div>\n<x-bad   >foo</x-bad>\n</div>\n', [
-			createFailingHTMLPlugin('parse'),
-		])
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (2:1). Prettier can’t format this HTML:\n\nBad tag',
-			],
+	const { notices, output } = await formatWithNotices(
+		'<div>\n<x-bad   >foo</x-bad>\n</div>\n',
+		[createFailingHTMLPlugin('parse')]
+	);
+
+	expect(output).toBe('<div>\n<x-bad   >foo</x-bad>\n</div>\n');
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:1). Prettier can’t format this HTML:\n\nBad tag',
 		],
-		output: '<div>\n<x-bad   >foo</x-bad>\n</div>\n',
-	});
+	]);
 });
 
 test('rejects the regions of a container whose HTML fails to format only together', async () => {
@@ -682,22 +680,22 @@ test('rejects the regions of a container whose HTML fails to format only togethe
 		},
 	};
 
-	await expect(
-		formatWithNotices(
-			'<div   >bar</div>\n\n> <div   >\n>\n> baz\n>\n> </div>\n',
-			[plugin]
-		)
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Prettier can’t format this HTML:\n\nFoo',
-			],
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:3). Prettier can’t format this HTML:\n\nFoo',
-			],
+	const { notices, output } = await formatWithNotices(
+		'<div   >bar</div>\n\n> <div   >\n>\n> baz\n>\n> </div>\n',
+		[plugin]
+	);
+
+	expect(output).toBe(
+		'<div   >bar</div>\n\n> <div   >\n>\n> baz\n>\n> </div>\n'
+	);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Prettier can’t format this HTML:\n\nFoo',
 		],
-		output: '<div   >bar</div>\n\n> <div   >\n>\n> baz\n>\n> </div>\n',
-	});
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:3). Prettier can’t format this HTML:\n\nFoo',
+		],
+	]);
 });
 
 test('removes properties that a failed layout added before trying again', async () => {
@@ -755,19 +753,19 @@ test('rejects only the nested region that Prettier can’t format', async () => 
 		},
 	};
 
-	await expect(
-		formatWithNotices(
-			'<details   >\n\n<div id="bad">foo</div>\n\n<div   >bar</div>\n\n</details>\n',
-			[plugin]
-		)
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). Prettier can’t format this HTML:\n\nBad attribute',
-			],
+	const { notices, output } = await formatWithNotices(
+		'<details   >\n\n<div id="bad">foo</div>\n\n<div   >bar</div>\n\n</details>\n',
+		[plugin]
+	);
+
+	expect(output).toBe(
+		'<details>\n\n<div id="bad">foo</div>\n\n<div>bar</div>\n\n</details>\n'
+	);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). Prettier can’t format this HTML:\n\nBad attribute',
 		],
-		output: '<details>\n\n<div id="bad">foo</div>\n\n<div>bar</div>\n\n</details>\n',
-	});
+	]);
 });
 
 test('reports the nested region whose embedded code Prettier can’t format when `PRETTIER_DEBUG` is set', async () => {
@@ -795,16 +793,16 @@ test('diagnoses a region with the accepted regions nested in it', async () => {
 	const input =
 		'<details><x-bad></x-bad>\n\n<div   >foo</div>\n\n</details>\n';
 
-	await expect(
-		formatWithNotices(input, [createFailingHTMLPlugin('print')])
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Prettier can’t format this HTML:\n\nFailed to print',
-			],
+	const { notices, output } = await formatWithNotices(input, [
+		createFailingHTMLPlugin('print'),
+	]);
+
+	expect(output).toBe(input);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Prettier can’t format this HTML:\n\nFailed to print',
 		],
-		output: input,
-	});
+	]);
 });
 
 test('diagnoses a failure with the options of the formatting that failed', async () => {
@@ -828,19 +826,19 @@ test('diagnoses a failure with the options of the formatting that failed', async
 		},
 	};
 
-	await expect(
-		formatWithNotices(
-			'> <div   >foo</div>\n>\n> <x-bad   >\n> bar\n> </x-bad>\n',
-			[plugin]
-		)
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:3). Prettier can’t format this HTML:\n\nToo narrow',
-			],
+	const { notices, output } = await formatWithNotices(
+		'> <div   >foo</div>\n>\n> <x-bad   >\n> bar\n> </x-bad>\n',
+		[plugin]
+	);
+
+	expect(output).toBe(
+		'> <div>foo</div>\n>\n> <x-bad   >\n> bar\n> </x-bad>\n'
+	);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:3). Prettier can’t format this HTML:\n\nToo narrow',
 		],
-		output: '> <div>foo</div>\n>\n> <x-bad   >\n> bar\n> </x-bad>\n',
-	});
+	]);
 });
 
 test('reports where the configured parser rejects a region', async () => {
@@ -860,47 +858,48 @@ test('reports where the configured parser rejects a region', async () => {
 });
 
 test('leaves corrections out of rejected regions', async () => {
-	await expect(
-		formatWithNotices('foo <b>bar</img>\n', [])
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:5). Close `<b>` with `</b>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-			],
+	const { notices, output } = await formatWithNotices(
+		'foo <b>bar</img>\n',
+		[]
+	);
+
+	expect(output).toBe('foo <b>bar</img>\n');
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:5). Close `<b>` with `</b>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		],
-		output: 'foo <b>bar</img>\n',
-	});
+	]);
 });
 
 test('decides corrections again after a layout attempt rejects a region they depended on', async () => {
 	const input = '<div   ><x-bad>foo</x-bad>\n\nbar\n\n</div>\n\n</div>\n';
 
-	await expect(
-		formatWithNotices(input, [createFailingHTMLPlugin('print')])
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Prettier can’t format this HTML:\n\nFailed to print',
-			],
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (7:1). No opening `<div>` matches this `</div>` in the same Markdown region.',
-			],
+	const { notices, output } = await formatWithNotices(input, [
+		createFailingHTMLPlugin('print'),
+	]);
+
+	expect(output).toBe(input);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Prettier can’t format this HTML:\n\nFailed to print',
 		],
-		output: input,
-	});
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (7:1). No opening `<div>` matches this `</div>` in the same Markdown region.',
+		],
+	]);
 });
 
 test('restores inline HTML that a correction removed when a later layout attempt rejects its region', async () => {
 	const input = '<img src="bar.png"\n width=200></img>\n';
 
-	await expect(formatWithNotices(input, [])).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Formatting would leave this tag alone on the paragraph’s first line, where Prettier or GitHub Flavored Markdown would read it as an HTML block.',
-			],
+	const { notices, output } = await formatWithNotices(input, []);
+
+	expect(output).toBe(input);
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Formatting would leave this tag alone on the paragraph’s first line, where Prettier or GitHub Flavored Markdown would read it as an HTML block.',
 		],
-		output: input,
-	});
+	]);
 });
 
 test('lays out inline HTML without removed closing tags on the first pass', async () => {

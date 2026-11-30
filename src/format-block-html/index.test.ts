@@ -226,14 +226,15 @@ test('keeps HTML paragraphs open around link reference definitions', async () =>
 test('rejects elements that close only through Prettier’s supplied closing tags across HTML blocks', async () => {
 	const input = '<ruby>\nfoo\n\n<rp>\n\n<rt>\nbar\n</rt>\n</ruby>\n';
 
-	await expect(formatWithNotices(input)).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (4:1). Close `<rp>` with `</rp>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-			],
+	const { notices: actualNotices, output: formatted } =
+		await formatWithNotices(input);
+
+	expect(formatted).toBe(input);
+	expect(actualNotices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (4:1). Close `<rp>` with `</rp>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		],
-		output: input,
-	});
+	]);
 });
 
 test('keeps first tags on one line when Prettier breaks their attribute values', async () => {
@@ -296,14 +297,15 @@ test.each([
 test('rejects HTML paragraphs that their HTML blocks leave open before footnote definitions', async () => {
 	const input = '<div   id="foo"><p>bar\n\n[^1]: baz\n\n    qux\n\n</div>\n';
 
-	await expect(formatWithNotices(input)).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:17). Close `<p>` with `</p>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-			],
+	const { notices: actualNotices, output: formatted } =
+		await formatWithNotices(input);
+
+	expect(formatted).toBe(input);
+	expect(actualNotices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:17). Close `<p>` with `</p>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		],
-		output: input,
-	});
+	]);
 });
 
 test('reports an element whose opening and closing blocks have separate ignore directives', async () => {
