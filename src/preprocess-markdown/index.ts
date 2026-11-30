@@ -35,7 +35,6 @@ type ScopeLayout = Pick<
 >;
 
 type ScopeState = {
-	activeIgnoreComments: Set<AST.Node>;
 	// HTML blocks of accepted regions
 	blockFragments: Set<AST.HTMLNode>;
 	decisions: RegionDecisions;
@@ -103,14 +102,13 @@ export default async function preprocessMarkdown(
 	}
 
 	const decisions = await decideRegions(root, options);
-	const { activeIgnoreComments, ignoredNodes } = collectIgnoredNodes(root);
+	const ignoredNodes = collectIgnoredNodes(root);
 	const snapshots = snapshotNodes(root);
 
 	// Each failed attempt rejects at least one more region
 	for (;;) {
 		try {
 			await layOutDocument(root, {
-				activeIgnoreComments,
 				decisions,
 				ignoredNodes,
 				options,
@@ -227,14 +225,10 @@ async function checkRoles(
 async function layOutDocument(
 	root: AST.RootNode,
 	{
-		activeIgnoreComments,
 		decisions,
 		ignoredNodes,
 		options,
-	}: Pick<
-		ScopeState,
-		'activeIgnoreComments' | 'decisions' | 'ignoredNodes' | 'options'
-	>
+	}: Pick<ScopeState, 'decisions' | 'ignoredNodes' | 'options'>
 ): Promise<void> {
 	const rejectedNodes = listRejectedNodes(decisions);
 
@@ -245,7 +239,6 @@ async function layOutDocument(
 			!rejectedNodes.has(node) && !decisions.removedNodes.has(node)
 	);
 	const state: ScopeState = {
-		activeIgnoreComments,
 		blockFragments: new Set(
 			accepted.filter(({ isBlock }) => isBlock).map(({ node }) => node)
 		),
@@ -384,8 +377,7 @@ async function formatScopes(
 	state: ScopeState,
 	nestingIndentation = 0
 ): Promise<void> {
-	const { activeIgnoreComments, blockFragments, ignoredNodes, options } =
-		state;
+	const { blockFragments, ignoredNodes, options } = state;
 
 	for (const [index, child] of container.children.entries()) {
 		if (!isParentNode(child)) {
@@ -450,7 +442,6 @@ async function formatScopes(
 		container.children = await formatBlockHTML(
 			{
 				...blockLayout,
-				activeIgnoreComments,
 				blockFragments,
 				children: container.children,
 				formattedNodes: formattedHTMLNodes,
@@ -792,14 +783,9 @@ function isNumberedAsOne(
 }
 
 /**
- * Collects nodes that Markdown ignore comments protect from formatting, and the
- * comments that Prettier honors.
+ * Collects nodes that Markdown ignore comments protect from formatting.
  */
-function collectIgnoredNodes(root: AST.RootNode): {
-	activeIgnoreComments: Set<AST.Node>;
-	ignoredNodes: Set<AST.Node>;
-} {
-	const activeIgnoreComments = new Set<AST.Node>();
+function collectIgnoredNodes(root: AST.RootNode): Set<AST.Node> {
 	const ignoredNodes = new Set<AST.Node>();
 	const pending: AST.Node[] = [root];
 
@@ -809,7 +795,6 @@ function collectIgnoredNodes(root: AST.RootNode): {
 
 		for (const child of node.children ?? []) {
 			if (previous && getIgnoreCommentKind(previous) === 'next') {
-				activeIgnoreComments.add(previous);
 				markIgnored(child, ignoredNodes);
 			}
 
@@ -831,13 +816,11 @@ function collectIgnoredNodes(root: AST.RootNode): {
 				markIgnored(ignored, ignoredNodes);
 			}
 
-			activeIgnoreComments.add(root.children[rangeStart]!);
-			activeIgnoreComments.add(child);
 			rangeStart = undefined;
 		}
 	}
 
-	return { activeIgnoreComments, ignoredNodes };
+	return ignoredNodes;
 }
 
 /**

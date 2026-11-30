@@ -34,7 +34,6 @@ function createScope(
 	overrides: Partial<AST.BlockScope> = {}
 ): AST.BlockScope {
 	return {
-		activeIgnoreComments: new Set(),
 		ancestors: [],
 		blockFragments: new Set(children.filter(({ type }) => type === 'html')),
 		children,
@@ -317,21 +316,21 @@ test('reports an element whose opening and closing blocks have separate ignore d
 test('rejects an HTML block that formatting would leave open before a Markdown ignore directive', async () => {
 	const input =
 		'<!-- Install --><div><p   >Run it</p></div>\n<!-- prettier-ignore -->\n<p   >Then</p>\n';
-	const expectedResult = {
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, this HTML block would remain open in GitHub Flavored Markdown and include the Prettier ignore comment that follows, preventing Prettier’s Markdown printer from honoring it.',
-			],
+	const expectedNotices = [
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, this HTML block would remain open in GitHub Flavored Markdown and include the Prettier ignore comment that follows. Add a blank line before the comment. Keep any `>` quote markers on that line.',
 		],
-		output: input,
-	};
+	];
 
-	const result = await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input);
 
-	expect(result).toStrictEqual(expectedResult);
-	await expect(formatWithNotices(result.output)).resolves.toStrictEqual(
-		expectedResult
-	);
+	expect(output).toBe(input);
+	const { notices: secondNotices, output: secondOutput } =
+		await formatWithNotices(output);
+	expect(secondOutput).toBe(output);
+
+	expect(notices).toStrictEqual(expectedNotices);
+	expect(secondNotices).toStrictEqual(expectedNotices);
 });
 
 test('rejects an HTML block whose formatting would separate an attribute ignore directive from its target', async () => {

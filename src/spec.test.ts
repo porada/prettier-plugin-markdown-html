@@ -4633,6 +4633,59 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 	);
 
 	test.each([
+		'prettier-ignore',
+		'prettier-ignore-end',
+		'prettier-ignore-start',
+	])(
+		'rejects an HTML block that would absorb a standalone `%s` comment at the end of the document',
+		async (directive) => {
+			const input = `<!-- Releases --><div   class='foo'>Release notes</div>\n<!-- ${directive} -->\n`;
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+			const expectedNotices = [
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, this HTML block would remain open in GitHub Flavored Markdown and include the Prettier ignore comment that follows. Add a blank line before the comment. Keep any `>` quote markers on that line.',
+				],
+			];
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			const { notices: secondNotices, output: secondOutput } =
+				await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+			expect(secondOutput).toBe(output);
+
+			expect(notices).toStrictEqual(expectedNotices);
+			expect(secondNotices).toStrictEqual(expectedNotices);
+		}
+	);
+
+	test('formats an HTML block separated from a standalone ignore comment by a blank line', async () => {
+		const input =
+			"<!-- Releases --><div   class='foo'>Release notes</div>\n\n<!-- prettier-ignore-end -->\n";
+		const expectedOutput =
+			'<!-- Releases -->\n<div class="foo">Release notes</div>\n\n<!-- prettier-ignore-end -->\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+		expect(secondOutput).toBe(output);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
+	});
+
+	test.each([
 		{
 			context: 'a block quote’s `<pre>` block',
 			input: "> \t<pre class='foo'>\n> <!-- prettier-ignore -->\n> <code   class='bar'>x</code>\n> </pre>\n",

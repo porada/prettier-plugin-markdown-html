@@ -22,7 +22,7 @@ const CLOSING_TAGS_LINE_PATTERN =
 const TAKEN_IN_CONSEQUENCES: Record<TakenInContent, string> = {
 	'html': 'end partway through an HTML block that follows',
 	'ignore-comment':
-		'include the Prettier ignore comment that follows, preventing Prettier’s Markdown printer from honoring it',
+		'include the Prettier ignore comment that follows. Add a blank line before the comment. Keep any `>` quote markers on that line',
 	'markdown': 'include the Markdown that follows',
 };
 
@@ -748,10 +748,7 @@ function findTakenInSiblings(
 			return 'markdown';
 		}
 
-		// Prettier’s Markdown printer honors an ignore comment only when it
-		// occupies a separate HTML block, so taking one in would let Prettier
-		// format the content it protects
-		if (scope.activeIgnoreComments.has(next)) {
+		if (IGNORE_COMMENT_PATTERN.test(next.value)) {
 			return 'ignore-comment';
 		}
 

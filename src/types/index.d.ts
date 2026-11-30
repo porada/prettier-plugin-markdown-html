@@ -102,8 +102,6 @@ declare module 'prettier' {
 
 export namespace AST {
 	export type BlockScope = {
-		// Ignore comments for nodes and for both ends of ignored ranges
-		activeIgnoreComments: ReadonlySet<Node>;
 		ancestors: string[];
 		// The HTML blocks of accepted regions
 		blockFragments: ReadonlySet<Node>;
