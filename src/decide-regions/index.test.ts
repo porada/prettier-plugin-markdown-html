@@ -6,7 +6,6 @@ import decideRegions, {
 	createRoleSentinels,
 	findChangedBlocks,
 	findChangedRoles,
-	findMovedIgnoreComments,
 	findRegionAt,
 	isRejected,
 	listContainerAncestors,
@@ -47,32 +46,6 @@ test('lists the HTML of rejected regions, including nested regions', async () =>
 		outer,
 	]);
 });
-
-test.each([
-	{ moved: false, next: '<div   >preview</div>' },
-	{ moved: true, next: '<section>preview</section>' },
-	{ moved: true, next: 'Preview' },
-])(
-	'checks the new target of a standalone ignore directive before $next',
-	async ({ moved, next }) => {
-		const input = '<!-- prettier-ignore --><div   >preview</div>\n';
-		const decisions = await decideMarkdown(input);
-		const fragment = decisions.documentRegions.document.fragments[0]!;
-		const text = `<!-- prettier-ignore -->\n${next}\n`;
-		const changes = await findMovedIgnoreComments(
-			decisions,
-			await parseMarkdown(text),
-			{
-				offsets: new Map([[fragment.node, 0]]),
-				text,
-			}
-		);
-
-		expect(changes.map(({ problem }) => problem.kind)).toStrictEqual(
-			moved ? ['moved-ignore-comment'] : []
-		);
-	}
-);
 
 test('gives no notices for rejected regions that ignore directives protect', async () => {
 	const decisions = await decideMarkdown(

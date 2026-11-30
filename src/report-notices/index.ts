@@ -133,10 +133,10 @@ function describeProblem(problem: Rejection): {
 				reason: 'Prettier’s Markdown layout would change how this HTML block is nested in lists or block quotes.',
 			};
 
-		case 'moved-ignore-comment':
+		case 'misplaced-ignore-comment':
 			return {
 				position,
-				reason: 'Formatting would put this `prettier-ignore` comment on its own line and change which HTML it ignores on the next pass. Keep the HTML you want to ignore in one Markdown block, with a blank line after it.',
+				reason: 'Formatting could change what this ignore comment protects. Put the comment in its own HTML block with no extra indentation or trailing whitespace. Keep any list or block quote prefix. If the comment follows an element, leave a blank line between them. In an HTML block that runs to a blank line, you can also use `prettier-ignore` inside an element that opens in that block.',
 			};
 
 		case 'open-block':

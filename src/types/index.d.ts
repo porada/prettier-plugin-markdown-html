@@ -380,7 +380,7 @@ export namespace Regions {
 				position: AST.Point;
 		  }
 		| {
-				kind: 'escaped-pipe';
+				kind: 'escaped-pipe' | 'misplaced-ignore-comment';
 				position: AST.Point;
 		  }
 		| {

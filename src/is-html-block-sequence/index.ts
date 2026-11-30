@@ -165,6 +165,13 @@ export function endsInContinuingBlock(text: string): boolean {
 }
 
 /**
+ * Checks for HTML blocks that end on the line with their closing delimiter.
+ */
+export function endsAtEndCondition(html: string): boolean {
+	return readHTMLBlockStart(html, true)?.end !== undefined;
+}
+
+/**
  * Checks how far an open HTML block extends into the HTML that follows. Returns
  * `continues` if there is no blank line, `splits` if the first blank line
  * interrupts another HTML block, or `ends` otherwise.

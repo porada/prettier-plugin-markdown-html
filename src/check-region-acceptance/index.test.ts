@@ -60,6 +60,10 @@ function describeVerdict(verdict: Regions.Verdict): string {
 			subject = '\\|';
 			break;
 
+		case 'misplaced-ignore-comment':
+			subject = 'comment';
+			break;
+
 		case 'split-construct':
 
 		case 'unsupported-construct':
@@ -396,6 +400,79 @@ test('rejects a tag that its HTML block ends before completing', async () => {
 	).resolves.toStrictEqual([
 		'block 1-3: split-construct incomplete-tag at 1:1',
 		'  inline 3: unpaired-closing-tag div at 3:9',
+	]);
+});
+
+test('accepts ignore comments only where Prettier honors them', async () => {
+	await expect(
+		decideRegions('<!-- prettier-ignore -->\n<p>foo</p>\n')
+	).resolves.toStrictEqual([
+		'block 1-1: accepted',
+		'block 2-2 protected: accepted',
+	]);
+	await expect(
+		decideRegions('<div><!-- prettier-ignore --><p>foo</p></div>\n')
+	).resolves.toStrictEqual(['block 1-1: accepted']);
+	await expect(
+		decideRegions('<p><!-- prettier-ignore --><b>foo</b><div>bar</div>\n')
+	).resolves.toStrictEqual(['block 1-1: accepted']);
+	await expect(
+		decideRegions(
+			'<div><!-- prettier-ignore-start --><p>foo</p><!-- prettier-ignore-end --></div>\n'
+		)
+	).resolves.toStrictEqual(['block 1-1: accepted']);
+});
+
+test('rejects ignore comments where Prettier doesn’t honor them', async () => {
+	await expect(
+		decideRegions('<!-- prettier-ignore --><p>foo</p>\n')
+	).resolves.toStrictEqual([
+		'block 1-1: misplaced-ignore-comment comment at 1:1',
+	]);
+	await expect(
+		decideRegions('<!-- prettier-ignore -->  \n')
+	).resolves.toStrictEqual([
+		'block 1-1: misplaced-ignore-comment comment at 1:1',
+	]);
+	await expect(
+		decideRegions('<!-- prettier-ignore-end -->foo\n')
+	).resolves.toStrictEqual([
+		'block 1-1: misplaced-ignore-comment comment at 1:1',
+	]);
+	await expect(
+		decideRegions(
+			'<p>foo<div>bar</div><!-- prettier-ignore --><b>baz</b>\n'
+		)
+	).resolves.toStrictEqual([
+		'block 1-1: misplaced-ignore-comment comment at 1:21',
+	]);
+	await expect(
+		decideRegions('<div>\n\n<!-- prettier-ignore --><p>foo</p>\n\n</div>\n')
+	).resolves.toStrictEqual([
+		'block 1-5: accepted',
+		'  block 3-3: misplaced-ignore-comment comment at 3:1',
+	]);
+	await expect(
+		decideRegions(
+			'<div>\n\n- <!-- prettier-ignore --><b>foo</b>\n\n</div>\n'
+		)
+	).resolves.toStrictEqual([
+		'block 1-5: accepted',
+		'  block 3-3 in listItem: misplaced-ignore-comment comment at 3:3',
+	]);
+	await expect(
+		decideRegions(
+			'<pre>foo</pre><div><!-- prettier-ignore --><p>bar</p></div>\n'
+		)
+	).resolves.toStrictEqual([
+		'block 1-1: misplaced-ignore-comment comment at 1:20',
+	]);
+	await expect(
+		decideRegions(
+			'<!-- foo --><div><!-- prettier-ignore-start --><p>bar</p><!-- prettier-ignore-end --></div>\n'
+		)
+	).resolves.toStrictEqual([
+		'block 1-1: misplaced-ignore-comment comment at 1:18',
 	]);
 });
 

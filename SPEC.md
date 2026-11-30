@@ -78,7 +78,7 @@ The [rendering guarantee](#conformance) covers the following shapes, subject to 
 - Inline HTML in a paragraph, heading, or table cell, with its tags paired within that region.
 - A comment, a `pre` element, or a raw text element that ends in the fragment where it starts.
 - An `svg` or `math` element that opens and closes in one HTML block.
-- Source protected by a Prettier ignore directive, with no raw element crossing the boundary of its target.
+- Source protected by a [Markdown or HTML ignore directive](#ignore-directives), with no raw element crossing the boundary of its target.
 
 The boundaries for comments, preformatted text, foreign content, and protected source apply wherever that content occurs. A region receives HTML formatting only when its tags [match](#tag-matching) and its [syntax](#supported-syntax) is accepted.
 
@@ -631,7 +631,7 @@ With embedded formatting set to `off`, Prettier skips embedded language formatti
 
 ### Ignore Directives
 
-[Prettier’s ignore directives](https://prettier.io/docs/ignore) protect their target source from formatting, corrections, and notices.
+A [Markdown ignore directive](https://prettier.io/docs/ignore) protects its target from formatting and corrections and silences [notices](#notices) for rejected regions it covers in full.
 
 The range directives protect this generated table of Prettier resources. The link to the CLI reference falls outside the range and gets its usual formatting.
 
@@ -659,9 +659,13 @@ See the <a href='https://prettier.io/docs/cli'>CLI reference</a> for options.
 See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 ```
 
-In Markdown, Prettier decides which node or range each directive protects. Both the directive and its target print as plain Prettier prints them. If a raw element crosses the target’s boundary, the smallest region containing the crossing is rejected. A directive covering an entire rejected region silences that region’s [notice](#notices).
+When the source of a [fragment](#formatting-scope) is exactly a `prettier-ignore`, `prettier-ignore-start`, or `prettier-ignore-end` comment, Prettier’s Markdown ignore rules decide whether it protects a node or range. When it does, the directive and its target print as plain Prettier prints them. If a raw element crosses a directive’s target boundary, the plugin rejects the smallest region containing the crossing.
 
-Within one HTML block, Prettier’s HTML formatter applies its own rules for ignored nodes and attributes.
+A `prettier-ignore` comment is an HTML ignore directive when it sits inside an element that opened earlier in the same HTML block and the block’s end condition under the [GFM profile](#gfm-profile) is a blank line. The HTML formatter looks for the directive’s target only in that block, using its own rules for ignored nodes. The plugin skips corrections within the target. The usual notice rules still apply, including when a problem inside the target causes rejection. In that position, `prettier-ignore-start` and `prettier-ignore-end` are ordinary comments.
+
+In any other position, the plugin rejects the smallest region containing one of the three comments. This includes a nested comment in a block that ends on the line containing a closing delimiter, such as a block that starts with `<pre>`. It also includes a top-level comment that shares its fragment with other source, even just text or whitespace. Each pass checks its own input, so the rejection recurs while the comment remains in that position. When plain Prettier drops trailing whitespace that was the fragment’s only other source, the [next pass](#rejected-regions-on-later-passes) applies the Markdown ignore rules.
+
+Within an HTML block, `prettier-ignore-attribute` follows the HTML formatter’s rules for ignored attributes.
 
 Prettier handles file exclusions and pragma options. A skipped file receives no inspection. Document controls, range offsets, cursor positions, and pragma settings apply once to the outer Markdown operation.
 

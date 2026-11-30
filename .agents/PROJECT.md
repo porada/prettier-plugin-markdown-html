@@ -12,6 +12,10 @@ Plain Prettier can reindent a list while keeping an HTML block’s original inde
 
 The two [corrections](../SPEC.md#corrections) act on a single closing token. Closing an unclosed container would require choosing which later Markdown belongs inside it. Removing a stray tag could join text on either side into new Markdown syntax. Even an adjacent `</img>` can matter. Removing it would leave the logo’s opening tag alone on its line and turn a paragraph into an HTML block in the [Kazumi README](https://github.com/Predidit/Kazumi/blob/9ed884b195e40daa924c0068803943e8e18c9869/README.md#L5).
 
+### Ignore Directives
+
+Formatting can move an ignore comment from beside a tag into a fragment of its own. Even inside an open element, the comment can land outside its HTML block if the formatter breaks the line between the block’s closing delimiter and the comment. On the next pass, `prettier-ignore` can protect a different node, and `prettier-ignore-start` or `prettier-ignore-end` can open or close a Markdown range that the first pass did not recognize. Trial prints repeatedly missed these changes. Using only the [comment’s position in the source](../SPEC.md#ignore-directives) also rejects regions where the formatter would leave the comment in place. No real document or user report has shown a need for a directive in the rejected positions.
+
 ### Plain Prettier Baseline
 
 [Plain Prettier’s output](../SPEC.md#baseline) shows whether its Markdown formatting already changed how the input renders. That distinction matters around wraps, fences, tables, and math near raw HTML.

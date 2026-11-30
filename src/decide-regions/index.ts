@@ -3,18 +3,13 @@ import type { AST, Regions } from '../types/index.d.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
 import decideCorrections, {
 	findHTMLIgnoreTargets,
-	isProtectedByHTMLIgnore,
 } from '../decide-corrections/index.ts';
 import findDocumentRegions, {
 	findEndFragment,
-	matchRawTags,
 } from '../find-document-regions/index.ts';
 import formatHTML, { findParseErrorLocation } from '../format-html/index.ts';
 import { endsInContinuingBlock } from '../is-html-block-sequence/index.ts';
-import readRawHTML, {
-	locateFragmentOffset,
-	locateOffset,
-} from '../read-raw-html/index.ts';
+import readRawHTML, { locateOffset } from '../read-raw-html/index.ts';
 import renderRegionHTML, {
 	locateHTMLOffset,
 } from '../render-region-html/index.ts';
@@ -33,10 +28,6 @@ type LayoutProblem =
 	  }
 	| {
 			kind: 'moved-block';
-			position: AST.Point;
-	  }
-	| {
-			kind: 'moved-ignore-comment';
 			position: AST.Point;
 	  }
 	| {
@@ -89,10 +80,6 @@ const fragmentOwners = new WeakMap<
 	Regions.DocumentRegions,
 	ReadonlyMap<Regions.Fragment, Regions.Region>
 >();
-
-// A comment that Prettier’s Markdown parser reads as a Markdown ignore
-// directive when it stands alone
-const MARKDOWN_IGNORE_PATTERN = /^<!--\s*prettier-ignore\s*-->$/;
 
 // Markdown nodes whose children are blocks
 const CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
@@ -426,175 +413,6 @@ export function locateRoleSentinels(
 }
 
 /**
- * Reports each accepted region at the first HTML ignore directive whose target
- * would change on the next pass.
- */
-export async function findMovedIgnoreComments(
-	decisions: RegionDecisions,
-	formattedRoot: AST.Node,
-	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
-): Promise<Array<{ problem: Rejection; region: Regions.Region }>> {
-	const directives = listMarkdownIgnoreDirectives(formattedRoot);
-
-	if (directives.length === 0) {
-		return [];
-	}
-
-	const { document } = decisions.documentRegions;
-	const located = document.fragments
-		.filter(({ isBlock, node }) => isBlock && offsets.has(node))
-		.map((fragment) => ({ fragment, offset: offsets.get(fragment.node)! }))
-		.toSorted((a, b) => a.offset - b.offset);
-	const printedDocument = readRawHTML(formattedRoot as AST.RootNode, text);
-	// Ignore comments in the trial print, by the same token rules as in the
-	// source, so comment-like text in attributes or raw text doesn’t count
-	const printedComments = printedDocument.fragments.flatMap(({ tokens }) =>
-		tokens
-			.filter((token) => isIgnoreComment(token, text))
-			.map(({ position }) => position.offset!)
-	);
-	const moved = new Map<Regions.Region, Rejection>();
-
-	for (const { comment, next } of directives) {
-		// The trial print’s syntax tree has source positions
-		const offset = comment.position!.start.offset!;
-		const owner = located.findLast(
-			(candidate) => candidate.offset <= offset
-		);
-
-		// A comment that stands alone in the source is Prettier’s own
-		if (!owner || MARKDOWN_IGNORE_PATTERN.test(owner.fragment.node.value)) {
-			continue;
-		}
-
-		const { fragment } = owner;
-		const region = findFragmentRegion(decisions, fragment);
-		const index = printedComments.filter(
-			(commentOffset) =>
-				commentOffset >= owner.offset && commentOffset < offset
-		).length;
-		const token = fragment.tokens.filter((candidate) =>
-			isIgnoreComment(candidate, document.source)
-		)[index];
-
-		if (!token || moved.has(region) || isRejected(decisions, region)) {
-			continue;
-		}
-
-		const target = decisions.htmlIgnoreTargets.find(
-			({ start }) => start === token.position.offset
-		)?.element;
-
-		if (
-			!target ||
-			!(await keepsProtection(printedDocument, text, next, target))
-		) {
-			moved.set(region, {
-				kind: 'moved-ignore-comment',
-				position: token.position,
-			});
-		}
-	}
-
-	return [...moved].map(([region, problem]) => ({ region, problem }));
-}
-
-/**
- * Lists the comments that Prettier’s Markdown parser reads as Markdown ignore
- * directives, each with the node it protects.
- */
-function listMarkdownIgnoreDirectives(
-	node: AST.Node,
-	directives: Array<{ comment: AST.Node; next: AST.Node }> = []
-): Array<{ comment: AST.Node; next: AST.Node }> {
-	const children = node.children ?? [];
-
-	for (const [index, child] of children.entries()) {
-		const next = children[index + 1];
-
-		if (
-			child.type === 'html' &&
-			next &&
-			MARKDOWN_IGNORE_PATTERN.test(child.value!)
-		) {
-			directives.push({ comment: child, next });
-		}
-
-		listMarkdownIgnoreDirectives(child, directives);
-	}
-
-	return directives;
-}
-
-/**
- * Checks whether a token is a single-line ignore comment in the source.
- */
-function isIgnoreComment(token: Regions.Token, source: string): boolean {
-	const { end, position, start } = token;
-
-	return (
-		token.kind === 'opaque' &&
-		token.construct === 'comment' &&
-		end !== undefined &&
-		position.offset !== undefined &&
-		MARKDOWN_IGNORE_PATTERN.test(
-			source.slice(position.offset, position.offset + end - start)
-		)
-	);
-}
-
-/**
- * Checks whether the printed Markdown ignore directive protects exactly the
- * element targeted by the original HTML directive.
- */
-async function keepsProtection(
-	printedDocument: Regions.Document,
-	text: string,
-	node: AST.Node,
-	target: Regions.Element
-): Promise<boolean> {
-	// The trial print’s syntax tree has source positions
-	const start = node.position!.start.offset!;
-	const end = node.position!.end.offset!;
-	const sequence = printedDocument.fragments.filter(
-		(fragment) => fragment.node === node || fragment.block === node
-	);
-	const opening = sequence[0]?.tokens[0];
-
-	if (
-		opening?.kind !== 'opening-tag' ||
-		opening.name !== target.name ||
-		text.slice(start, opening.position.offset).trim() !== ''
-	) {
-		return false;
-	}
-
-	const matching = await matchRawTags(sequence, {});
-	const element = matching.elements.find(
-		(candidate) => candidate.opening === opening
-	);
-	let elementEnd: number | undefined;
-
-	if (element?.end === 'opening-tag') {
-		elementEnd = locateFragmentOffset(
-			printedDocument,
-			opening.fragment,
-			opening.end
-		).offset;
-	} else if (element?.end === 'closing-tag') {
-		elementEnd = locateFragmentOffset(
-			printedDocument,
-			element.endTag!.fragment,
-			element.endTag!.end
-		).offset;
-	}
-
-	return (
-		elementEnd !== undefined && text.slice(elementEnd, end).trim() === ''
-	);
-}
-
-/**
  * Finds accepted regions whose inline fragments lose their source role after
  * formatting: the reparsed trial print has no inline HTML starting where the
  * fragment does. `findChangedBlocks` checks HTML blocks.
@@ -907,8 +725,8 @@ function listCheckedFragments(
 }
 
 /**
- * Lists the rejected regions that need a notice, in source order: those outside
- * any other rejected region, unless ignore directives acknowledge them.
+ * Lists the outermost rejected regions in source order. A Markdown ignore
+ * directive suppresses the notice if it protects the whole region.
  */
 export function listNotices(
 	decisions: RegionDecisions
@@ -919,7 +737,7 @@ export function listNotices(
 		const problem = decisions.problems.get(region);
 
 		if (problem) {
-			if (!isAcknowledged(decisions, region)) {
+			if (!region.isProtected) {
 				notices.push({ region, problem });
 			}
 
@@ -936,27 +754,6 @@ export function listNotices(
 	}
 
 	return notices;
-}
-
-/**
- * Checks whether Markdown or HTML ignore directives protect the whole rejected
- * region and silence its notice.
- */
-function isAcknowledged(
-	decisions: RegionDecisions,
-	region: Regions.Region
-): boolean {
-	const { document } = decisions.documentRegions;
-	const nodes = region.kind === 'block' ? region.nodes : [region.node];
-	const start = nodes[0]!.position?.start.offset;
-	const end = nodes.at(-1)!.position?.end.offset;
-
-	return (
-		region.isProtected ||
-		(start !== undefined &&
-			end !== undefined &&
-			isProtectedByHTMLIgnore(document, start, end))
-	);
 }
 
 /**

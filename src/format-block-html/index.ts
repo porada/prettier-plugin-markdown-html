@@ -102,11 +102,7 @@ export default async function formatBlockHTML(
 
 		values.set(
 			node,
-			await finishFragment(
-				node,
-				layout.values.get(node)!,
-				formattingOptions
-			)
+			await finishFragment(layout.values.get(node)!, formattingOptions)
 		);
 	}
 
@@ -115,7 +111,6 @@ export default async function formatBlockHTML(
 	for (const [node, aligned] of values) {
 		const value = finishLayout(scope, node, aligned, values);
 
-		checkIgnoreComment(scope, node, value);
 		checkHTMLBlocks(
 			node,
 			value,
@@ -735,25 +730,6 @@ function findTakenInContent(
 }
 
 /**
- * Keeps surrounding whitespace on a standalone ignore comment so Prettier’s
- * Markdown printer doesn’t treat it as a directive during this pass.
- */
-function keepIgnoreCommentWhitespace(
-	node: AST.HTMLNode,
-	value: string
-): string {
-	const comment = node.value.trim();
-
-	// With closing tags after it, the comment shares their HTML block and
-	// cannot act as a directive
-	return !IGNORE_COMMENT_PATTERN.test(node.value) &&
-		IGNORE_COMMENT_PATTERN.test(comment) &&
-		value === comment
-		? node.value
-		: value;
-}
-
-/**
  * Identifies the kind of content an open HTML block would absorb incorrectly.
  */
 function findTakenInSiblings(
@@ -775,15 +751,14 @@ function findTakenInSiblings(
 		// Prettier’s Markdown printer honors an ignore comment only when it
 		// occupies a separate HTML block, so taking one in would let Prettier
 		// format the content it protects
-		/* v8 ignore start -- @preserve */
 		if (scope.activeIgnoreComments.has(next)) {
 			return 'ignore-comment';
 		}
 
 		const reading = readTakenInHTML(
+			/* v8 ignore next -- @preserve */
 			values.get(next) ?? readHTMLBlockText(next)
 		);
-		/* v8 ignore stop -- @preserve */
 
 		if (reading !== 'continues') {
 			return reading === 'splits'
@@ -798,35 +773,15 @@ function findTakenInSiblings(
 }
 
 /**
- * Reports an error when formatting would add HTML to the block of an ignore
- * comment that Prettier honors. Prettier recognizes the comment only as an HTML
- * block of its own.
- */
-function checkIgnoreComment(
-	scope: AST.BlockScope,
-	node: AST.HTMLNode,
-	value: string
-): void {
-	/* v8 ignore next -- @preserve */
-	if (value !== node.value && scope.activeIgnoreComments.has(node)) {
-		reportUnsafeLayout({
-			position: node.position?.start,
-			reason: 'After formatting, this Prettier ignore comment would share its HTML block with other HTML, so Prettier would no longer recognize it.',
-		});
-	}
-}
-
-/**
  * Adjusts a fragment’s formatted value so it keeps reading as HTML blocks.
  */
 async function finishFragment(
-	node: AST.HTMLNode,
 	formatted: string,
 	options: ParserOptions
 ): Promise<string> {
 	const joined = rejoinBrackets(await joinFirstTag(formatted, options));
 
-	return keepIgnoreCommentWhitespace(node, alignBlockStarts(joined));
+	return alignBlockStarts(joined);
 }
 
 /**
@@ -980,8 +935,6 @@ async function checkNextPass(
 	}> = [];
 	const nextChildren: AST.Node[] = [];
 	const blockFragments = new Set<AST.Node>(scope.blockFragments);
-	const ignoredNodes = new Set(scope.ignoredNodes);
-	let isIgnoringNext = false;
 
 	for (let index = 0; index < children.length; index += 1) {
 		const child = children[index]!;
@@ -989,11 +942,6 @@ async function checkNextPass(
 		// Ignored fragments already keep their source, and the next pass
 		// formats other nodes outside the skeleton
 		if (!isHTMLNode(child) || !scope.formattedNodes.has(child)) {
-			isIgnoringNext =
-				isHTMLNode(child) &&
-				/* v8 ignore start -- @preserve */
-				/^<!--\s*prettier-ignore\s*-->$/.test(child.value);
-			/* v8 ignore stop -- @preserve */
 			nextChildren.push(child);
 			continue;
 		}
@@ -1041,12 +989,6 @@ async function checkNextPass(
 
 		for (const { node: block } of runBlocks) {
 			blockFragments.add(block);
-
-			if (isIgnoringNext) {
-				ignoredNodes.add(block);
-			}
-
-			isIgnoringNext = /^<!--\s*prettier-ignore\s*-->$/.test(block.value);
 			nextChildren.push(block);
 		}
 
@@ -1058,23 +1000,16 @@ async function checkNextPass(
 		blockFragments,
 		children: nextChildren,
 		formattedNodes: new WeakSet(),
-		ignoredNodes,
 	};
 	const layout = await layOutScope(next, marker, options);
 	const values = new Map<AST.HTMLNode, string>();
 
 	for (const { blocks } of runs) {
 		for (const { node: block } of blocks) {
-			if (!ignoredNodes.has(block)) {
-				values.set(
-					block,
-					await finishFragment(
-						block,
-						layout.values.get(block)!,
-						options
-					)
-				);
-			}
+			values.set(
+				block,
+				await finishFragment(layout.values.get(block)!, options)
+			);
 		}
 	}
 
@@ -1083,16 +1018,7 @@ async function checkNextPass(
 			blocks
 				.map(
 					({ node: block, separator }) =>
-						`${
-							ignoredNodes.has(block)
-								? block.value
-								: finishLayout(
-										next,
-										block,
-										values.get(block)!,
-										values
-									)
-						}${separator}`
+						`${finishLayout(next, block, values.get(block)!, values)}${separator}`
 				)
 				.join('') !== joined
 	);
@@ -1102,10 +1028,10 @@ async function checkNextPass(
 		let reason =
 			'After formatting, this HTML block would split into separate HTML blocks, so formatting the result again would change it.';
 
-		/* v8 ignore start -- @preserve */
 		if (hasSeparatedDirective(culprit.value)) {
 			reason =
 				'After formatting, the HTML that an ignore directive in this HTML block protects would start an HTML block of its own, so formatting the result again would change it.';
+			/* v8 ignore start -- @preserve */
 		} else if (changedRun.nodes.length > 1) {
 			/* v8 ignore stop -- @preserve */
 			reason =

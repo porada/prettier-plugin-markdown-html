@@ -1,18 +1,31 @@
 import type { ParserOptions } from 'prettier';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
+import { IGNORE_COMMENT_PATTERN } from '../constants/index.ts';
 import {
 	findEndFragment,
 	isSplitForeignElement,
 } from '../find-document-regions/index.ts';
+import { endsAtEndCondition } from '../is-html-block-sequence/index.ts';
 import isRawTextTag from '../is-raw-text-tag/index.ts';
+import { locateFragmentOffset } from '../read-raw-html/index.ts';
 import renderRegionHTML, {
 	locateHTMLOffset,
 } from '../render-region-html/index.ts';
+import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
+
+// A node of Prettier’s HTML syntax tree
+type HTMLNode = {
+	children?: HTMLNode[];
+	kind: string;
+	sourceSpan: { end: { offset: number }; start: { offset: number } };
+};
 
 type ParseError = Error & {
 	loc?: { start?: { column: number; line: number } };
 };
+
+type RegionHTML = ReturnType<typeof renderRegionHTML>;
 
 /**
  * Checks each region for unsupported markup and verifies that its corrected
@@ -43,14 +56,16 @@ async function decideRegion(
 		await decideRegion(nested, documentRegions, verdicts);
 	}
 
-	const parseProblem = await findParseProblem(
-		region,
-		documentRegions,
-		verdicts
-	);
+	const parsed = await parseRegion(region, documentRegions, verdicts);
 	const [problem] = [
 		...findTagProblems(region),
-		...(parseProblem ? [parseProblem] : []),
+		...('problem' in parsed
+			? [parsed.problem]
+			: findIgnoreCommentProblems(
+					region,
+					parsed,
+					documentRegions.document
+				)),
 	].toSorted((a, b) => a.position.offset! - b.position.offset!);
 
 	verdicts.set(
@@ -215,14 +230,84 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 }
 
 /**
+ * Finds ignore comments outside the positions supported in Markdown and HTML.
+ * Formatting could otherwise change what they protect on the next pass.
+ */
+function findIgnoreCommentProblems(
+	region: Regions.Region,
+	{ regionHTML, root }: { regionHTML: RegionHTML; root: HTMLNode },
+	document: Regions.Document
+): Regions.Problem[] {
+	const problems: Regions.Problem[] = [];
+
+	if (
+		!region.fragments.some(({ node }) =>
+			node.value.includes('prettier-ignore')
+		)
+	) {
+		return problems;
+	}
+
+	const visit = (
+		node: HTMLNode,
+		// The fragment of each enclosing element’s opening tag, or `undefined`
+		// for an element open around the region
+		openedIn: ReadonlyArray<Regions.Fragment | undefined>
+	): void => {
+		for (const child of node.children!) {
+			const { end, start } = child.sourceSpan;
+			const segment = regionHTML.segments.find(
+				(candidate) =>
+					candidate.start <= start.offset &&
+					start.offset < candidate.start + candidate.length
+			);
+
+			if (child.kind === 'comment') {
+				const { fragment, fragmentOffset } = segment!;
+
+				// Accepted child regions check their own comments
+				if (
+					region.fragments.includes(fragment) &&
+					!IGNORE_COMMENT_PATTERN.test(fragment.node.value) &&
+					IGNORE_COMMENT_PATTERN.test(
+						regionHTML.html.slice(start.offset, end.offset)
+					) &&
+					(!openedIn.includes(fragment) ||
+						endsAtEndCondition(readHTMLBlockText(fragment.node)))
+				) {
+					problems.push({
+						kind: 'misplaced-ignore-comment',
+						position: locateFragmentOffset(
+							document,
+							fragment,
+							fragmentOffset + start.offset - segment!.start
+						),
+					});
+				}
+			}
+
+			if (child.children) {
+				visit(child, [...openedIn, segment?.fragment]);
+			}
+		}
+	};
+
+	visit(root, []);
+
+	return problems;
+}
+
+/**
  * Parses a region’s raw HTML, after corrections, inside the raw elements open
  * around the region, and describes the error if Prettier’s HTML parser throws.
  */
-async function findParseProblem(
+async function parseRegion(
 	region: Regions.Region,
 	{ corrections, document }: Regions.DocumentRegions,
 	verdicts: ReadonlyMap<Regions.Region, Regions.Verdict>
-): Promise<Regions.Problem | undefined> {
+): Promise<
+	{ problem: Regions.Problem } | { regionHTML: RegionHTML; root: HTMLNode }
+> {
 	const regionHTML = renderRegionHTML(
 		region,
 		corrections,
@@ -230,20 +315,23 @@ async function findParseProblem(
 	);
 
 	try {
-		await pluginHTML.parsers.html.parse(regionHTML.html, {
-			parser: 'html',
-		} as ParserOptions);
+		return {
+			regionHTML,
+			root: (await pluginHTML.parsers.html.parse(regionHTML.html, {
+				parser: 'html',
+			} as ParserOptions)) as HTMLNode,
+		};
 	} catch (error: unknown) {
 		const start = (error as ParseError).loc?.start;
 
 		return {
-			cause: error,
-			kind: 'unformattable',
-			position:
-				(start && locateHTMLOffset(regionHTML, start, document)) ??
-				region.position,
+			problem: {
+				cause: error,
+				kind: 'unformattable',
+				position:
+					(start && locateHTMLOffset(regionHTML, start, document)) ??
+					region.position,
+			},
 		};
 	}
-
-	return undefined;
 }

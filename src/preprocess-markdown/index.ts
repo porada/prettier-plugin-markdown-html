@@ -8,7 +8,6 @@ import decideRegions, {
 	diagnoseFormatting,
 	findChangedBlocks,
 	findChangedRoles,
-	findMovedIgnoreComments,
 	findRegionAt,
 	isRejected,
 	listContainerAncestors,
@@ -170,8 +169,8 @@ export default async function preprocessMarkdown(
 }
 
 /**
- * Checks that inline HTML stays inline, blocks keep their layout, and ignore
- * directives still protect the same targets after a trial print.
+ * Checks that inline HTML stays inline and blocks keep their layout after a
+ * trial print.
  */
 async function checkRoles(
 	root: AST.RootNode,
@@ -219,12 +218,7 @@ async function checkRoles(
 		return changedBlocks;
 	}
 
-	return [
-		...findChangedRoles(decisions, formattedRoot, printed.offsets),
-		// An ignore comment that formatting moves to a line of its own can
-		// protect different HTML on the next pass
-		...(await findMovedIgnoreComments(decisions, formattedRoot, printed)),
-	];
+	return findChangedRoles(decisions, formattedRoot, printed.offsets);
 }
 
 /**
