@@ -1,6 +1,6 @@
 # Formatting Specification
 
-`prettier-plugin-markdown-html` formats raw HTML in Markdown. Its contract covers the differences between its output and the same document formatted by plain Prettier. A [**region**](#document-regions) is the unit the plugin formats or rejects.
+`prettier-plugin-markdown-html` formats raw HTML in Markdown. Its contract covers the differences from plain Prettier’s output for the same document and assumes [Prettier’s own Markdown and HTML parsers and printers](#supported-syntax). A [**region**](#document-regions) is the unit the plugin formats or rejects.
 
 ## Principles
 
@@ -464,7 +464,7 @@ Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
 Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull request.
 ```
 
-The input features requiring rejection are exactly those defined under [Block Boundaries](#block-boundaries), [Tag Matching](#tag-matching), [Comments, Scripts, Preformatted Text](#comments-scripts-preformatted-text), [Supported Syntax](#supported-syntax), [Corrections](#corrections), and [Ignore Directives](#ignore-directives). A region that passes these checks is still rejected if its printed lines fail the [layout rules](#conformance). Each rejected region takes its text from plain Prettier without HTML formatting or corrections.
+The plugin must reject regions with the input problems defined under [Block Boundaries](#block-boundaries), [Tag Matching](#tag-matching), [Comments, Scripts, Preformatted Text](#comments-scripts-preformatted-text), [Supported Syntax](#supported-syntax), [Corrections](#corrections), and [Ignore Directives](#ignore-directives). A region that passes these checks is still rejected if its printed lines fail the [layout rules](#conformance). Each rejected region takes its text from plain Prettier without HTML formatting or corrections.
 
 A rejection caused by the input covers the [smallest region](#document-regions) containing the problem. Exactly three cases extend rejection from that region through the last block of its Markdown container.
 
@@ -685,11 +685,12 @@ Prettier’s HTML parser determines how to format accepted HTML, including custo
 
 Prettier’s Markdown and HTML parsers give MDX, JSX, and template syntax their usual interpretation in these languages. The plugin adds no dialect or execution semantics, infers no other language, and leaves literal text intact.
 
-Other plugins can format unrelated languages. A replacement Markdown or HTML parser or printer is compatible only if it supports this contract within the formatting scope. The plugin checks the syntax tree format of the configured Markdown parser and [raises an error](#errors) if it cannot use that format.
+The guarantees in this document assume Prettier’s own Markdown and HTML parsers and printers. Other plugins can format unrelated languages. If another plugin replaces a Markdown or HTML parser or printer, only the following two rules still apply.
+
+- The plugin checks the syntax tree format of the configured Markdown parser and [raises an error](#errors) if it cannot use that format.
+- Any failure of the configured HTML formatter on an individual region causes the plugin to reject that region with the formatter’s message. This includes a parser or printer that throws and a replacement HTML parser whose syntax tree has no printer.
 
 <a id="region-html"></a>For the acceptance check, the input to Prettier’s HTML parser begins with `<name>` for each enclosing raw element, outermost first, using the name as written. The region’s raw HTML fragments follow in source order, as written after any [corrections](#corrections) and without intervening Markdown. An inline region’s fragments join directly. A block region joins its own HTML blocks and those of its accepted child block regions in the same container with one line break between blocks, leaving out inline HTML in the intervening Markdown.
-
-Any failure of the configured HTML formatter on an individual region causes the plugin to reject that region with the formatter’s message. This includes a parser or printer that throws and a replacement HTML parser whose syntax tree has no printer.
 
 #### Reading Tags
 
@@ -705,11 +706,12 @@ Recognizing tags does not validate the HTML. Text that starts with `</` but form
 
 The plugin decides what to format from Prettier’s Markdown syntax tree and the region’s own source. To decide whether its layout introduces any of the Markdown constructs named in [Line Breaks](#line-breaks), it tests the lines it prints against the construct’s start conditions. It also checks whether a printed line starts indented code and whether an HTML block has ended. The [reference renderer](#gfm-profile) checks documents and examples in tests.
 
+- The [limits on replacement parsers and printers](#supported-syntax) apply throughout, including to the [guarantees for every input and the layout rules](#conformance).
 - For the rendering comparison, Prettier’s Markdown parser and the reference renderer must read the same source text in the input region as raw HTML, in the same inline or block role and in the same Markdown container. First-pass stability is independent of this agreement.
 - Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. The plugin keeps its [inline tags](#line-breaks) from starting HTML blocks, even where plain Prettier would wrap the line.
 - <a id="rejected-regions-on-later-passes"></a>A rejected region takes plain Prettier’s text. On the next pass, the plugin reads that text anew and may accept what it previously rejected.
 - Prettier’s HTML parser and a browser can give the same tags different meanings, including in foreign content. Defects in a successful HTML formatter result pass through. A [formatter failure](#supported-syntax) rejects the region.
-- Outside the [supported shapes](#supported-shapes), the listed [rejection rules](#rejected-regions) still apply. Other shapes carry no rendering or stability promise.
+- The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). Outside the supported shapes, the plugin makes no rendering or stability promise.
 
 ### Formatting Decisions
 

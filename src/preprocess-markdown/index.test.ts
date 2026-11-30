@@ -587,18 +587,17 @@ test('rejects a region whose layout no Markdown arrangement satisfies', async ()
 });
 
 test('rejects only the region that Prettier can’t format with the configured printer', async () => {
-	await expect(
-		formatWithNotices('<div   >foo</div>\n\n<x-bad   >bar</x-bad>\n', [
-			createFailingHTMLPlugin('print'),
-		])
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). Prettier can’t format this HTML:\n\nFailed to print',
-			],
+	const { notices, output } = await formatWithNotices(
+		'<div   >foo</div>\n\n<x-bad   >bar</x-bad>\n',
+		[createFailingHTMLPlugin('print')]
+	);
+
+	expect(output).toBe('<div>foo</div>\n\n<x-bad   >bar</x-bad>\n');
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). Prettier can’t format this HTML:\n\nFailed to print',
 		],
-		output: '<div>foo</div>\n\n<x-bad   >bar</x-bad>\n',
-	});
+	]);
 });
 
 test('tries an inline region on its own when its container’s HTML fails to format', async () => {
@@ -842,19 +841,17 @@ test('diagnoses a failure with the options of the formatting that failed', async
 });
 
 test('reports where the configured parser rejects a region', async () => {
-	await expect(
-		formatWithNotices(
-			'<p   >foo</p>\n\n<div   ><x-bad>bar</x-bad></div>\n',
-			[createFailingHTMLPlugin('parse')]
-		)
-	).resolves.toStrictEqual({
-		notices: [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:9). Prettier can’t format this HTML:\n\nBad tag',
-			],
+	const { notices, output } = await formatWithNotices(
+		'<p   >foo</p>\n\n<div   ><x-bad>bar</x-bad></div>\n',
+		[createFailingHTMLPlugin('parse')]
+	);
+
+	expect(output).toBe('<p>foo</p>\n\n<div   ><x-bad>bar</x-bad></div>\n');
+	expect(notices).toStrictEqual([
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:9). Prettier can’t format this HTML:\n\nBad tag',
 		],
-		output: '<p>foo</p>\n\n<div   ><x-bad>bar</x-bad></div>\n',
-	});
+	]);
 });
 
 test('leaves corrections out of rejected regions', async () => {

@@ -34,6 +34,10 @@ An HTML error used to prevent Prettier from formatting even the surrounding Mark
 
 The [next pass](../SPEC.md#limits) can see an HTML block where the first pass rejected a paragraph. Plain Prettier exposes just such a block when it removes indentation before a `<p>` tag on a paragraph continuation in the [mirai README](https://github.com/mamoe/mirai/blob/5651d642fa65b6f80cedbeddae2851a4fac9fc6f/README.md#L13-L15).
 
+### Replacement Parsers and Printers
+
+Parser chaining lets another plugin’s Markdown parser run before this plugin formats raw HTML. Even when the syntax tree format matches, a replacement parser can produce a different tree and a printer can reuse nodes. These differences can affect whether the document formats at all. There is no known use of a replacement Markdown parser that needs the [full formatting contract](../SPEC.md#supported-syntax).
+
 ### Supported Shapes
 
 The earlier contract promised preservation for every input under both Prettier’s parser and the GFM renderer. Each disagreement could reopen a review, even when a fix changed nothing in the real documents that prompted the work. The [supported shapes](../SPEC.md#supported-shapes) give review a boundary grounded in those documents. The renderer can check their output in tests without the plugin having to reproduce its reading of the surrounding Markdown.

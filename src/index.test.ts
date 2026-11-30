@@ -4006,16 +4006,14 @@ test.each(['parser', 'printer'] as const)(
 			plugins: [plugin],
 		});
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual({
-			notices: [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting ${diagnostic}`,
-				],
+		expect(output).toBe(expectedOutput);
+		expect(notices).toStrictEqual([
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting ${diagnostic}`,
 			],
-			output: expectedOutput,
-		});
+		]);
 
 		vi.stubEnv('PRETTIER_DEBUG', '1');
 		onTestFinished(() => {
@@ -4106,16 +4104,14 @@ test.each(
 			plugins: [plugin],
 		});
 
-		const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(result).toStrictEqual({
-			notices: [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting ${diagnostic}`,
-				],
+		expect(output).toBe(expectedOutput);
+		expect(notices).toStrictEqual([
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting ${diagnostic}`,
 			],
-			output: expectedOutput,
-		});
+		]);
 
 		matchingCallCount = 0;
 		vi.stubEnv('PRETTIER_DEBUG', '1');
@@ -4181,12 +4177,14 @@ test.each([
 			result = caughtError;
 		}
 
-		expect(result).toBeInstanceOf(Error);
-		expect((result as Error).cause).toBe(error);
-		expect(result).toMatchObject({
-			loc: { start: { column: 5, line: 1 } },
-			message:
-				'[prettier-plugin-markdown-html] `PRETTIER_DEBUG` stopped formatting (1:5). Prettier can’t format this HTML:\n\nCannot format the embedded attribute',
+		assert.instanceOf(result, Error);
+		expect(result.cause).toBe(error);
+		expect(result.message).toBe(
+			'[prettier-plugin-markdown-html] `PRETTIER_DEBUG` stopped formatting (1:5). Prettier can’t format this HTML:\n\nCannot format the embedded attribute'
+		);
+		expect(result).toHaveProperty('loc.start', {
+			column: 5,
+			line: 1,
 		});
 	}
 );
