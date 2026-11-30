@@ -331,6 +331,248 @@ test('lays out tags after lazy lines of equals signs that Prettier joins', async
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each([
+	{
+		context: 'in block quotes',
+		input: "> See <a href='https://prettier.io'>Prettier</a>\n--\n",
+		output: '> See <a href="https://prettier.io">Prettier</a>\n> \\--\n',
+	},
+	{
+		context: 'in list items',
+		input: "- See <a href='https://prettier.io'>Prettier</a>\n--\n",
+		output: '- See <a href="https://prettier.io">Prettier</a>\n  \\--\n',
+	},
+	{
+		context: 'with trailing spaces',
+		input: "> See <a href='https://prettier.io'>Prettier</a>\n--  \n",
+		output: '> See <a href="https://prettier.io">Prettier</a>\n> \\--\n',
+	},
+	{
+		context: 'with trailing tabs',
+		input: "> See <a href='https://prettier.io'>Prettier</a>\n--\t\n",
+		output: '> See <a href="https://prettier.io">Prettier</a>\n> \\--\n',
+	},
+])(
+	'formats inline HTML before lazy lines of hyphens $context',
+	async ({ input, output: expectedOutput }) => {
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(warn).not.toHaveBeenCalled();
+	}
+);
+
+// After a hard line break, Prettier prints a lazy line of equals signs or
+// hyphens as a setext underline. The next pass reads a heading, where Prettier
+// drops a trailing hard line break made of spaces
+test.each([
+	{
+		context: 'of spaces in block quotes',
+		input: "> See <a href='https://prettier.io'>Prettier</a>  \n--\n",
+		nextOutput: '> See <a href="https://prettier.io">Prettier</a>\n> --\n',
+		output: '> See <a href="https://prettier.io">Prettier</a>  \n> --\n',
+	},
+	{
+		context: 'of spaces after a quote attribution',
+		input: "> See <a href='docs'>the guide</a>.  \n-- The editors  \n==\n",
+		nextOutput:
+			'> See <a href="docs">the guide</a>.  \n> -- The editors\n> ==\n',
+		output: '> See <a href="docs">the guide</a>.  \n> -- The editors  \n> ==\n',
+	},
+	{
+		context: 'of spaces before an underline indented four spaces',
+		input: "> See <a href='docs'>docs</a>  \n    --\n",
+		nextOutput: '> See <a href="docs">docs</a>\n> --\n',
+		output: '> See <a href="docs">docs</a>  \n> --\n',
+	},
+	{
+		context: 'of spaces before a tab-indented underline',
+		input: "> See <a href='docs'>docs</a>  \n\t==\n",
+		nextOutput: '> See <a href="docs">docs</a>\n> ==\n',
+		output: '> See <a href="docs">docs</a>  \n> ==\n',
+	},
+	{
+		context: 'of spaces in list items',
+		input: "- See <a href='https://prettier.io'>Prettier</a>  \n==\n",
+		nextOutput: '- See <a href="https://prettier.io">Prettier</a>\n  ==\n',
+		output: '- See <a href="https://prettier.io">Prettier</a>  \n  ==\n',
+	},
+	{
+		context: 'of backslashes in block quotes',
+		input: "> See <a href='https://prettier.io'>Prettier</a>\\\n==\n",
+		nextOutput:
+			'> See <a href="https://prettier.io">Prettier</a>\\\n> ==\n',
+		output: '> See <a href="https://prettier.io">Prettier</a>\\\n> ==\n',
+	},
+	{
+		context: 'of backslashes in list items',
+		input: "- See <a href='https://prettier.io'>Prettier</a>\\\n--\n",
+		nextOutput:
+			'- See <a href="https://prettier.io">Prettier</a>\\\n  --\n',
+		output: '- See <a href="https://prettier.io">Prettier</a>\\\n  --\n',
+	},
+])(
+	'formats inline HTML before lazy underlines after hard line breaks $context',
+	async ({ input, nextOutput, output: expectedOutput }) => {
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(nextOutput);
+		expect(warn).not.toHaveBeenCalled();
+	}
+);
+
+test('keeps a block tag with the preceding word before a lazy underline', async () => {
+	const options = {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+		printWidth: 40,
+		proseWrap: 'always' as const,
+	};
+
+	const output = await format(
+		"> Read the guide to learn how to wrap <div id='x'>x</div> in a section.  \n--\n",
+		options
+	);
+
+	expect(output).toBe(
+		'> Read the guide to learn how to\n> wrap <div id="x">x</div> in a\n> section.  \n> --\n'
+	);
+	await expect(format(output, options)).resolves.toBe(
+		'> Read the guide to learn how to wrap <div id="x">x</div>\n> in a section.\n> --\n'
+	);
+});
+
+test.each([
+	{
+		context: 'when a tag exceeds the available width',
+		input: "> See <a href='https://prettier.io/docs/en/options.html' title='Prettier options reference page' class='external-link'>Prettier options</a>  \n--\n",
+		options: {},
+	},
+	{
+		context: 'when attributes need separate lines',
+		input: "> See <a href='docs' title='Guide'>the guide</a>  \n--\n",
+		options: { htmlFragmentSingleAttributePerLine: true },
+	},
+])(
+	'rejects paragraphs that Prettier prints as headings $context',
+	async ({ input, options }) => {
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+
+		const output = await format(input, {
+			...options,
+			parser: 'markdown',
+			plugins: [pluginMarkdownHTML],
+		});
+
+		expect(output).toBe(await format(input, { parser: 'markdown' }));
+		expect(warn.mock.calls).toStrictEqual([
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:7). Wrapping this tag would change its layout when Prettier reads the paragraph as a heading on the next pass.',
+			],
+		]);
+	}
+);
+
+test.each([
+	{
+		context: 'before tags on later lines',
+		input: "> See <b   id='a'>x</b>  \n--\nGo to <a href='docs' title='The document' target='_self'>docs</a>.\n",
+	},
+	{
+		context: 'before text on later lines',
+		input: "> See <a href='https://prettier.io'>Prettier</a>  \n--\nmore text\n",
+	},
+	{
+		context: 'before another such underline',
+		input: "> A <b   id='a'>x</b>  \n==\nB <a href='docs'>docs</a>  \n--\n",
+	},
+])(
+	'rejects paragraphs with lazy underlines after hard line breaks $context',
+	async ({ input }) => {
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const options = { parser: 'markdown' };
+
+		const output = await format(input, {
+			...options,
+			plugins: [pluginMarkdownHTML],
+		});
+
+		expect(output).toBe(await format(input, options));
+		expect(warn.mock.calls).toStrictEqual([
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.',
+			],
+		]);
+	}
+);
+
+test.each([
+	{
+		input: "> See <a href='docs' title='Guide'>the guide</a>.  \n-- The editors\n",
+		output: '> See <a\n>   href="docs"\n>   title="Guide">the guide</a>.  \n> -- The editors\n',
+	},
+	{
+		input: "> See <a href='docs' title='The document' target='_self'>docs</a>  \n\\--\n",
+		output: '> See <a\n>   href="docs"\n>   title="The document"\n>   target="_self">docs</a>  \n> \\--\n',
+	},
+	{
+		input: "> See <a href='docs' title='The document' target='_self'>docs</a>  \n&#45;-\n",
+		output: '> See <a\n>   href="docs"\n>   title="The document"\n>   target="_self">docs</a>  \n> &#45;-\n',
+	},
+])(
+	'lays out tags when hyphens after a hard line break are part of the text in $input',
+	async ({ input, output: expectedOutput }) => {
+		const options = {
+			htmlFragmentSingleAttributePerLine: true,
+			parser: 'markdown',
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test('lays out tags before lazy lines of hyphens after hard line breaks in task items', async () => {
+	const options = {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+		tabWidth: 4,
+	};
+
+	const output = await format(
+		"- [ ] See <a href='https://prettier.io/docs/en/options.html' title='Prettier options reference page' class='external-link'>Prettier</a>  \n--\n",
+		options
+	);
+
+	expect(output).toBe(
+		'- [ ] See <a\n          href="https://prettier.io/docs/en/options.html"\n          title="Prettier options reference page"\n          class="external-link"\n          >Prettier</a>  \n      --\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('lays out tags after no-break spaces that end lines Prettier joins', async () => {
 	const options = {
 		parser: 'markdown',

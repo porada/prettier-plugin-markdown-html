@@ -60,6 +60,10 @@ const DELIMITER_ROW_PATTERN =
 // the tag cannot have children
 const EMBEDDED_ATTRIBUTE_PATTERN = /\s(?:on[a-z][\w:-]*|style)\s*=/i;
 
+// Prettier escapes lazy setext underlines unless they follow a hard break
+const LAZY_UNDERLINE_PATTERN =
+	/(?<!(?: {2}|(?:^|[^\\])(?:\\\\)*\\)\n {0,3})(?<=\n {0,3})(?=(?:=+|-+)[\t ]*(?:\n|$))/g;
+
 // Line starts that interrupt a paragraph or turn its lines into another
 // construct: block quotes, ATX headings, fences, list items, thematic breaks,
 // setext underlines, and table delimiter rows
@@ -183,6 +187,7 @@ async function printsAsOneParagraph(
 		new Map(),
 		options,
 		unbrokenSeparators,
+		printsAsHeading(layout),
 		true
 	);
 	const printed =
@@ -223,12 +228,16 @@ async function layOutParagraph(
 	const brokenByContent = new WeakMap<AST.Node, boolean>();
 	const layouts = new Map<string, string | undefined>();
 	let changedTag: AST.Fragment | undefined;
-	let printed = await measureParagraph(
-		layout,
-		values,
-		options,
-		unbrokenSeparators
-	);
+	const printsHeading = printsAsHeading(layout);
+	const measure = async () =>
+		measureParagraph(
+			layout,
+			values,
+			options,
+			unbrokenSeparators,
+			printsHeading
+		);
+	let printed = await measure();
 
 	for (let round = 0; round < MAX_LAYOUT_ROUNDS; round += 1) {
 		const updates = new Map<AST.HTMLNode, string>();
@@ -269,6 +278,13 @@ async function layOutParagraph(
 				continue;
 			}
 
+			if (printsHeading) {
+				reportUnsafeLayout({
+					position: fragment.node.position?.start,
+					reason: 'Wrapping this tag would change its layout when Prettier reads the paragraph as a heading on the next pass.',
+				});
+			}
+
 			changedTag = fragment;
 
 			if (!isSequential) {
@@ -279,12 +295,7 @@ async function layOutParagraph(
 			const previousPrinted = printed;
 
 			values.set(fragment.node, value);
-			printed = await measureParagraph(
-				layout,
-				values,
-				options,
-				unbrokenSeparators
-			);
+			printed = await measure();
 
 			// A new Markdown block would split the paragraph
 			if (previousPrinted.measurement && !printed.measurement) {
@@ -303,12 +314,7 @@ async function layOutParagraph(
 				values.set(node, value);
 			}
 
-			printed = await measureParagraph(
-				layout,
-				values,
-				options,
-				unbrokenSeparators
-			);
+			printed = await measure();
 
 			// Trying tags one by one reveals which layout starts a new block
 			if (!printed.measurement) {
@@ -382,7 +388,8 @@ async function measureParagraph(
 	layout: AST.InlineLayout,
 	values: ReadonlyMap<AST.HTMLNode, string>,
 	options: ParserOptions,
-	unbrokenSeparators: UnbrokenSeparators
+	unbrokenSeparators: UnbrokenSeparators,
+	printsHeading: boolean
 ): Promise<PrintedParagraph> {
 	const literals = findParagraphLiterals(layout.paragraph);
 	const htmlNodes = literals.filter(isHTMLNode);
@@ -404,7 +411,8 @@ async function measureParagraph(
 		allLiterals,
 		values,
 		options,
-		unbrokenSeparators
+		unbrokenSeparators,
+		printsHeading
 	);
 
 	if (paragraph === undefined) {
@@ -568,7 +576,7 @@ async function printParagraph(
 	}
 
 	// Restore the paragraph’s continuation indent before reparsing. In a task
-	// item it keeps a list marker after a hard break inside the paragraph.
+	// item it keeps a list marker after a hard break inside the paragraph
 	const indent = layout.contentEdge - layout.containerEdge;
 	const text = indent
 		? formatted.replaceAll('\n', `\n${' '.repeat(indent)}`)
@@ -842,6 +850,7 @@ function buildParagraphText(
 	values: ReadonlyMap<AST.HTMLNode, string>,
 	options: ParserOptions,
 	unbrokenSeparators: UnbrokenSeparators,
+	printsHeading: boolean,
 	isRejected = false
 ): { text: string; unbreakableSpace: string } | undefined {
 	const sliced = sliceMarkdownSource(
@@ -901,7 +910,7 @@ function buildParagraphText(
 		}
 
 		// A later line of prose in a task item can start with a list marker
-		// without leaving this paragraph. Keep that context in its first parse.
+		// without leaving this paragraph. Keep that context in its first parse
 		if (layout.contentEdge - layout.containerEdge >= 4) {
 			between = between.replaceAll(/\n(?! {4})/g, '\n    ');
 		}
@@ -912,18 +921,40 @@ function buildParagraphText(
 		previous = node;
 	}
 
-	// A line of equals signs can be plain text in a GFM container but underline
-	// a heading outside it. Prettier escapes that lazy continuation unless it
-	// follows a hard line break
-	return {
-		text: text
-			.replace(/^[\t ]+/, '')
-			.replaceAll(
-				/(?<!(?: {2}|(?:^|[^\\])(?:\\\\)*\\)\n {0,3})(?<=\n {0,3})(?==+[\t ]*(?:\n|$))/g,
-				'\\'
-			),
-		unbreakableSpace,
-	};
+	// A lazy underline can start a heading outside its container. Use the same
+	// escapes in the measurement that Prettier uses in the document
+	text = text.replace(/^[\t ]+/, '').replaceAll(LAZY_UNDERLINE_PATTERN, '\\');
+
+	// When Prettier turns the whole paragraph into a heading, measure the tags
+	// in its prose and check the other lines for Markdown structure
+	if (printsHeading) {
+		text = text.replace(/\n[\t ]*((?:=+|-+)[\t ]*)$/, '\n\\$1');
+	}
+
+	return { text, unbreakableSpace };
+}
+
+/**
+ * Checks whether a final setext underline after a hard break makes Prettier
+ * print the whole paragraph as a heading.
+ */
+function printsAsHeading(layout: AST.InlineLayout): boolean {
+	const children = layout.paragraph.children!;
+	const underline = children.find(
+		(child, index) =>
+			children[index - 1]?.type === 'break' &&
+			child.type === 'sentence' &&
+			child.children!.length === 1 &&
+			/^(?:=+|-+)$/.test(child.children![0]!.value!)
+	);
+
+	// A task item’s checkbox can put the line four or more columns past the
+	// container’s content edge, too far to underline a heading
+	return (
+		layout.contentEdge - layout.containerEdge < 4 &&
+		underline !== undefined &&
+		underline === children.at(-1)
+	);
 }
 
 /**
