@@ -214,6 +214,18 @@ test('protects inline nodes after inline ignore directives', async () => {
 	expect(closing!.protection).toBeUndefined();
 });
 
+test('protects the separating whitespace after an inline Markdown ignore directive', async () => {
+	const document = await readMarkdown(
+		'foo <!-- prettier-ignore --> </br> bar\n'
+	);
+	const [, closing] = document.fragments;
+
+	expect(
+		[...document.protections.keys()].map(({ type, value }) => [type, value])
+	).toStrictEqual([['text', ' ']]);
+	expect(closing!.protection).toBeUndefined();
+});
+
 test('locates the tokens of long HTML blocks in linear time', async () => {
 	const rows = Array.from(
 		{ length: 20_000 },

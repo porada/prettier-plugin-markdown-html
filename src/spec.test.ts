@@ -3882,6 +3882,7 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 	test('keeps the closing tags of custom elements that ignore directives protect', async () => {
 		const input =
 			'<!-- prettier-ignore -->\n<Foo-Bar   >\n\nbaz\n\n</Foo-Bar>\n';
+
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -3895,6 +3896,7 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 	test('keeps the closing tags of elements with uppercase names that HTML ignore directives protect', async () => {
 		const input =
 			'<!-- prettier-ignore -->\n<div>\n<!-- prettier-ignore -->\n<DIV>\n\nfoo\n\n</DIV>\n</div>\n';
+
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -4820,6 +4822,30 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		expect(secondNotices).toStrictEqual([]);
 	});
 
+	test.each([
+		{ context: 'a space', separator: ' ' },
+		{ context: 'a soft line break', separator: '\n' },
+	])(
+		'corrects a closing `br` when an inline Markdown ignore comment targets $context',
+		async ({ separator }) => {
+			const input = `Install <!-- prettier-ignore -->${separator}</br> Prettier\n`;
+			const expectedOutput = `Install <!-- prettier-ignore -->${separator}<br /> Prettier\n`;
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			const { notices: secondNotices, output: secondOutput } =
+				await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+			expect(secondOutput).toBe(output);
+
+			expect(notices).toStrictEqual([]);
+			expect(secondNotices).toStrictEqual([]);
+		}
+	);
+
 	test('rejects an element that continues past the HTML block of its HTML ignore directive', async () => {
 		const input =
 			'<div   class="note">\n<!-- prettier-ignore -->\n<section   >\n\nRun `prettier --write .` to format the project.\n\n</section>\n</div>\n';
@@ -4841,25 +4867,25 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		]);
 	});
 
-	test.each([
-		{
-			input: "<div>\n</br>\n<!-- prettier-ignore -->\n<p class='foo'>bar</p>\n</div>\n",
-			output: "<div>\n    <br />\n    <!-- prettier-ignore -->\n    <p class='foo'>bar</p>\n</div>\n",
-		},
-	])(
-		'corrects closing tags outside the element that an HTML ignore directive protects in $input',
-		async ({ input, output: expectedOutput }) => {
-			const result = await formatWithNotices(input, SPEC_EXAMPLE_OPTIONS);
+	test('corrects a closing tag outside the element that an HTML ignore directive protects', async () => {
+		const input =
+			"<div>\n</br>\n<!-- prettier-ignore -->\n<p class='foo'>bar</p>\n</div>\n";
+		const expectedOutput =
+			"<div>\n    <br />\n    <!-- prettier-ignore -->\n    <p class='foo'>bar</p>\n</div>\n";
 
-			expect(result).toStrictEqual({
-				notices: [],
-				output: expectedOutput,
-			});
-			await expect(
-				formatWithNotices(expectedOutput, SPEC_EXAMPLE_OPTIONS)
-			).resolves.toStrictEqual({ notices: [], output: expectedOutput });
-		}
-	);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+		expect(secondOutput).toBe(output);
+
+		expect(notices).toStrictEqual([]);
+		expect(secondNotices).toStrictEqual([]);
+	});
 
 	test.each([
 		{
@@ -4881,13 +4907,19 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 			tag: 'img',
 		},
 		{
+			input: 'Install <!-- prettier-ignore --></br> Prettier\n',
+			output: 'Install <!-- prettier-ignore --></br> Prettier\n',
+			positions: ['1:33', '1:33'],
+			tag: 'br',
+		},
+		{
 			input: "<div>\n<!-- prettier-ignore-attribute -->\n</img>\n<p   class='tip'  id='install'>Install</p>\n</div>\n",
 			output: "<div>\n<!-- prettier-ignore-attribute -->\n</img>\n<p   class='tip'  id='install'>Install</p>\n</div>\n",
 			positions: ['3:1', '3:1'],
 			tag: 'img',
 		},
 	])(
-		'keeps a closing tag that an HTML ignore directive targets directly in $input',
+		'keeps an unpaired closing tag after an ignore comment in $input',
 		async ({ input, output, positions, tag }) => {
 			const notices = (position: string) => [
 				[
@@ -4895,18 +4927,16 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 				],
 			];
 
-			await expect(
-				formatWithNotices(input, SPEC_EXAMPLE_OPTIONS)
-			).resolves.toStrictEqual({
-				notices: notices(positions[0]!),
-				output,
-			});
-			await expect(
-				formatWithNotices(output, SPEC_EXAMPLE_OPTIONS)
-			).resolves.toStrictEqual({
-				notices: notices(positions[1]!),
-				output,
-			});
+			const { notices: actualNotices, output: formatted } =
+				await formatWithNotices(input, SPEC_EXAMPLE_OPTIONS);
+
+			expect(formatted).toBe(output);
+			const { notices: secondNotices, output: secondOutput } =
+				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
+			expect(secondOutput).toBe(formatted);
+
+			expect(actualNotices).toStrictEqual(notices(positions[0]!));
+			expect(secondNotices).toStrictEqual(notices(positions[1]!));
 		}
 	);
 

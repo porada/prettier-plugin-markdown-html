@@ -155,6 +155,9 @@ test('corrects nothing in source that a Markdown ignore directive protects', asy
 			'<!-- prettier-ignore-start -->\n\nfoo</br>bar\n\n<!-- prettier-ignore-end -->\n'
 		)
 	).resolves.toStrictEqual([]);
+	await expect(
+		decideMarkdownCorrections('foo <!-- prettier-ignore --></br> bar\n')
+	).resolves.toStrictEqual([]);
 });
 
 test('corrects nothing in elements that HTML ignore directives protect', async () => {
@@ -171,9 +174,12 @@ test('keeps closing tags that HTML ignore directives target directly', async () 
 			'<div>\n<!-- prettier-ignore -->\n</br>\n<p>foo</p>\n</div>\n'
 		)
 	).resolves.toStrictEqual([]);
+});
+
+test('corrects a closing tag after whitespace that a Markdown ignore directive protects', async () => {
 	await expect(
 		decideMarkdownCorrections('foo <!-- prettier-ignore --> </br> bar\n')
-	).resolves.toStrictEqual([]);
+	).resolves.toStrictEqual(['</br> 1:30 → <br />']);
 });
 
 test('rewrites `</br>` after an attribute ignore directive', async () => {

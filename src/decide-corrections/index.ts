@@ -15,10 +15,6 @@ const HTML_ATTRIBUTE_IGNORE_COMMENT_PATTERN =
 // A comment that Prettier’s HTML formatter reads as an ignore directive
 const HTML_IGNORE_COMMENT_PATTERN = /^<!--\s*prettier-ignore\s*-->$/;
 
-// The source between inline HTML and the next inline HTML of its paragraph when
-// only whitespace and container prefixes separate them
-const INLINE_SEPARATOR_PATTERN = /^[\t ]*(?:\n[\t >]*)?$/;
-
 // The tag targeted by an HTML ignore directive and the directive’s start offset
 type DirectiveTarget = {
 	// Whether the directive protects only attributes
@@ -266,15 +262,15 @@ function matchTargetElements(
 }
 
 /**
- * Lists the tags targeted by HTML ignore and attribute ignore directives, with
- * each directive’s source offset, in document order.
+ * Lists the tags that HTML ignore and attribute ignore directives target within
+ * their fragments, with each directive’s source offset.
  */
 function findIgnoreDirectiveTargets(
 	document: Regions.Document
 ): DirectiveTarget[] {
 	const targets: DirectiveTarget[] = [];
 
-	for (const [fragmentIndex, fragment] of document.fragments.entries()) {
+	for (const fragment of document.fragments) {
 		const { tokens } = fragment;
 		const { value } = fragment.node;
 
@@ -283,17 +279,18 @@ function findIgnoreDirectiveTargets(
 				token,
 				value
 			);
-			const target =
-				isAttributeDirective || isHTMLIgnoreComment(token, value)
-					? findIgnoreTarget(
-							fragment,
-							index,
-							document.fragments[fragmentIndex + 1],
-							document.source
-						)
-					: undefined;
 
-			if (target) {
+			if (!isAttributeDirective && !isHTMLIgnoreComment(token, value)) {
+				continue;
+			}
+
+			const target = tokens[index + 1];
+
+			if (
+				target &&
+				target.kind !== 'opaque' &&
+				value.slice(token.end, target.start).trim() === ''
+			) {
 				targets.push({
 					isAttributeDirective,
 					start: token.position.offset!,
@@ -304,48 +301,6 @@ function findIgnoreDirectiveTargets(
 	}
 
 	return targets;
-}
-
-/**
- * Finds the tag an HTML ignore directive protects: the next tag after only
- * whitespace in the directive’s fragment, or, inline, a closing tag that starts
- * the next fragment of the same block.
- */
-function findIgnoreTarget(
-	fragment: Regions.Fragment,
-	index: number,
-	nextFragment: Regions.Fragment | undefined,
-	source: string
-): Regions.ClosingTag | Regions.OpeningTag | undefined {
-	const { tokens } = fragment;
-	const { value } = fragment.node;
-	const comment = tokens[index]!;
-	const next = tokens[index + 1];
-
-	if (next) {
-		return next.kind !== 'opaque' &&
-			value.slice(comment.end, next.start).trim() === ''
-			? next
-			: undefined;
-	}
-
-	if (fragment.isBlock) {
-		return undefined;
-	}
-
-	const [first] = nextFragment?.tokens ?? [];
-
-	return first?.kind === 'closing-tag' &&
-		first.start === 0 &&
-		first.fragment.block === fragment.block &&
-		INLINE_SEPARATOR_PATTERN.test(
-			source.slice(
-				fragment.node.position?.end.offset,
-				first.fragment.node.position?.start.offset
-			)
-		)
-		? first
-		: undefined;
 }
 
 /**
