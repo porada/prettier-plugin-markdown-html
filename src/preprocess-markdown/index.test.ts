@@ -1,5 +1,5 @@
 import type { ParserOptions, Plugin } from 'prettier';
-import type * as DecideRegions from '../decide-regions/index.ts';
+import type * as PrintedFragments from '../check-printed-regions/printed-fragments/index.ts';
 import type { RegionDecisions } from '../decide-regions/index.ts';
 import type * as FormatInlineHTML from '../format-inline-html/index.ts';
 import type { AST } from '../types/index.d.ts';
@@ -7,6 +7,7 @@ import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
+import { listRegions } from '../decide-regions/index.ts';
 import * as pluginMarkdownHTML from '../index.ts';
 import preprocessMarkdown from './index.ts';
 
@@ -407,43 +408,53 @@ test('passes on failures that no region explains', async () => {
 	).rejects.toBe(error);
 });
 
-test('rejects the remaining regions when a failed layout rejects no further region', async () => {
+test('restores the document when a repeated role check has no remaining regions to reject', async () => {
 	vi.resetModules();
-	vi.doMock('../decide-regions/index.ts', async (importOriginal) => {
-		const decideRegions = await importOriginal<typeof DecideRegions>();
-
-		return {
-			...decideRegions,
+	vi.doMock(
+		'../check-printed-regions/printed-fragments/index.ts',
+		async (importOriginal) => ({
+			...(await importOriginal<typeof PrintedFragments>()),
 			findChangedRoles: (decisions: RegionDecisions) => [
 				{
-					region: decideRegions.listRegions(decisions)[0]!,
+					region: listRegions(decisions)[0]!,
 					problem: {
 						kind: 'changed-role',
 						position: { column: 1, line: 1, offset: 0 },
 					},
 				},
 			],
-		};
-	});
+		})
+	);
 	onTestFinished(() => {
-		vi.doUnmock('../decide-regions/index.ts');
+		vi.doUnmock('../check-printed-regions/printed-fragments/index.ts');
 	});
 	const { default: preprocess } = await import('./index.ts');
 	const input = '<div   >foo</div>\n\n<p   >bar</p>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
 	} as ParserOptions)) as AST.Node;
+	const trialValues = new Set<AST.Node['value']>();
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 
 	onTestFinished(() => {
 		warn.mockRestore();
 	});
 
-	await preprocess(root, { ...OPTIONS, originalText: input }, async () => {
-		await Promise.resolve();
-		return input;
-	});
+	await preprocess(
+		root,
+		{ ...OPTIONS, originalText: input },
+		async ({ children }) => {
+			const block = children[0]!;
+			trialValues.add(block.value);
+			block.value = '<div>baz</div>';
+			await Promise.resolve();
+			return input;
+		}
+	);
 
+	expect(trialValues).toStrictEqual(
+		new Set(['<div>foo</div>', '<div   >foo</div>'])
+	);
 	expect(root.children!.map(({ value }) => value)).toStrictEqual([
 		'<div   >foo</div>',
 		'<p   >bar</p>',
@@ -460,25 +471,24 @@ test('rejects the remaining regions when a failed layout rejects no further regi
 
 test('rejects the remaining regions when a failed role check names only rejected regions', async () => {
 	vi.resetModules();
-	vi.doMock('../decide-regions/index.ts', async (importOriginal) => {
-		const decideRegions = await importOriginal<typeof DecideRegions>();
-
-		return {
-			...decideRegions,
+	vi.doMock(
+		'../check-printed-regions/printed-fragments/index.ts',
+		async (importOriginal) => ({
+			...(await importOriginal<typeof PrintedFragments>()),
 			findChangedBlocks: () => [],
 			findChangedRoles: (decisions: RegionDecisions) => [
 				{
-					region: decideRegions.listRegions(decisions)[0]!,
+					region: listRegions(decisions)[0]!,
 					problem: {
 						kind: 'changed-role',
 						position: { column: 1, line: 1, offset: 0 },
 					},
 				},
 			],
-		};
-	});
+		})
+	);
 	onTestFinished(() => {
-		vi.doUnmock('../decide-regions/index.ts');
+		vi.doUnmock('../check-printed-regions/printed-fragments/index.ts');
 	});
 	const { default: preprocess } = await import('./index.ts');
 	const input = '<div   >foo</div>\n\n<p   >bar</p>\n';

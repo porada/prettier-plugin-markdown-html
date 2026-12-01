@@ -1,11 +1,9 @@
 import type { AstPath, Parser, ParserOptions, Plugin, Printer } from 'prettier';
 import type { AST, ParserName, PluginOptions } from './types/index.d.ts';
-import * as prettier from 'prettier';
 import { doc } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { MARKDOWN_HTML_AST_FORMAT } from './constants/index.ts';
-import { omitParserOptions } from './format-html/index.ts';
 import {
 	callParserWithCompatibility,
 	createPriorParserResolver,
@@ -20,6 +18,7 @@ import {
 import preprocessMarkdown, {
 	formattedHTMLNodes,
 } from './preprocess-markdown/index.ts';
+import printTrial from './print-trial/index.ts';
 
 const htmlOptions = (pluginHTML as Plugin).options!;
 const markdownOptions = (pluginMarkdown as Plugin).options!;
@@ -233,7 +232,7 @@ const mdastPrinter: Printer<AST.Node> = {
 			prepared,
 			options,
 			async (laidOut, sentinels) =>
-				printTrial(laidOut, options, sentinels)
+				printTrial(laidOut, options, sentinels, mdastPrinter)
 		);
 	},
 
@@ -280,53 +279,6 @@ function replaysEmbedded(options: ParserOptions, name: ParserName): boolean {
 			mdastPrinter
 		)
 	);
-}
-
-/**
- * Prints a laid-out syntax tree as this formatting operation would, without
- * preprocessing it again.
- */
-async function printTrial(
-	root: AST.Node,
-	options: ParserOptions,
-	sentinels: ReadonlyMap<AST.Node, string>
-): Promise<string> {
-	const { __debug } = prettier as unknown as {
-		__debug: {
-			formatAST: (
-				ast: unknown,
-				options: unknown
-			) => Promise<{ formatted: string }>;
-		};
-	};
-	const trialPrinter: Printer<AST.Node> = {
-		...mdastPrinter,
-		preprocess: undefined,
-		// A sentinel before a fragment locates it in the printed text
-		print(path, printOptions, print, args) {
-			const printed = mdastPrinter.print(path, printOptions, print, args);
-			const sentinel = sentinels.get(path.node);
-
-			return sentinel === undefined ? printed : [sentinel, printed];
-		},
-	};
-	const trialPlugin: Plugin = {
-		parsers: {
-			markdown: markdownParsers.markdown,
-			remark: markdownParsers.remark,
-		},
-		printers: { mdast: trialPrinter },
-	};
-
-	const { formatted } = await __debug.formatAST(root, {
-		...omitParserOptions(options),
-		originalText: options.originalText,
-		parser: options.parser,
-		plugins: [...options.plugins, trialPlugin],
-	});
-
-	// The role check reparses the result, which needs line feeds
-	return formatted.replaceAll(/\r\n?/g, '\n');
 }
 
 /**
