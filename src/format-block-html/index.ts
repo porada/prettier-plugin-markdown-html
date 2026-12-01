@@ -199,14 +199,9 @@ async function formatSkeleton(
 		brokenFragments,
 		isInParagraph
 	);
-	const position = scope.children.find(isHTMLNode)?.position?.start;
-	const printed = await formatHTML(
-		renderSkeleton(scope, skeleton),
-		options,
-		position
-	);
+	const printed = await formatHTML(renderSkeleton(scope, skeleton), options);
 
-	await checkFormattedHTML(printed, options, position);
+	await checkFormattedHTML(printed, options);
 
 	const formatted = marker.removeBreaks(printed);
 
@@ -219,13 +214,15 @@ async function formatSkeleton(
 	for (const [index, piece] of skeleton.pieces.entries()) {
 		if (piece.kind === 'fragment') {
 			const next = skeleton.pieces[index + 1];
-			const end =
-				next?.kind === 'fragment'
-					? findCommentEnd(formatted, offset, piece.node.value)
-					: markers[markerIndex]?.start;
+			const followedByFragment = next?.kind === 'fragment';
+			const end = followedByFragment
+				? findCommentEnd(formatted, offset, piece.node.value)
+				: markers[markerIndex]?.start;
 
 			if (end === undefined) {
-				reportMisplacedMarkdown(scope);
+				reportMisplacedMarkdown(
+					followedByFragment ? piece.node : undefined
+				);
 			}
 
 			values.set(
@@ -242,7 +239,7 @@ async function formatSkeleton(
 		const match = markers[markerIndex];
 
 		if (match?.id !== piece.id) {
-			reportMisplacedMarkdown(scope);
+			reportMisplacedMarkdown();
 		}
 
 		offset = match.end;
@@ -1250,13 +1247,14 @@ function checkHTMLBlocks(
 }
 
 /**
- * Reports an error when Prettier’s HTML output loses the place of the Markdown
- * between a scope’s HTML blocks.
+ * Reports a missing or misplaced comment or Markdown marker in printed HTML.
  */
-function reportMisplacedMarkdown(scope: AST.BlockScope): never {
+function reportMisplacedMarkdown(comment?: AST.HTMLNode): never {
 	reportUnsafeLayout({
-		position: scope.children.find(isHTMLNode)?.position?.start,
-		reason: 'The plugin can’t restore the Markdown between these HTML blocks to its original place after Prettier formats the HTML.',
+		position: comment?.position?.start,
+		reason: comment
+			? 'The plugin can’t match this HTML comment to its expected place in Prettier’s output.'
+			: 'The plugin can’t restore the Markdown between these HTML blocks to its original place after Prettier formats the HTML.',
 	});
 }
 

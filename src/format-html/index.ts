@@ -75,16 +75,12 @@ export function usesNativeHTML({
  */
 export async function checkFormattedHTML(
 	text: string,
-	options?: Options | ParserOptions,
-	position?: AST.Point
+	options?: Options | ParserOptions
 ): Promise<void> {
 	try {
 		await parseHTML(text, options);
 	} catch (error: unknown) {
-		reportFormatterFailure({
-			cause: error,
-			position,
-		});
+		reportFormatterFailure({ cause: error });
 	}
 }
 

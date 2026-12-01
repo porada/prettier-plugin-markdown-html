@@ -580,7 +580,6 @@ async function attributeFailure(
 		const location = (error as { loc?: { start?: AST.Point } }).loc?.start;
 		const region = location && findRegionAt(outerRegions, location);
 
-		/* v8 ignore else -- @preserve */
 		if (region) {
 			return [{ region, problem: describeLayoutFailure(error, region) }];
 		}
@@ -588,7 +587,6 @@ async function attributeFailure(
 
 	// A failure that names no accepted region rejects them all, so the next
 	// attempt doesn’t fail the same way
-	/* v8 ignore next -- @preserve */
 	return outerRegions.map((region) => ({
 		region,
 		problem: describeLayoutFailure(error, region),

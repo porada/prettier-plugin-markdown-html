@@ -6,6 +6,7 @@ import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';
 import formatBlockHTML from './index.ts';
 
+const MARKDOWN_PARSER_NAMES = ['markdown', 'remark'] as const;
 const OPTIONS = { printWidth: 80, tabWidth: 4 } as ParserOptions;
 
 async function formatWithNotices(
@@ -368,13 +369,19 @@ test('rejects elements that close in HTML that a Markdown ignore directive prote
 	]);
 });
 
-test.each(['<!-- bar -->', '<!-- bar --><!-- foo -->'])(
-	'rejects a region whose comment the configured HTML printer prints as `%s`',
-	async (printedComment) => {
-		const { html: parser } = pluginHTML.parsers;
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		['<!-- bar -->', '<!-- bar --><!-- foo -->'].map((printedComment) => ({
+			parser,
+			printedComment,
+		}))
+	)
+)(
+	'formats accepted neighbors of a comment printed as `$printedComment` with the `$parser` parser',
+	async ({ parser, printedComment }) => {
 		const { html: printer } = pluginHTML.printers;
 		const commentRewritingPlugin: Plugin = {
-			parsers: { html: parser },
+			parsers: { html: pluginHTML.parsers.html },
 			printers: {
 				html: {
 					...printer,
@@ -387,23 +394,50 @@ test.each(['<!-- bar -->', '<!-- bar --><!-- foo -->'])(
 				},
 			},
 		};
+		const input = `<div   class='first'>first</div>
+
+</bad>
+
+<!-- foo -->
+
+<div   class='last'>last</div>
+`;
+		const expectedOutput = `<div class="first">first</div>
+
+</bad>
+
+<!-- foo -->
+
+<div class="last">last</div>
+`;
+		const expectedNotices = [
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). No opening `<bad>` matches this `</bad>` in the same Markdown region.',
+			],
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (5:1). The plugin can’t match this HTML comment to its expected place in Prettier’s output.',
+			],
+		];
+		const options = {
+			...FORMAT_OPTIONS,
+			parser,
+			plugins: [commentRewritingPlugin, pluginMarkdownHTML],
+		};
 		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 
 		onTestFinished(() => {
 			warn.mockRestore();
 		});
 
-		const output = await format('<!-- foo -->\n\n<div   >baz</div>\n', {
-			...FORMAT_OPTIONS,
-			plugins: [commentRewritingPlugin, pluginMarkdownHTML],
-		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
 
-		expect(output).toBe('<!-- foo -->\n\n<div>baz</div>\n');
-		expect(warn.mock.calls).toStrictEqual([
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). The plugin can’t restore the Markdown between these HTML blocks to its original place after Prettier formats the HTML.',
-			],
-		]);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(warn.mock.calls).toStrictEqual(expectedNotices);
 	}
 );
 
@@ -451,4 +485,52 @@ test('rejects a region whose Markdown markers the configured HTML printer reorde
 			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). The plugin can’t restore the Markdown between these HTML blocks to its original place after Prettier formats the HTML.',
 		],
 	]);
+});
+
+test('rejects both regions when their combined HTML print loses all markers', async () => {
+	const { html: printer } = pluginHTML.printers;
+	const markerRemovingPlugin: Plugin = {
+		parsers: { html: pluginHTML.parsers.html },
+		printers: {
+			html: {
+				...printer,
+				print(path, options, print, args) {
+					const { value } = path.node as { value?: string };
+
+					if (
+						options.originalText.includes('<div   >foo</div>') &&
+						options.originalText.includes('<div   >bar</div>') &&
+						/^data-prettier-markdown-html-\d+$/.test(value ?? '')
+					) {
+						return '';
+					}
+
+					return printer.print(path, options, print, args);
+				},
+			},
+		},
+	};
+	const input = '<div   >foo</div>\n\n<div   >bar</div>\n';
+	const options = {
+		...FORMAT_OPTIONS,
+		plugins: [markerRemovingPlugin, pluginMarkdownHTML],
+	};
+	const expectedOutput = await format(input, { ...options, plugins: [] });
+	const expectedNotices = [
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). The plugin can’t restore the Markdown between these HTML blocks to its original place after Prettier formats the HTML.',
+		],
+		[
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). The plugin can’t restore the Markdown between these HTML blocks to its original place after Prettier formats the HTML.',
+		],
+	];
+	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+	onTestFinished(() => {
+		warn.mockRestore();
+	});
+
+	const output = await format(input, options);
+
+	expect(output).toBe(expectedOutput);
+	expect(warn.mock.calls).toStrictEqual(expectedNotices);
 });
