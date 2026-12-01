@@ -4,7 +4,7 @@ import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';
-import formatBlockHTML from './index.ts';
+import layOutHTMLBlocks from './index.ts';
 
 const MARKDOWN_PARSER_NAMES = ['markdown', 'remark'] as const;
 const OPTIONS = { printWidth: 80, tabWidth: 4 } as ParserOptions;
@@ -70,7 +70,7 @@ test('lays out fragments that share elements across Markdown', async () => {
 		closing,
 	];
 
-	const result = await formatBlockHTML(createScope(children), OPTIONS);
+	const result = await layOutHTMLBlocks(createScope(children), OPTIONS);
 
 	expect(result).toStrictEqual(children);
 	expect(opening.value).toBe(
@@ -85,7 +85,10 @@ test('lays out fragments that share elements across Markdown', async () => {
 test('indents fragments for raw ancestors outside their container', async () => {
 	const node = html('<p>\nfoo\n</p>\n<p>bar</p>');
 
-	await formatBlockHTML(createScope([node], { ancestors: ['div'] }), OPTIONS);
+	await layOutHTMLBlocks(
+		createScope([node], { ancestors: ['div'] }),
+		OPTIONS
+	);
 
 	expect(node.value).toBe('<p>foo</p>\n    <p>bar</p>');
 });
@@ -95,7 +98,7 @@ test('separates the first tag of a non-block HTML block from its content', async
 		'<span   title="foo" data-bar="baz" data-qux="quux" data-corge="grault" data-garply="waldo">\n**fred**\n</span>'
 	);
 
-	await formatBlockHTML(createScope([node]), OPTIONS);
+	await layOutHTMLBlocks(createScope([node]), OPTIONS);
 
 	expect(node.value).toBe(
 		'<span title="foo" data-bar="baz" data-qux="quux" data-corge="grault" data-garply="waldo">\n    **fred**\n</span>'
@@ -105,7 +108,7 @@ test('separates the first tag of a non-block HTML block from its content', async
 test('narrows the print width by the container prefix', async () => {
 	const node = html('<p title="foo">bar baz qux</p>');
 
-	await formatBlockHTML(createScope([node], { prefixWidth: 10 }), {
+	await layOutHTMLBlocks(createScope([node], { prefixWidth: 10 }), {
 		...OPTIONS,
 		printWidth: 34,
 	});
@@ -117,7 +120,7 @@ test('keeps ignored fragments unchanged', async () => {
 	const ignored = html('<div   id="foo">');
 	const closing = html('</div>');
 
-	await formatBlockHTML(
+	await layOutHTMLBlocks(
 		createScope([ignored, { type: 'paragraph' }, closing], {
 			ignoredNodes: new Set([ignored]),
 		}),
@@ -133,7 +136,7 @@ test('reports HTML around Markdown blocks that Prettier’s HTML parser rejects'
 	const closing = html('</span>');
 
 	await expect(
-		formatBlockHTML(
+		layOutHTMLBlocks(
 			createScope([opening, { type: 'code' }, closing]),
 			OPTIONS
 		)
@@ -249,7 +252,7 @@ test('leaves blocks open when the HTML they take in reads the same after a blank
 		value: '<!-- baz -->\n\n<div>qux</div>',
 	};
 
-	await formatBlockHTML(createScope([node, next]), OPTIONS);
+	await layOutHTMLBlocks(createScope([node, next]), OPTIONS);
 
 	expect(node.value).toBe('<!-- foo -->\n<div>bar</div>');
 	expect(next.value).toBe('<!-- baz -->\n\n<div>qux</div>');

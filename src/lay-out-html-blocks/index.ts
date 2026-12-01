@@ -82,7 +82,7 @@ type ScopeLayout = {
  * fragment’s layout reflects the raw HTML elements it shares with the others.
  * Returns the container’s children.
  */
-export default async function formatBlockHTML(
+export default async function layOutHTMLBlocks(
 	scope: AST.BlockScope,
 	options: ParserOptions
 ): Promise<AST.Node[]> {

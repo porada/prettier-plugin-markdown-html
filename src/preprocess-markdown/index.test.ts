@@ -1,7 +1,7 @@
 import type { ParserOptions, Plugin } from 'prettier';
 import type * as PrintedFragments from '../check-printed-regions/printed-fragments/index.ts';
 import type { RegionDecisions } from '../decide-regions/index.ts';
-import type * as FormatInlineHTML from '../format-inline-html/index.ts';
+import type * as LayOutInlineHTML from '../lay-out-inline-html/index.ts';
 import type { AST } from '../types/index.d.ts';
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
@@ -524,7 +524,7 @@ test('rejects a region whose layout fails with an error of its own', async () =>
 	const error = new Error('foo\nbar');
 
 	vi.resetModules();
-	vi.doMock('../format-inline-html/index.ts', async (importOriginal) => ({
+	vi.doMock('../lay-out-inline-html/index.ts', async (importOriginal) => ({
 		...(await importOriginal<object>()),
 		default: async () => {
 			await Promise.resolve();
@@ -532,7 +532,7 @@ test('rejects a region whose layout fails with an error of its own', async () =>
 		},
 	}));
 	onTestFinished(() => {
-		vi.doUnmock('../format-inline-html/index.ts');
+		vi.doUnmock('../lay-out-inline-html/index.ts');
 	});
 	const { default: preprocess } = await import('./index.ts');
 	const input = 'foo <b   >bar</b>\n\n<div   >baz</div>\n';
@@ -567,7 +567,7 @@ test('rejects a region whose layout no Markdown arrangement satisfies', async ()
 		error = caughtError;
 	}
 
-	vi.doMock('../format-inline-html/index.ts', async (importOriginal) => ({
+	vi.doMock('../lay-out-inline-html/index.ts', async (importOriginal) => ({
 		...(await importOriginal<object>()),
 		default: async () => {
 			await Promise.resolve();
@@ -575,7 +575,7 @@ test('rejects a region whose layout no Markdown arrangement satisfies', async ()
 		},
 	}));
 	onTestFinished(() => {
-		vi.doUnmock('../format-inline-html/index.ts');
+		vi.doUnmock('../lay-out-inline-html/index.ts');
 	});
 	const { default: preprocess } = await import('./index.ts');
 	const input = 'foo <b   >bar</b>\n';
@@ -709,8 +709,8 @@ test('rejects the regions of a container whose HTML fails to format only togethe
 
 test('removes properties that a failed layout added before trying again', async () => {
 	vi.resetModules();
-	vi.doMock('../format-inline-html/index.ts', async (importOriginal) => {
-		const original = await importOriginal<typeof FormatInlineHTML>();
+	vi.doMock('../lay-out-inline-html/index.ts', async (importOriginal) => {
+		const original = await importOriginal<typeof LayOutInlineHTML>();
 
 		return {
 			...original,
@@ -730,7 +730,7 @@ test('removes properties that a failed layout added before trying again', async 
 		};
 	});
 	onTestFinished(() => {
-		vi.doUnmock('../format-inline-html/index.ts');
+		vi.doUnmock('../lay-out-inline-html/index.ts');
 	});
 	const { default: preprocess } = await import('./index.ts');
 	const input = 'foo <b   >bar</b>\n';

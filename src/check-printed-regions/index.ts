@@ -7,8 +7,8 @@ import {
 	isRejected,
 	listRegions,
 } from '../decide-regions/index.ts';
-import { checkHeadingLayout } from '../format-inline-html/index.ts';
 import indexParents from '../index-parents/index.ts';
+import { checkHeadingLayout } from '../lay-out-inline-html/index.ts';
 import {
 	createRoleSentinels,
 	findChangedBlocks,

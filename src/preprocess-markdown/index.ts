@@ -13,11 +13,11 @@ import decideRegions, {
 	listRegions,
 	listRejectedNodes,
 } from '../decide-regions/index.ts';
-import formatBlockHTML, {
-	getScopeOptions,
-} from '../format-block-html/index.ts';
-import formatInlineHTML from '../format-inline-html/index.ts';
 import indexParents from '../index-parents/index.ts';
+import layOutHTMLBlocks, {
+	getScopeOptions,
+} from '../lay-out-html-blocks/index.ts';
+import layOutInlineHTML from '../lay-out-inline-html/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import removeHTMLNode from '../remove-html-node/index.ts';
 import { isFormatterFailure } from '../report-error/index.ts';
@@ -229,7 +229,7 @@ async function layOutDocument(
 		const layout = getInlineLayout(region, state);
 
 		try {
-			await formatInlineHTML(
+			await layOutInlineHTML(
 				fragments,
 				layout,
 				options,
@@ -374,7 +374,7 @@ async function formatScopes(
 			: layout;
 
 	try {
-		container.children = await formatBlockHTML(
+		container.children = await layOutHTMLBlocks(
 			{
 				...blockLayout,
 				blockFragments,

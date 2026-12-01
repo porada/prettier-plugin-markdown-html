@@ -5,7 +5,7 @@ import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';
-import formatInlineHTML from './index.ts';
+import layOutInlineHTML from './index.ts';
 
 const OPTIONS = { printWidth: 30, tabWidth: 4 } as ParserOptions;
 
@@ -74,7 +74,7 @@ test('formats opening tags without their closing tags', async () => {
 	const fragment = createFragment('<span   id = "foo">');
 	const formattedNodes = new WeakSet<AST.Node>();
 
-	await formatInlineHTML([fragment], undefined, OPTIONS, formattedNodes);
+	await layOutInlineHTML([fragment], undefined, OPTIONS, formattedNodes);
 
 	expect(fragment.node.value).toBe('<span id="foo">');
 	expect(formattedNodes.has(fragment.node)).toBe(true);
@@ -84,8 +84,8 @@ test('formats void and closing tags', async () => {
 	const voidFragment = createFragment('<img   src="foo.png">');
 	const closingFragment = createFragment('</span   >');
 
-	await formatInlineHTML([voidFragment], undefined, OPTIONS, new WeakSet());
-	await formatInlineHTML(
+	await layOutInlineHTML([voidFragment], undefined, OPTIONS, new WeakSet());
+	await layOutInlineHTML(
 		[closingFragment],
 		undefined,
 		OPTIONS,
@@ -107,7 +107,7 @@ test.each([
 		parse.mockRestore();
 	});
 
-	await formatInlineHTML(
+	await layOutInlineHTML(
 		[fragment],
 		layout,
 		{ ...OPTIONS, originalText: source },
@@ -131,8 +131,8 @@ test('reuses closing tags with the same case in each inline formatting call', as
 	const first = values.map((value) => createFragment(value));
 	const second = values.map((value) => createFragment(value));
 
-	await formatInlineHTML(first, undefined, OPTIONS, new WeakSet());
-	await formatInlineHTML(
+	await layOutInlineHTML(first, undefined, OPTIONS, new WeakSet());
+	await layOutInlineHTML(
 		second,
 		undefined,
 		{ ...OPTIONS, htmlFragmentWhitespaceSensitivity: 'strict' },
@@ -158,7 +158,7 @@ test('keeps other HTML tokens unchanged', async () => {
 	const fragment = createFragment('<!--   foo   -->');
 	const formattedNodes = new WeakSet<AST.Node>();
 
-	await formatInlineHTML([fragment], undefined, OPTIONS, formattedNodes);
+	await layOutInlineHTML([fragment], undefined, OPTIONS, formattedNodes);
 
 	expect(fragment.node.value).toBe('<!--   foo   -->');
 	expect(formattedNodes.has(fragment.node)).toBe(false);
@@ -168,7 +168,7 @@ test('lays out opening tags at their position in the paragraph', async () => {
 	const source = 'foo bar<span title="baz" data-qux="quux">corge</span>\n';
 	const { fragment, layout } = await parseParagraph(source);
 
-	await formatInlineHTML(
+	await layOutInlineHTML(
 		[fragment],
 		layout,
 		{ ...OPTIONS, originalText: source, printWidth: 40 },
@@ -184,7 +184,7 @@ test('lays out final opening tags without content after them', async () => {
 	const source = '<rt\ntitle="foo" data-bar="baz">\n';
 	const { fragment, layout } = await parseParagraph(source);
 
-	await formatInlineHTML(
+	await layOutInlineHTML(
 		[fragment],
 		layout,
 		{ ...OPTIONS, originalText: source, printWidth: 32 },
@@ -200,7 +200,7 @@ test('rejoins brackets whose lines would start block quotes', async () => {
 	const source = 'foo bar<span title="baz" data-qux="quux">corge</span>\n';
 	const { fragment, layout } = await parseParagraph(source);
 
-	await formatInlineHTML(
+	await layOutInlineHTML(
 		[fragment],
 		layout,
 		{ ...OPTIONS, originalText: source, printWidth: 40, tabWidth: 2 },
@@ -214,7 +214,7 @@ test('keeps one-line forms where attribute lines would start HTML blocks', async
 	const source = 'foo bar <img srcset="<source 1x, baz.png 2x" alt="qux">\n';
 	const { fragment, layout } = await parseParagraph(source);
 
-	await formatInlineHTML(
+	await layOutInlineHTML(
 		[fragment],
 		layout,
 		{ ...OPTIONS, originalText: source, tabWidth: 1 },
@@ -230,7 +230,7 @@ test('keeps brackets on the last attribute line where value lines would start wi
 	const source = 'foo <img title="bar\n<meta baz" alt="qux">\n';
 	const { fragment, layout } = await parseParagraph(source);
 
-	await formatInlineHTML(
+	await layOutInlineHTML(
 		[fragment],
 		layout,
 		{ ...OPTIONS, originalText: source, tabWidth: 2 },
@@ -729,7 +729,7 @@ test('lays out leading tags before hard line breaks without positions', async ()
 	const { fragment, layout } = await parseParagraph(source);
 	delete layout.paragraph.children![1]!.position;
 
-	await formatInlineHTML(
+	await layOutInlineHTML(
 		[fragment],
 		layout,
 		{ ...OPTIONS, originalText: source },
@@ -746,7 +746,7 @@ test('keeps tags on one line without a paragraph layout', async () => {
 		'<span title="foo" data-bar="baz" data-qux="quux">'
 	);
 
-	await formatInlineHTML([fragment], undefined, OPTIONS, new WeakSet());
+	await layOutInlineHTML([fragment], undefined, OPTIONS, new WeakSet());
 
 	expect(fragment.node.value).toBe(
 		'<span title="foo" data-bar="baz" data-qux="quux">'
@@ -759,7 +759,7 @@ test('keeps tags on one line in table cells', async () => {
 		{ blockType: 'tableCell' }
 	);
 
-	await formatInlineHTML(
+	await layOutInlineHTML(
 		[fragment],
 		undefined,
 		{ ...OPTIONS, singleAttributePerLine: true },

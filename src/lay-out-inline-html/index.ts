@@ -228,7 +228,7 @@ function readHeadingMarker(
  * their one-line forms. Paragraphs lay them out at their printed positions.
  * Headings keep those forms only if the document’s trial print verifies them.
  */
-export default async function formatInlineHTML(
+export default async function layOutInlineHTML(
 	fragments: ReadonlyArray<AST.Fragment>,
 	layout: AST.InlineLayout | undefined,
 	options: ParserOptions,
