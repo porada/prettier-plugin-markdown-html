@@ -756,9 +756,7 @@ function findTakenInSiblings(
 		);
 
 		if (reading !== 'continues') {
-			return reading === 'splits'
-				? /* v8 ignore next -- @preserve */ 'html'
-				: undefined;
+			return reading === 'splits' ? 'html' : undefined;
 		}
 
 		previous = next;
@@ -1070,7 +1068,6 @@ function endBlockOnLastLine(
 	const previousLine = lines[start - 1];
 
 	// After a blank line, the joined line would still start a block
-	/* v8 ignore else -- @preserve */
 	if (
 		previousLine === undefined ||
 		/^[\t ]*$/.test(previousLine) ||
@@ -1084,14 +1081,12 @@ function endBlockOnLastLine(
 		});
 	}
 
-	/* v8 ignore start -- @preserve */
 	return [
 		...lines.slice(0, start - 1),
 		[previousLine, ...lines.slice(start).map((line) => line.trim())].join(
 			' '
 		),
 	].join('\n');
-	/* v8 ignore stop -- @preserve */
 }
 
 /**

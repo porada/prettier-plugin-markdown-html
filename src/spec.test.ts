@@ -748,6 +748,129 @@ describe('Block Boundaries', () => {
 		}
 	);
 
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					input: `<span>
+
+para
+
+<pre>a</pre></span>
+<!-- prettier-ignore -->
+<p class='x'>hi</p>
+`,
+					options: {
+						htmlWhitespaceSensitivity: 'strict',
+					} satisfies Options,
+					output: `<span>
+
+para
+
+<pre>a</pre> </span>
+<!-- prettier-ignore -->
+<p class='x'>hi</p>
+`,
+					context:
+						'before an ignore directive under strict whitespace sensitivity',
+				},
+				{
+					input: `<div><section>
+
+para
+
+<pre>first
+  second
+
+third</pre></section></div>
+<!-- prettier-ignore -->
+<p class='x'>hi</p>
+
+<div   id='foo'>Ready</div>
+`,
+					options: {},
+					output: `<div>
+    <section>
+
+para
+
+<pre>
+first
+  second
+
+third</pre> </section> </div>
+<!-- prettier-ignore -->
+<p class='x'>hi</p>
+
+<div id="foo">Ready</div>
+`,
+					context:
+						'after multiline preformatted text before an ignore directive',
+				},
+				{
+					input: `<div><section>
+
+para
+
+<!-- Comment
+  foo
+
+ bar --></section></div>
+<!-- prettier-ignore -->
+<p class='x'>hi</p>
+
+<div   id='foo'>Ready</div>
+`,
+					options: {},
+					output: `<div>
+    <section>
+
+para
+
+<!-- Comment
+  foo
+
+ bar --> </section> </div>
+<!-- prettier-ignore -->
+<p class='x'>hi</p>
+
+<div id="foo">Ready</div>
+`,
+					context:
+						'after a multiline HTML comment before an ignore directive',
+				},
+				{
+					input: '<span>\n\npara\n\n<pre>x</pre></span>\n<pre>a\n\nb</pre>\n',
+					options: {},
+					output: '<span>\n\npara\n\n<pre>x</pre> </span>\n<pre>\na\n\nb</pre>\n',
+					context: 'before a multiline preformatted block',
+				},
+				{
+					input: '- <!-- a --><span>\n  text\n  <pre>x</pre></span>\n  more\n- next\n',
+					options: {},
+					output: '- <!-- a --><span>\n    text\n  <pre>x</pre> </span>\n    more\n- next\n',
+					context: 'before Markdown in a tight list item',
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'joins closing tags $context with the `$parser` parser',
+		async ({
+			input,
+			options: settings,
+			output: expectedOutput,
+			parser,
+		}) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings, parser };
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
 	test('rejects layouts that would expose HTML block content as Markdown', async () => {
 		const input = '<script>\n\nfoo\n\n</script><b>bar</b>\n\nbaz\n';
 		const expectedOutput = await format(input, {
