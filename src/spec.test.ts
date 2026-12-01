@@ -3990,6 +3990,41 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 		]);
 	});
 
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'reports closing tags without element names with the `%s` parser',
+		async (parser) => {
+			const input =
+				'<div>Label</></div>\n\n<div>Label</  ></div>\n\n<p   >foo</p>\n';
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plainOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			const expectedNotices = [
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:11). This closing tag has no element name.',
+				],
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (3:11). This closing tag has no element name.',
+				],
+			];
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(plainOutput.replace('<p   >', '<p>'));
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual(expectedNotices);
+			expect(warn.mock.calls).toStrictEqual(expectedNotices);
+		}
+	);
+
 	test.each([
 		{
 			context: 'in task list items',
@@ -4051,6 +4086,25 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (1:1). Close \`<a>\` with \`</a>\` in the same Markdown region, or escape \`<\` as \`&lt;\` if the tag is meant as text.]`
 		);
 	});
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'raises an error for a closing tag without an element name in debug mode with the `%s` parser',
+		async (parser) => {
+			vi.stubEnv('PRETTIER_DEBUG', '1');
+			onTestFinished(() => {
+				vi.unstubAllEnvs();
+			});
+
+			await expect(
+				format('<div>Label</></div>\n', {
+					...SPEC_EXAMPLE_OPTIONS,
+					parser,
+				})
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (1:11). This closing tag has no element name.]`
+			);
+		}
+	);
 
 	test('formats regions that ignore directives acknowledge when `PRETTIER_DEBUG` is set', async () => {
 		vi.stubEnv('PRETTIER_DEBUG', '1');

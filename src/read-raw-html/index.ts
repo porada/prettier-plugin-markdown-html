@@ -55,7 +55,7 @@ export function locateFragmentOffset(
 	fragment: Regions.Fragment,
 	offset: number
 ): AST.Point {
-	const { node } = fragment;
+	const { node, source } = fragment;
 	const start = node.position?.start.offset;
 
 	// A syntax tree from another plugin can omit positions, which then all
@@ -64,14 +64,13 @@ export function locateFragmentOffset(
 		return { column: 1, line: 1, offset: 0 };
 	}
 
-	const valueStarts = getLineStarts(fragment, node.value);
+	const valueStarts = getLineStarts(fragment, source);
 	const valueLine = findLine(valueStarts, offset);
 	const starts = getLineStarts(document, document.source);
 	const lineIndex = findLine(starts, start) + valueLine;
 	const isLastLine = valueLine === valueStarts.length - 1;
 	const remaining =
-		(isLastLine ? node.value.length : valueStarts[valueLine + 1]! - 1) -
-		offset;
+		(isLastLine ? source.length : valueStarts[valueLine + 1]! - 1) - offset;
 	const sourceLineEnd = isLastLine
 		? node.position!.end.offset!
 		: starts[lineIndex + 1]! - 1;
@@ -358,9 +357,10 @@ function readFragment(
 		isBlock: block === undefined,
 		node,
 		protection: state.protections.get(node),
+		source: node.value,
 		tokens: [],
 	};
-	const scanned = scanRawHTML(node.value, scanState);
+	const scanned = scanRawHTML(fragment.source, scanState);
 
 	if (fragment.isBlock) {
 		recordHTMLBlockText(

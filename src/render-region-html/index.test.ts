@@ -58,3 +58,18 @@ test('maps points in a region’s HTML back to the Markdown source', async () =>
 		locateHTMLOffset(regionHTML, { column: 21, line: 1 }, document)
 	).toStrictEqual({ column: 17, line: 3, offset: 23 });
 });
+
+test('maps corrected HTML to the source after the laid-out fragment changes length', async () => {
+	const input = '> <p>foo</br>\n> bar <span>baz</span></p>\n';
+	const { corrections, document, regions } = await readRegions(input);
+	const [region] = regions;
+
+	region!.fragments[0]!.node.value =
+		'<p>foo<br />\n  bar <span>baz</span></p>';
+	const regionHTML = renderRegionHTML(region!, corrections, () => true);
+
+	expect(regionHTML.html).toBe('<p>foo<br />\nbar <span>baz</span></p>');
+	expect(
+		locateHTMLOffset(regionHTML, { column: 5, line: 2 }, document)
+	).toStrictEqual({ column: 7, line: 2, offset: input.indexOf('<span>') });
+});

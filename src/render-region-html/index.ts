@@ -35,7 +35,7 @@ export default function renderRegionHTML(
 			length: end - start,
 			start: html.length,
 		});
-		html += fragment.node.value.slice(start, end);
+		html += fragment.source.slice(start, end);
 	};
 
 	for (const [index, fragment] of listFragments(
@@ -61,7 +61,7 @@ export default function renderRegionHTML(
 			}
 		}
 
-		copy(fragment, offset, fragment.node.value.length);
+		copy(fragment, offset, fragment.source.length);
 	}
 
 	return { html, segments };

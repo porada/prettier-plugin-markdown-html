@@ -192,7 +192,15 @@ function describeProblem(problem: Rejection): {
 
 		case 'unpaired-closing-tag': {
 			const { end, fragment, sourceName, start } = problem.tag;
-			const tag = fragment.node.value
+
+			if (sourceName === '') {
+				return {
+					position,
+					reason: 'This closing tag has no element name.',
+				};
+			}
+
+			const tag = fragment.source
 				.slice(start, end)
 				.replaceAll(WHITESPACE_PATTERN, ' ');
 

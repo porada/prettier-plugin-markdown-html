@@ -25,21 +25,22 @@ function reportWithWarnings(
 	}
 }
 
-test('quotes a closing tag written across lines on one line', () => {
+test('quotes a multiline closing tag from the original source on one line', () => {
+	const source = 'foo</bar\n\t  >';
 	const problem: Rejection = {
 		kind: 'unpaired-closing-tag',
 		position: POSITION,
 		tag: {
-			end: 10,
-			fragment: { node: { value: '</foo\n\t  >' } },
-			sourceName: 'foo',
-			start: 0,
+			end: source.length,
+			fragment: { node: { value: 'foo</bar>' }, source },
+			sourceName: 'bar',
+			start: 3,
 		} as Regions.ClosingTag,
 	};
 
 	expect(reportWithWarnings([{ problem }])).toStrictEqual([
 		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:2). No opening `<foo>` matches this `</foo >` in the same Markdown region.',
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:2). No opening `<bar>` matches this `</bar >` in the same Markdown region.',
 		],
 	]);
 });
@@ -97,7 +98,10 @@ test('describes each reason a region falls back to plain Prettier', () => {
 			position: POSITION,
 			tag: {
 				end: 10,
-				fragment: { node: { value: '</ grault>' } },
+				fragment: {
+					node: { value: '</ grault>' },
+					source: '</ grault>',
+				},
 				sourceName: 'grault',
 				start: 0,
 			} as Regions.ClosingTag,

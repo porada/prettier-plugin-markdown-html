@@ -276,6 +276,8 @@ export namespace Regions {
 		node: AST.HTMLNode;
 		// Outermost group of protected nodes containing this fragment
 		protection: Protection | undefined;
+		// Original fragment HTML before corrections or layout
+		readonly source: string;
 		tokens: Token[];
 	};
 

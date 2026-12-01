@@ -269,7 +269,7 @@ function applyClosingTagCorrections(
 			continue;
 		}
 
-		const value = replaceClosingTags(node.value, tags, closingTags!);
+		const value = replaceClosingTags(fragment.source, tags, closingTags!);
 
 		if (value.trim() !== '') {
 			node.value = value;

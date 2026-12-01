@@ -11,6 +11,8 @@ import { listRegions } from '../decide-regions/index.ts';
 import * as pluginMarkdownHTML from '../index.ts';
 import preprocessMarkdown from './index.ts';
 
+const MARKDOWN_PARSER_NAMES = ['markdown', 'remark'] as const;
+
 const OPTIONS = {
 	printWidth: 80,
 	proseWrap: 'preserve',
@@ -797,6 +799,72 @@ test('reports the nested region whose embedded code Prettier can’t format when
 		CssSyntaxError: Unclosed block]
 	`);
 });
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'reports invalid embedded code after a corrected HTML block with the `%s` parser',
+	async (parser) => {
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const input =
+			'<p><img src="foo.png" alt="foo"></img><span>bar</span></p>\n\n<script>const =</script>\n';
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		await expect(format(input, options)).rejects
+			.toThrowErrorMatchingInlineSnapshot(`
+			[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (3:1). Prettier can’t format this HTML:
+
+			Unexpected token]
+		`);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'keeps corrections in a formatted child container when another region fails with the `%s` parser',
+	async (parser) => {
+		const { html: printer } = pluginHTML.printers;
+		const plugin: Plugin = {
+			parsers: { html: pluginHTML.parsers.html },
+			printers: {
+				html: {
+					...printer,
+					print(path, options, print, args) {
+						if ((path.node as { name?: string }).name === 'aside') {
+							throw new Error('Failed to print aside');
+						}
+
+						return printer.print(path, options, print, args);
+					},
+				},
+			},
+		};
+		const input =
+			'> <p><img src="foo.png" alt="foo"></img><span>bar</span></p>\n\n<aside>baz</aside>\n\n<div   >qux</div>\n';
+		const expectedOutput =
+			'> <p><img src="foo.png" alt="foo" /><span>bar</span></p>\n\n<aside>baz</aside>\n\n<div>qux</div>\n';
+		const expectedNotices = [
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). Prettier can’t format this HTML:\n\nFailed to print aside',
+			],
+		];
+		const options = { parser, plugins: [plugin, pluginMarkdownHTML] };
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(warn.mock.calls).toStrictEqual(expectedNotices);
+	}
+);
 
 test('diagnoses a region with the accepted regions nested in it', async () => {
 	const input =
