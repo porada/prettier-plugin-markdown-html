@@ -63,7 +63,7 @@ function createFragment(
 	const node: AST.HTMLNode = { type: 'html', value };
 
 	return {
-		isSingleLine: false,
+		blockType: 'paragraph',
 		node,
 		parent: { children: [node], type: 'paragraph' },
 		...overrides,
@@ -753,10 +753,10 @@ test('keeps tags on one line without a paragraph layout', async () => {
 	);
 });
 
-test('keeps tags on one line in headings and table cells', async () => {
+test('keeps tags on one line in table cells', async () => {
 	const fragment = createFragment(
 		'<span   title="foo"   data-bar="baz" data-qux="quux">',
-		{ isSingleLine: true }
+		{ blockType: 'tableCell' }
 	);
 
 	await formatInlineHTML(

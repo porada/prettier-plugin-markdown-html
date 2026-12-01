@@ -887,6 +887,44 @@ test('keeps inline HTML compact in headings and table cells', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each(MARKDOWN_PARSER_NAMES)(
+	'preserves a table cell when its inline tag formats across lines with the `%s` parser',
+	async (parserName) => {
+		const input = `| Key | *<span onclick="const a = 1; const b = 2;">B</span>* |
+| --- | --- |
+| Go | <span onclick='alert( "ready" )'>Open</span> |
+`;
+		const baseline = { parser: parserName, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const expectedOutput = await format(
+			input.replace(
+				`onclick='alert( "ready" )'`,
+				`onclick="alert('ready')"`
+			),
+			baseline
+		);
+		const expectedNotices = [
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:10). The formatted tag spans more than one line in a table cell.',
+			],
+		];
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(warn.mock.calls).toStrictEqual(expectedNotices);
+	}
+);
+
 test.each([
 	{
 		input: '<img id="foo" src="bar.png">\n',

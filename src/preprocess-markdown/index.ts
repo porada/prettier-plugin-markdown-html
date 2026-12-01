@@ -646,16 +646,14 @@ function getInlineLayout(
 }
 
 /**
- * Identifies the inline node’s parent and whether to skip paragraph joins.
+ * Identifies the inline node’s parent and surrounding Markdown block.
  */
 function toInlineFragment(
 	fragment: Regions.Fragment,
 	parents: ReadonlyMap<AST.Node, AST.Node>
 ): AST.Fragment {
-	const block = fragment.block!;
-
 	return {
-		isSingleLine: block.type === 'heading' || block.type === 'tableCell',
+		blockType: fragment.block!.type,
 		node: fragment.node,
 		parent: parents.get(fragment.node)!,
 	};

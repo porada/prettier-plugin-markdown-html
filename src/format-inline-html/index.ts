@@ -206,7 +206,10 @@ export default async function formatInlineHTML(
 	const unbrokenSeparators: UnbrokenSeparators = new WeakMap();
 
 	for (const fragment of fragments) {
-		if (!fragment.isSingleLine) {
+		if (
+			fragment.blockType !== 'heading' &&
+			fragment.blockType !== 'tableCell'
+		) {
 			keepOffLineStart(fragment, layout, options, unbrokenSeparators);
 		}
 	}
@@ -214,7 +217,7 @@ export default async function formatInlineHTML(
 	await releaseParagraphJoins(fragments, layout, options, unbrokenSeparators);
 
 	for (const fragment of fragments) {
-		const { node } = fragment;
+		const { blockType, node } = fragment;
 		const formatted = await formatTag(
 			fragment,
 			node.value,
@@ -223,6 +226,13 @@ export default async function formatInlineHTML(
 		);
 
 		if (formatted !== undefined) {
+			if (blockType === 'tableCell' && formatted.includes('\n')) {
+				reportUnsafeLayout({
+					position: node.position?.start,
+					reason: 'The formatted tag spans more than one line in a table cell.',
+				});
+			}
+
 			values.set(node, formatted);
 		}
 	}

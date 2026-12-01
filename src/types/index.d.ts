@@ -133,7 +133,7 @@ export namespace AST {
 	};
 
 	export type Fragment = {
-		isSingleLine: boolean;
+		blockType: Node['type'];
 		node: HTMLNode;
 		parent: Node;
 	};
