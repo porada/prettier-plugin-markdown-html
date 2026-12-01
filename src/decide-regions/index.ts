@@ -35,6 +35,10 @@ type LayoutProblem =
 			position: AST.Point;
 	  }
 	| {
+			kind: 'paragraph-block';
+			position: AST.Point;
+	  }
+	| {
 			kind: 'reindented-block';
 			position: AST.Point;
 	  }

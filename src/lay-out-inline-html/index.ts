@@ -1,13 +1,13 @@
 import type { ParserOptions } from 'prettier';
 import type { AST } from '../types/index.d.ts';
 import type { TagPosition, UnbrokenSeparators } from './measure-paragraph.ts';
+import { PARAGRAPH_LAYOUT_REASON } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import formatHTML, { usesNativeHTML } from '../format-html/index.ts';
 import { isVoidTag } from '../html-tags/index.ts';
 import {
 	canInterruptParagraph,
-	isBlockTag,
-	startsBlockInParagraph,
+	startsHTMLBlock,
 } from '../markdown-html-blocks/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import { readLinesFromContentEdge } from '../slice-markdown-source/index.ts';
@@ -20,6 +20,7 @@ import {
 	getLinePrefix,
 	isAloneOnLine,
 	isLeadingNode,
+	lockSeparator,
 	measureFollowingText,
 	measureParagraph,
 	measureWidth,
@@ -123,14 +124,16 @@ export async function checkHeadingLayout(
 		}
 
 		const { end, start } = tag.position!;
-		const line =
-			lines[start.line - printedHeading.position!.start.line]!.text;
+		const lineIndex = start.line - printedHeading.position!.start.line;
+		const line = lines[lineIndex]!.text;
 		const lineEnd = text.indexOf('\n', start.offset);
 
 		// Prefix removal and indent expansion preserve the line’s suffix
 		if (
 			start.offset === lineEnd - line.trimStart().length &&
-			canInterruptParagraph(line)
+			(lineIndex === 0
+				? startsHTMLBlock(line, 'gfm')
+				: canInterruptParagraph(line, 'gfm'))
 		) {
 			reportUnsafeLayout({
 				position: node.position?.start,
@@ -409,7 +412,7 @@ async function layOutParagraph(
 	if (printed.changesReading) {
 		reportUnsafeLayout({
 			position: layout.paragraph.position?.start,
-			reason: 'The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.',
+			reason: PARAGRAPH_LAYOUT_REASON,
 		});
 	}
 }
@@ -427,10 +430,7 @@ function keepUnbroken(
 		type: separator.type,
 		value: separator.value,
 	});
-	separator.value = ' ';
-	// Prettier’s Markdown printer may render a `whitespace` node as a line
-	// break, but never a `text` node
-	separator.type = 'text';
+	lockSeparator(separator);
 }
 
 /**
@@ -634,7 +634,7 @@ function keepInParagraph(
  * more keep any non-blank line in the paragraph.
  */
 function startsMarkdownStructure(line: string, layout: ContentEdges): boolean {
-	const content = line.trimStart();
+	const content = line.replace(/^[\t ]+/, '');
 	let column = layout.contentEdge;
 
 	for (const character of line.slice(0, line.length - content.length)) {
@@ -644,15 +644,12 @@ function startsMarkdownStructure(line: string, layout: ContentEdges): boolean {
 				: column + 1;
 	}
 
-	const tagName = /^<\/?([a-z][a-z0-9-]*)/i.exec(content)?.[1];
-
 	// A blank line would end the paragraph
 	return (
 		content === '' ||
 		(column - layout.containerEdge < 4 &&
 			(MARKDOWN_STRUCTURE_PATTERN.test(content) ||
-				canInterruptParagraph(content) ||
-				(tagName !== undefined && isBlockTag(tagName))))
+				canInterruptParagraph(content, 'either')))
 	);
 }
 
@@ -773,7 +770,7 @@ function keepOffLineStart(
 		return;
 	}
 
-	if (!startsBlockInParagraph(fragment.node.value)) {
+	if (!canInterruptParagraph(fragment.node.value, 'either')) {
 		return;
 	}
 
@@ -837,9 +834,7 @@ function keepLeadingTagInParagraph(
 	}
 
 	if (separator?.type === 'whitespace') {
-		separator.value = ' ';
-		// A `text` node keeps the space from becoming a line break
-		separator.type = 'text';
+		lockSeparator(separator);
 
 		return;
 	}

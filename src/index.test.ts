@@ -809,15 +809,6 @@ After
 `,
 	},
 	{
-		input: 'Before <meta id = "foo" class = "bar"> After\n',
-		output: `Before <meta
-  id="foo"
-  class="bar"
-/>
-After
-`,
-	},
-	{
 		input: 'Before <source id = "foo" class = "bar"> After\n',
 		output: `Before <source
   id="foo"
@@ -3384,6 +3375,91 @@ test.each(
 
 		expect(notices).toStrictEqual([]);
 		expect(secondNotices).toStrictEqual([]);
+	}
+);
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		(
+			[
+				{
+					context: 'a meta tag after a hard break',
+					input: "Intro text  \n<meta name='foo' content='bar'>\n",
+					output: 'Intro text  \n<meta name="foo" content="bar" />\n',
+					overrides: { proseWrap: 'preserve' },
+				},
+				{
+					context: 'an hgroup tag after a hard break',
+					input: "Intro text  \n<hgroup  id='foo'>bar</hgroup>\n",
+					output: 'Intro text  \n<hgroup id="foo">bar</hgroup>\n',
+					overrides: { proseWrap: 'preserve' },
+				},
+				{
+					context: 'a meta tag after a preserved soft break',
+					input: "Intro text\n<meta name='foo' content='bar'>\n",
+					output: 'Intro text\n<meta name="foo" content="bar" />\n',
+					overrides: { proseWrap: 'preserve' },
+				},
+				{
+					context:
+						'an hgroup tag after a preserved soft break in a quote',
+					input: "> Intro text\n> <hgroup  id='foo'>bar</hgroup>\n",
+					output: '> Intro text\n> <hgroup id="foo">bar</hgroup>\n',
+					overrides: { proseWrap: 'preserve' },
+				},
+				{
+					context:
+						'a multiline meta tag at a line break chosen by Prettier',
+					input: 'Before <meta id = "foo" class = "bar"> After\n',
+					output: 'Before\n<meta\n  id="foo"\n  class="bar"\n/> After\n',
+					overrides: {
+						printWidth: 10,
+						proseWrap: 'always',
+						tabWidth: 2,
+					},
+				},
+				{
+					context: 'an hgroup tag at a line break chosen by Prettier',
+					input: "A considerably longer introduction <hgroup  id='foo'>bar</hgroup>\n",
+					output: 'A considerably longer introduction\n<hgroup id="foo">bar</hgroup>\n',
+					overrides: { printWidth: 34, proseWrap: 'always' },
+				},
+				{
+					context:
+						'an attribute line starting with a raw text closing tag',
+					input: "foo <img title='bar\n</pre> baz' alt='qux'>\n",
+					output: 'foo <img\n  title="bar\n</pre> baz"\n  alt="qux"\n/>\n',
+					overrides: { tabWidth: 2 },
+				},
+				{
+					context: 'a search tag after a hard break in a task item',
+					input: "- [ ] Intro text  \n  \t  <search  id='foo'>bar</search>\n",
+					output: '- [ ] Intro text  \n      <search id="foo">bar</search>\n',
+					overrides: { proseWrap: 'preserve' },
+				},
+			] as const
+		).map((row) => ({ ...row, parser }))
+	)
+)(
+	'formats $context with the `$parser` parser',
+	async ({ input, output: expectedOutput, overrides, parser }) => {
+		const options = {
+			parser,
+			plugins: [pluginMarkdownHTML],
+			printWidth: 80,
+			tabWidth: 4,
+			...overrides,
+		};
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(warn.mock.calls).toStrictEqual([]);
 	}
 );
 

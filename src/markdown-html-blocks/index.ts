@@ -1,11 +1,18 @@
 type HTMLBlockStart = {
 	// The end condition of a block that continues across blank lines
 	end?: RegExp;
-	interruptsParagraph: boolean;
 };
 
-const HTML_ATTRIBUTE_PATTERN = String.raw`[\t ]+[a-z_:][\w.:-]*(?:[\t ]*=[\t ]*(?:[^\t "'<=>\x60]+|'[^']*'|"[^"]*"))?`;
+type MarkdownGrammar = 'both' | 'gfm' | 'prettier';
 
+// GFM allows form feeds inside and after a tag, but vertical tabs only inside
+const GFM_COMPLETE_TAG_LINE_PATTERN = createCompleteTagLinePattern(
+	String.raw`[\t\v\f ]`,
+	String.raw`[^\t\v\f "'<=>\x60]+`,
+	String.raw`[\t\f ]`
+);
+
+// Type 6 tag names shared by Prettier and the pinned GFM renderer
 const HTML_BLOCK_TAG_NAMES = new Set([
 	'address',
 	'article',
@@ -40,7 +47,6 @@ const HTML_BLOCK_TAG_NAMES = new Set([
 	'h6',
 	'head',
 	'header',
-	'hgroup',
 	'hr',
 	'html',
 	'iframe',
@@ -50,7 +56,6 @@ const HTML_BLOCK_TAG_NAMES = new Set([
 	'main',
 	'menu',
 	'menuitem',
-	'meta',
 	'nav',
 	'noframes',
 	'ol',
@@ -58,9 +63,7 @@ const HTML_BLOCK_TAG_NAMES = new Set([
 	'option',
 	'p',
 	'param',
-	'search',
 	'section',
-	'source',
 	'summary',
 	'table',
 	'tbody',
@@ -74,28 +77,11 @@ const HTML_BLOCK_TAG_NAMES = new Set([
 	'ul',
 ]);
 
-// A closing tag at the start of HTML
-const HTML_CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>/i;
+const HTML_CDATA_END_PATTERN = /\]\]>/;
+const HTML_CDATA_START_PATTERN = /^<!\[CDATA\[/i;
 
-const HTML_COMPLETE_TAG_LINE_PATTERN = new RegExp(
-	String.raw`^(?:<[a-z][a-z0-9-]*(?:${HTML_ATTRIBUTE_PATTERN})*[\t ]*\/?>|<\/[a-z][a-z0-9-]*[\t ]*>)[\t ]*$`,
-	'i'
-);
-
-// A declaration, such as a doctype in any letter case
-const HTML_DECLARATION_PATTERN = /^<![A-Za-z]/;
-
-// Tags that Prettier and the reference renderer classify differently at block
-// starts unless the complete tag is alone on its line
-const HTML_DISPUTED_BLOCK_TAG_NAMES = new Set([
-	'hgroup',
-	'meta',
-	'search',
-	'source',
-]);
-
-// An opening tag’s name at the start of HTML
-const HTML_OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
+const HTML_DECLARATION_END_PATTERN = />/;
+const HTML_DECLARATION_START_PATTERN = /^<![A-Za-z]/;
 
 const HTML_RAW_BLOCK_TAG_NAMES = new Set([
 	'pre',
@@ -104,49 +90,43 @@ const HTML_RAW_BLOCK_TAG_NAMES = new Set([
 	'textarea',
 ]);
 const HTML_RAW_BLOCK_TAG_ALTERNATIVES = [...HTML_RAW_BLOCK_TAG_NAMES].join('|');
-
-// Opening tags of these elements start blocks that continue across blank lines,
-// including `<pre />`. Closing tags and forms such as `<pre/>` need a complete
-// tag on its own line
-const HTML_RAW_BLOCK_START_PATTERN = new RegExp(
-	String.raw`^<(?:${HTML_RAW_BLOCK_TAG_ALTERNATIVES})(?=[\t\n\f\r >]|$)`,
+const HTML_RAW_BLOCK_END_PATTERN = new RegExp(
+	`</(?:${HTML_RAW_BLOCK_TAG_ALTERNATIVES})>`,
 	'i'
 );
 
-// Only the reference renderer treats these names as block tags
-const HTML_REFERENCE_ONLY_BLOCK_TAG_NAMES = new Set(['source']);
+const HTML_TAG_START_PATTERN =
+	/^<(\/?)([a-z][a-z0-9-]*)([\t\n\v\f\r >]|\/>|$)/i;
 
-const HTML_TAG_NAME_PATTERN = /^<\/?([a-z][a-z0-9-]*)(?=[\t\n\f\r >]|\/>|$)/i;
-
-// Start conditions of blocks that continue across blank lines until their end
-// condition: raw text elements, comments, processing instructions, CDATA
-// sections, and declarations. The reference renderer starts a declaration only
-// with an uppercase letter after `<!`
+// Both grammars share delimiters for comments and processing instructions
 const HTML_CONTINUING_BLOCK_CONDITIONS: ReadonlyArray<{
 	end: RegExp;
 	start: RegExp;
 }> = [
-	{
-		end: new RegExp(`</(?:${HTML_RAW_BLOCK_TAG_ALTERNATIVES})>`, 'i'),
-		start: HTML_RAW_BLOCK_START_PATTERN,
-	},
 	{ end: /-->/, start: /^<!--/ },
 	{ end: /\?>/, start: /^<\?/ },
-	{ end: /\]\]>/, start: /^<!\[CDATA\[/ },
-	{ end: />/, start: /^<![A-Z]/ },
 ];
 
-/**
- * Checks whether a tag can interrupt a paragraph with an HTML block in
- * CommonMark or Prettier’s Markdown parser. When a block ends at a closing tag,
- * only the opening tag can interrupt a paragraph.
- */
-export function isBlockTag(tagName: string, isClosingTag = false): boolean {
-	const name = tagName.toLowerCase();
+// Prettier reserves an unquoted slash for the self-closing delimiter
+const PRETTIER_COMPLETE_TAG_LINE_PATTERN = createCompleteTagLinePattern(
+	String.raw`[\t ]`,
+	String.raw`[^\t "'/<=>\x60]+`,
+	String.raw`[\t ]`
+);
 
-	return (
-		HTML_BLOCK_TAG_NAMES.has(name) ||
-		(!isClosingTag && HTML_RAW_BLOCK_TAG_NAMES.has(name))
+/**
+ * Matches a complete Type 7 tag and the whitespace allowed after it.
+ */
+function createCompleteTagLinePattern(
+	space: string,
+	unquotedValue: string,
+	trailingSpace: string
+): RegExp {
+	const attribute = String.raw`${space}+[a-z_:][\w.:-]*(?:${space}*=${space}*(?:${unquotedValue}|'[^']*'|"[^"]*"))?`;
+
+	return new RegExp(
+		String.raw`^(?:<[a-z][a-z0-9-]*(?:${attribute})*${space}*\/?>|<\/[a-z][a-z0-9-]*${space}*>)${trailingSpace}*$`,
+		'i'
 	);
 }
 
@@ -171,42 +151,30 @@ export function isHTMLBlockSequence(text: string, sourceHTML = ''): boolean {
 }
 
 /**
- * Checks whether a line starts an HTML block that interrupts a GFM paragraph.
+ * Checks whether HTML can interrupt a paragraph under the selected grammar.
  */
-export function canInterruptParagraph(line: string): boolean {
-	return readHTMLBlockStart(line, false)?.interruptsParagraph === true;
+export function canInterruptParagraph(
+	line: string,
+	grammar: 'either' | MarkdownGrammar
+): boolean {
+	return readHTMLBlockStart(line, grammar, true) !== undefined;
 }
 
 /**
- * Checks whether HTML at the start of a line interrupts a paragraph under
- * either GitHub Flavored Markdown or Prettier’s Markdown parser.
+ * Checks whether a line can start an HTML block outside a paragraph.
  */
-export function startsBlockInParagraph(html: string): boolean {
-	const openingName = HTML_OPENING_TAG_PATTERN.exec(html)?.[1];
-	const closingName = HTML_CLOSING_TAG_PATTERN.exec(html)?.[1];
-
-	return (
-		canInterruptParagraph(html) ||
-		HTML_DECLARATION_PATTERN.test(html) ||
-		(openingName !== undefined && isBlockTag(openingName)) ||
-		(closingName !== undefined && isBlockTag(closingName, true))
-	);
+export function startsHTMLBlock(
+	line: string,
+	grammar: 'either' | MarkdownGrammar = 'either'
+): boolean {
+	return readHTMLBlockStart(line, grammar) !== undefined;
 }
 
 /**
- * Checks for an HTML block start outside a paragraph, using the reference
- * renderer’s rules and Prettier’s additional block tags.
+ * Checks for an HTML block start recognized by GFM alone.
  */
-export function startsHTMLBlock(line: string): boolean {
-	// Only spaces and tabs indent a line
-	const tagName = HTML_TAG_NAME_PATTERN.exec(
-		line.replace(/^[\t ]+/, '')
-	)?.[1];
-
-	return (
-		readHTMLBlockStart(line, false) !== undefined ||
-		(tagName !== undefined && isBlockTag(tagName))
-	);
+export function startsGFMOnlyHTMLBlock(line: string): boolean {
+	return startsHTMLBlock(line, 'gfm') && !startsHTMLBlock(line, 'prettier');
 }
 
 /**
@@ -214,16 +182,12 @@ export function startsHTMLBlock(line: string): boolean {
  * start an HTML block under both parsers.
  */
 export function needsCompleteTagLine(html: string): boolean {
-	// Only spaces and tabs indent a line
+	// Block placement aligns the first tag with its container’s content edge
 	const content = html.replace(/^[\t ]+/, '');
-	const tagName = HTML_TAG_NAME_PATTERN.exec(content)?.[1]?.toLowerCase();
 
-	if (!tagName) {
-		return false;
-	}
-
-	return !(
-		HTML_RAW_BLOCK_START_PATTERN.test(content) || isSharedBlockTag(tagName)
+	return (
+		HTML_TAG_START_PATTERN.test(content) &&
+		readParagraphInterrupt(content)?.grammar !== 'both'
 	);
 }
 
@@ -248,7 +212,7 @@ export function endsInContinuingBlock(text: string): boolean {
  * Checks for HTML blocks that end on the line with their closing delimiter.
  */
 export function endsAtEndCondition(html: string): boolean {
-	return readHTMLBlockStart(html, true)?.end !== undefined;
+	return readHTMLBlockStart(html, 'both')?.end !== undefined;
 }
 
 /**
@@ -308,7 +272,7 @@ function readHTMLBlocks(text: string): {
 			continue;
 		}
 
-		const start = readHTMLBlockStart(line, true);
+		const start = readHTMLBlockStart(line, 'both');
 
 		if (!start) {
 			return { blockStartLines, isInBlock, nonBlockLine: index, openEnd };
@@ -328,13 +292,13 @@ function readHTMLBlocks(text: string): {
 }
 
 /**
- * Reads the HTML block that a line starts. A line indented four columns or more
- * starts indented code instead. When both parsers must agree, a tag that only
- * one of them reads as a block tag needs a complete tag line.
+ * Reads a block start from the container’s content edge. Supply indentation as
+ * spaces matching the original columns beyond the container prefix.
  */
 function readHTMLBlockStart(
 	line: string,
-	isSharedReading: boolean
+	grammar: 'either' | MarkdownGrammar,
+	inParagraph = false
 ): HTMLBlockStart | undefined {
 	const content = line.replace(/^ {0,3}/, '');
 
@@ -342,49 +306,87 @@ function readHTMLBlockStart(
 		return undefined;
 	}
 
+	const interrupt = readParagraphInterrupt(content);
+
+	if (
+		interrupt &&
+		(interrupt.grammar === 'both' ||
+			grammar === 'either' ||
+			interrupt.grammar === grammar)
+	) {
+		return interrupt;
+	}
+
+	if (inParagraph) {
+		return undefined;
+	}
+
+	const gfm =
+		grammar !== 'prettier' && GFM_COMPLETE_TAG_LINE_PATTERN.test(content);
+	const prettier =
+		grammar !== 'gfm' && PRETTIER_COMPLETE_TAG_LINE_PATTERN.test(content);
+
+	return (grammar === 'both' ? gfm && prettier : gfm || prettier)
+		? {}
+		: undefined;
+}
+
+/**
+ * Identifies which grammars allow HTML to start a block within a paragraph.
+ */
+function readParagraphInterrupt(
+	content: string
+): (HTMLBlockStart & { grammar: MarkdownGrammar }) | undefined {
 	const condition = HTML_CONTINUING_BLOCK_CONDITIONS.find(({ start }) =>
 		start.test(content)
 	);
 
 	if (condition) {
-		return { end: condition.end, interruptsParagraph: true };
+		return { end: condition.end, grammar: 'both' };
 	}
 
-	const tagName = HTML_TAG_NAME_PATTERN.exec(content)?.[1]?.toLowerCase();
+	if (HTML_CDATA_START_PATTERN.test(content)) {
+		return {
+			end: HTML_CDATA_END_PATTERN,
+			grammar: content.startsWith('<![CDATA[') ? 'both' : 'gfm',
+		};
+	}
+
+	if (HTML_DECLARATION_START_PATTERN.test(content)) {
+		return {
+			end: HTML_DECLARATION_END_PATTERN,
+			grammar: /^<![A-Z]/.test(content) ? 'both' : 'prettier',
+		};
+	}
+
+	const tag = HTML_TAG_START_PATTERN.exec(content);
+
+	if (!tag) {
+		return undefined;
+	}
+
+	const [, closing, name, delimiter] = tag;
+	const tagName = name!.toLowerCase();
+	// GFM also accepts vertical tabs and form feeds as tag-name delimiters
+	const grammar = delimiter === '\v' || delimiter === '\f' ? 'gfm' : 'both';
 
 	if (
-		tagName &&
-		(isSharedReading
-			? isSharedBlockTag(tagName)
-			: isReferenceBlockTag(tagName))
+		!closing &&
+		delimiter !== '/>' &&
+		HTML_RAW_BLOCK_TAG_NAMES.has(tagName)
 	) {
-		return { interruptsParagraph: true };
+		return { end: HTML_RAW_BLOCK_END_PATTERN, grammar };
 	}
 
-	return HTML_COMPLETE_TAG_LINE_PATTERN.test(content)
-		? { interruptsParagraph: false }
+	if (HTML_BLOCK_TAG_NAMES.has(tagName)) {
+		return { grammar };
+	}
+
+	if (tagName === 'source') {
+		return { grammar: 'gfm' };
+	}
+
+	return tagName === 'search' && grammar === 'both'
+		? { grammar: 'prettier' }
 		: undefined;
-}
-
-/**
- * Checks whether the reference renderer starts an HTML block with a tag
- * regardless of what follows it on its line.
- */
-function isReferenceBlockTag(tagName: string): boolean {
-	return (
-		HTML_REFERENCE_ONLY_BLOCK_TAG_NAMES.has(tagName) ||
-		(HTML_BLOCK_TAG_NAMES.has(tagName) &&
-			!HTML_DISPUTED_BLOCK_TAG_NAMES.has(tagName))
-	);
-}
-
-/**
- * Checks whether both parsers start an HTML block with a tag regardless of what
- * follows it on its line.
- */
-function isSharedBlockTag(tagName: string): boolean {
-	return (
-		isReferenceBlockTag(tagName) &&
-		!HTML_DISPUTED_BLOCK_TAG_NAMES.has(tagName)
-	);
 }

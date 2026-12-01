@@ -226,7 +226,7 @@ test('keeps one-line forms where attribute lines would start HTML blocks', async
 	);
 });
 
-test('keeps brackets on the last attribute line where value lines would start with block tags', async () => {
+test('keeps the HTML formatter’s bracket placement when a tag in an attribute cannot interrupt the paragraph', async () => {
 	const source = 'foo <img title="bar\n<meta baz" alt="qux">\n';
 	const { fragment, layout } = await parseParagraph(source);
 
@@ -238,7 +238,23 @@ test('keeps brackets on the last attribute line where value lines would start wi
 	);
 
 	expect(fragment.node.value).toBe(
-		'<img\n  title="bar\n<meta baz"\n  alt="qux" />'
+		'<img\n  title="bar\n<meta baz"\n  alt="qux"\n/>'
+	);
+});
+
+test('keeps the HTML formatter’s bracket placement after a non-breaking space in an attribute', async () => {
+	const source = 'foo <img title="bar\n\u00A0<div baz" alt="qux">\n';
+	const { fragment, layout } = await parseParagraph(source);
+
+	await layOutInlineHTML(
+		[fragment],
+		layout,
+		{ ...OPTIONS, originalText: source, tabWidth: 2 },
+		new WeakSet()
+	);
+
+	expect(fragment.node.value).toBe(
+		'<img\n  title="bar\n\u00A0<div baz"\n  alt="qux"\n/>'
 	);
 });
 

@@ -1,7 +1,10 @@
 import type { ParserOptions } from 'prettier';
 import type { Rejection } from '../decide-regions/index.ts';
 import type { Regions } from '../types/index.d.ts';
-import { HTML_WHITESPACE } from '../constants/index.ts';
+import {
+	HTML_WHITESPACE,
+	PARAGRAPH_LAYOUT_REASON,
+} from '../constants/index.ts';
 import {
 	describeFormatterError,
 	describeRejectedRegion,
@@ -153,6 +156,9 @@ function describeProblem(problem: Rejection): {
 				position,
 				reason: 'Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.',
 			};
+
+		case 'paragraph-block':
+			return { position, reason: PARAGRAPH_LAYOUT_REASON };
 
 		case 'reindented-block':
 			return {

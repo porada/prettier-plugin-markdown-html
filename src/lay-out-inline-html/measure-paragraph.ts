@@ -6,6 +6,7 @@ import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { isVoidTag } from '../html-tags/index.ts';
 import {
 	canInterruptParagraph,
+	startsGFMOnlyHTMLBlock,
 	startsHTMLBlock,
 } from '../markdown-html-blocks/index.ts';
 import removeHTMLNode from '../remove-html-node/index.ts';
@@ -149,7 +150,7 @@ export async function measureParagraph(
 		if (
 			isParagraph(root, htmlNodes.length) &&
 			(areLaterLinesIndented ||
-				!hasInterruptingLine(formatted.slice(prefix.length)))
+				!hasHTMLBlockLine(formatted.slice(prefix.length)))
 		) {
 			return {
 				changesReading: false,
@@ -331,6 +332,15 @@ function applyParagraphHTMLValues(
 }
 
 /**
+ * Prevents a line break at the separator by printing it as literal text.
+ * Paragraph measurements can substitute a marker for the space.
+ */
+export function lockSeparator(separator: AST.Node, value = ' '): void {
+	separator.type = 'text';
+	separator.value = value;
+}
+
+/**
  * Keeps selected spaces around surviving inline HTML on the same line.
  */
 function applySeparatorLocks(root: AST.Node, locks: SeparatorLocks): void {
@@ -346,8 +356,7 @@ function applySeparatorLocks(root: AST.Node, locks: SeparatorLocks): void {
 
 		/* v8 ignore else -- @preserve */
 		if (separator && separator.type === 'whitespace') {
-			separator.value = locks.unbreakableSpace;
-			separator.type = 'text';
+			lockSeparator(separator, locks.unbreakableSpace);
 		}
 	}
 
@@ -371,8 +380,7 @@ function applySeparatorLocks(root: AST.Node, locks: SeparatorLocks): void {
 
 				/* v8 ignore else -- @preserve */
 				if (separator?.type === 'whitespace') {
-					separator.value = locks.unbreakableSpace;
-					separator.type = 'text';
+					lockSeparator(separator, locks.unbreakableSpace);
 				}
 			} else {
 				lockBefore(child);
@@ -396,10 +404,17 @@ function isParagraph(root: AST.Node, htmlCount: number): boolean {
 }
 
 /**
- * Checks for printed lines that interrupt a GFM paragraph with an HTML block.
+ * Checks for HTML blocks that interrupt a GFM paragraph. On the first line,
+ * also checks for block starts that only GFM recognizes.
  */
-function hasInterruptingLine(formatted: string): boolean {
-	return formatted.split('\n').some((line) => canInterruptParagraph(line));
+function hasHTMLBlockLine(formatted: string): boolean {
+	return formatted
+		.split('\n')
+		.some(
+			(line, index) =>
+				canInterruptParagraph(line, 'gfm') ||
+				(index === 0 && startsGFMOnlyHTMLBlock(line))
+		);
 }
 
 /**

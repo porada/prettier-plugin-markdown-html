@@ -77,11 +77,7 @@ export default async function checkPrintedRegions(
 		return changedBlocks;
 	}
 
-	const changedRoles = findChangedRoles(
-		decisions,
-		formattedRoot,
-		printed.offsets
-	);
+	const changedRoles = findChangedRoles(decisions, formattedRoot, printed);
 
 	return changedRoles.length > 0
 		? changedRoles

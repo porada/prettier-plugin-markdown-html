@@ -1756,6 +1756,9 @@ describe('Inline HTML', () => {
 });
 
 describe('Line Breaks', () => {
+	const referenceImage = '![bar <i>baz</i>][r]';
+	const referenceDefinition = '\n\n[r]: /x\n';
+
 	test.each(MARKDOWN_PARSER_NAMES)(
 		'keeps a link on the line of a leading inline image with the `%s` parser',
 		async (parser) => {
@@ -1766,6 +1769,309 @@ describe('Line Breaks', () => {
 			const options = {
 				...WRAPPING_OPTIONS,
 				parser,
+			} satisfies Options;
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					context: 'a leading image that fits on one line',
+					input: '<img\n  src="a.png"\n  alt="">\nhello\n',
+					output: '<img src="a.png" alt="" /> hello\n',
+				},
+				{
+					context: 'an inline comment after a corrected image tag',
+					input: 'Some long text with <img src="a" alt=""></img> and <!-- comment --> more text here\n',
+					output: 'Some long text with\n<img src="a" alt="" />\nand <!-- comment --> more text here\n',
+					settings: { printWidth: 40, proseWrap: 'always' } as const,
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'keeps the line together around $context with the `$parser` parser',
+		async ({ input, output: expectedOutput, parser, settings }) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings, parser };
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(warn).not.toHaveBeenCalled();
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					placement: 'before',
+					input: 'Read _foo_\n    <!-- bar --> (baz), \\*qux\\*.\n',
+					output: 'Read _foo_ <!-- bar --> (baz), \\*qux\\*.\n',
+				},
+				{
+					placement: 'after',
+					input: '<img src="a.png"\n  alt="">\n_foo_ bar\n',
+					output: '<img src="a.png" alt="" /> _foo_ bar\n',
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'keeps emphasis $placement a locked space with the `$parser` parser',
+		async ({ input, output: expectedOutput, parser }) => {
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				parser,
+				proseWrap: 'preserve',
+			} satisfies Options;
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(warn).not.toHaveBeenCalled();
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'keeps mixed-case CDATA inside a formatted inline attribute with the `%s` parser',
+		async (parser) => {
+			const input =
+				"foo bar <img srcset='<![cdata[ 1x, baz.png 2x' alt='qux'>\n\nAfter **bold**\n";
+			const expectedOutput =
+				'foo bar <img srcset="<![cdata[ 1x, baz.png 2x" alt="qux" />\n\nAfter **bold**\n';
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				parser,
+				printWidth: 30,
+				tabWidth: 1,
+			};
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					context: 'a collapsed image tag',
+					input: "<img\n  src='a.png'>\f\n**bold**\n",
+				},
+				{
+					context: 'a corrected closing tag',
+					input: "<img src='a.png'></img>\f\n**bold**\n",
+				},
+				{
+					context: 'a space after a collapsed tag',
+					input: "<meta\n  name='a'> \f\n**bold**\n",
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'rejects a leading tag when a form feed would start an HTML block after $context with the `$parser` parser',
+		async ({ input, parser }) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+			const notice =
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.';
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					context: 'a collapsed image tag',
+					prefix: "<img\n  src='a.png'>\f\n",
+				},
+				{
+					context: 'a corrected closing tag',
+					prefix: "<img src='a.png'></img>\f\n",
+				},
+				{
+					context: 'a space after a collapsed tag',
+					prefix: "<meta\n  name='a'> \f\n",
+					proseWrap: 'preserve' as const,
+				},
+				{
+					context: 'an opening tag paired across the image',
+					prefix: "<span\n  id='foo'>\f\n",
+					closing: '</span>',
+				},
+				{
+					context: 'an already complete tag',
+					prefix: "<img src='a.png'>\f\n",
+				},
+				{
+					context: 'a collapsed tag in a quoted list',
+					column: 5,
+					prefix: "> - <img\n>     src='a.png'>\f\n>   ",
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'rejects a printed HTML block start before a reference image after $context with the `$parser` parser',
+		async ({ closing = '', column = 1, parser, prefix, proseWrap }) => {
+			const input = `${prefix}${referenceImage}${closing}${referenceDefinition}`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser, proseWrap };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+			const notice = `[prettier-plugin-markdown-html] Skipped HTML formatting (1:${column}). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.`;
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'keeps a complete tag on the second line of a paragraph with the `%s` parser',
+		async (parser) => {
+			const input = "Intro\n<img\n  src='a.png'>\f\n**bold**\n";
+			const expectedOutput = 'Intro\n<img src="a.png" />\f\n**bold**\n';
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				parser,
+				proseWrap: 'preserve',
+			} satisfies Options;
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(warn).not.toHaveBeenCalled();
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'keeps an inline tag after a task checkbox before a reference image with the `%s` parser',
+		async (parser) => {
+			const input = `> - [x] <img\n>         src='a.png'>\f\n>       ${referenceImage}${referenceDefinition}`;
+			const expectedOutput = `> - [x] <img src="a.png" />\f\n>       ${referenceImage}${referenceDefinition}`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(warn).not.toHaveBeenCalled();
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'keeps a search tag inside an inline attribute before a reference image with the `%s` parser',
+		async (parser) => {
+			const input = `<img srcset='<search 1x, baz.png 2x' alt='qux'> ${referenceImage}${referenceDefinition}`;
+			const expectedOutput = `<img srcset="<search 1x, baz.png 2x" alt="qux" /> ${referenceImage}${referenceDefinition}`;
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				parser,
+				printWidth: 30,
+				tabWidth: 1,
+			};
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(warn).not.toHaveBeenCalled();
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'rejects a leading tag when a form feed would start an HTML block in a setext heading with the `%s` parser',
+		async (parser) => {
+			const input = "<img\n  src='a.png'>\f\n===\n";
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+			const notice =
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Formatting would start an HTML block in this underlined heading.';
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'joins a soft break before a search tag that would start a Prettier HTML block with the `%s` parser',
+		async (parser) => {
+			const input = 'Intro text\n    <search  id="foo">Site</search>\n';
+			const expectedOutput =
+				'Intro text <search id="foo">Site</search>\n';
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				parser,
+				proseWrap: 'preserve',
 			} satisfies Options;
 
 			const output = await format(input, options);

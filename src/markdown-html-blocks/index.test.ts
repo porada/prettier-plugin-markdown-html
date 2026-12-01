@@ -2,30 +2,11 @@ import { expect, test } from 'vite-plus/test';
 import {
 	canInterruptParagraph,
 	findNonBlockLine,
-	isBlockTag,
 	isHTMLBlockSequence,
 	needsCompleteTagLine,
 	readTakenInHTML,
 	startsHTMLBlock,
 } from './index.ts';
-
-test('identifies block tag names', () => {
-	expect(isBlockTag('address')).toBe(true);
-	expect(isBlockTag('hgroup')).toBe(true);
-	expect(isBlockTag('meta')).toBe(true);
-	expect(isBlockTag('script')).toBe(true);
-	expect(isBlockTag('source')).toBe(true);
-	expect(isBlockTag('span')).toBe(false);
-});
-
-test('identifies closing tags that can interrupt a paragraph', () => {
-	expect(isBlockTag('div', true)).toBe(true);
-	expect(isBlockTag('title', true)).toBe(true);
-	expect(isBlockTag('pre', true)).toBe(false);
-	expect(isBlockTag('script', true)).toBe(false);
-	expect(isBlockTag('style', true)).toBe(false);
-	expect(isBlockTag('TEXTAREA', true)).toBe(false);
-});
 
 test('accepts HTML blocks for every start condition', () => {
 	expect(isHTMLBlockSequence('<pre>\nfoo\n\n    bar\n</pre>')).toBe(true);
@@ -92,6 +73,7 @@ test('accepts blocks that the source HTML leaves open as well', () => {
 			'<pre   class="foo">\nbar'
 		)
 	).toBe(true);
+	expect(isHTMLBlockSequence('<!FOO\nbar', '<!FOO\nqux')).toBe(true);
 	expect(isHTMLBlockSequence('<pre>\nfoo', '<pre>\nfoo</pre>')).toBe(false);
 	expect(isHTMLBlockSequence('<pre>\nfoo', '<!-- foo')).toBe(false);
 	expect(isHTMLBlockSequence('<pre>\nfoo', 'foo\n<pre>\nbar')).toBe(false);
@@ -99,30 +81,108 @@ test('accepts blocks that the source HTML leaves open as well', () => {
 
 test('requires complete tags for block tags that parsers disagree on', () => {
 	expect(isHTMLBlockSequence('<source src="foo.png" />')).toBe(true);
+	expect(isHTMLBlockSequence('<search id="foo">')).toBe(true);
 	expect(isHTMLBlockSequence('<source\n  src="foo.png"\n/>')).toBe(false);
 	expect(isHTMLBlockSequence('<search\n  id="foo"\n>')).toBe(false);
 });
 
-test('detects lines that can interrupt paragraphs in the reference renderer', () => {
-	expect(canInterruptParagraph('<div>foo')).toBe(true);
-	expect(canInterruptParagraph('<source>foo')).toBe(true);
-	expect(canInterruptParagraph('<!-- foo')).toBe(true);
-	expect(canInterruptParagraph('<pre>')).toBe(true);
-	expect(canInterruptParagraph('<search>')).toBe(false);
-	expect(canInterruptParagraph('<span>')).toBe(false);
-	expect(canInterruptParagraph('</pre>')).toBe(false);
+test('distinguishes Prettier and GFM paragraph interruption', () => {
+	expect(canInterruptParagraph('<div>foo', 'both')).toBe(true);
+	expect(canInterruptParagraph('</title> foo', 'both')).toBe(true);
+	expect(canInterruptParagraph('<!-- foo', 'both')).toBe(true);
+	expect(canInterruptParagraph('<source>foo', 'gfm')).toBe(true);
+	expect(canInterruptParagraph('<source>foo', 'prettier')).toBe(false);
+	expect(canInterruptParagraph('</search> foo', 'gfm')).toBe(false);
+	expect(canInterruptParagraph('</search> foo', 'prettier')).toBe(true);
+	expect(canInterruptParagraph('<!DOCTYPE html>', 'both')).toBe(true);
+	expect(canInterruptParagraph('<!doctype html>', 'gfm')).toBe(false);
+	expect(canInterruptParagraph('<!doctype html>', 'prettier')).toBe(true);
+	expect(canInterruptParagraph('<div\ffoo>', 'gfm')).toBe(true);
+	expect(canInterruptParagraph('<div\ffoo>', 'prettier')).toBe(false);
+	expect(canInterruptParagraph('<pre\vfoo>', 'gfm')).toBe(true);
+	expect(canInterruptParagraph('<pre\vfoo>', 'prettier')).toBe(false);
 });
 
-test('detects lines that start HTML blocks, including Prettier’s block tags', () => {
+test('recognizes mixed-case CDATA as a block start in GFM only', () => {
+	const line = '<![cDaTa[example';
+
+	expect(canInterruptParagraph(line, 'gfm')).toBe(true);
+	expect(canInterruptParagraph(line, 'prettier')).toBe(false);
+	expect(startsHTMLBlock(line)).toBe(true);
+	expect(isHTMLBlockSequence(`${line}]]>`)).toBe(false);
+});
+
+test.each(['\v', '\f'])(
+	'doesn’t interrupt a paragraph before a search tag with delimiter %j',
+	(delimiter) => {
+		const line = `<search${delimiter}hidden>`;
+
+		expect(canInterruptParagraph(line, 'either')).toBe(false);
+		expect(startsHTMLBlock(line, 'gfm')).toBe(true);
+		expect(startsHTMLBlock(line, 'prettier')).toBe(false);
+	}
+);
+
+test('recognizes complete Type 7 tags only outside paragraphs', () => {
+	expect(startsHTMLBlock('<hgroup>')).toBe(true);
+	expect(startsHTMLBlock('<meta>')).toBe(true);
+	expect(startsHTMLBlock('<span>')).toBe(true);
+	expect(startsHTMLBlock('<hgroup>foo')).toBe(false);
+	expect(startsHTMLBlock('<meta>foo')).toBe(false);
+	expect(startsHTMLBlock('<span>foo')).toBe(false);
+	expect(canInterruptParagraph('<hgroup>', 'either')).toBe(false);
+	expect(canInterruptParagraph('<meta>', 'either')).toBe(false);
+	expect(canInterruptParagraph('<span>', 'either')).toBe(false);
+});
+
+test.each(['<a href=foo/bar>', '<span\vhidden>', '<span>\f', '</span> \f'])(
+	'recognizes the complete tag %j only in GFM',
+	(line) => {
+		expect(startsHTMLBlock(line, 'gfm')).toBe(true);
+		expect(startsHTMLBlock(line, 'prettier')).toBe(false);
+		expect(startsHTMLBlock(line)).toBe(true);
+		expect(canInterruptParagraph(line, 'either')).toBe(false);
+		expect(isHTMLBlockSequence(line)).toBe(false);
+	}
+);
+
+test('distinguishes the self-closing delimiter from a slash in an unquoted value', () => {
+	expect(isHTMLBlockSequence('<a href=foo/>')).toBe(true);
+	expect(isHTMLBlockSequence('<a href="foo/bar">')).toBe(true);
+	expect(isHTMLBlockSequence('<a href=foo/bar>')).toBe(false);
+	expect(startsHTMLBlock('<span>\v')).toBe(false);
+});
+
+test('recognizes HTML blocks started by either grammar', () => {
 	expect(startsHTMLBlock('<div>foo')).toBe(true);
 	expect(startsHTMLBlock('<search>foo')).toBe(true);
-	expect(startsHTMLBlock('<span>foo')).toBe(false);
+	expect(startsHTMLBlock('<source>foo')).toBe(true);
+	expect(startsHTMLBlock('<!doctype html>')).toBe(true);
 });
 
-test('detects lines that start HTML blocks after spaces and tabs only', () => {
-	expect(startsHTMLBlock(' \t<search>foo')).toBe(true);
+test('detects HTML block starts indented fewer than four columns', () => {
+	expect(startsHTMLBlock('   <div>foo')).toBe(true);
+	expect(startsHTMLBlock('    <div>foo')).toBe(false);
+	expect(startsHTMLBlock('\t<div>foo')).toBe(false);
+	expect(startsHTMLBlock(' \t<search>foo')).toBe(false);
 	expect(startsHTMLBlock('\u00A0<search>foo')).toBe(false);
-	expect(startsHTMLBlock('\u00A0</div')).toBe(false);
+	expect(canInterruptParagraph('   <div>foo', 'either')).toBe(true);
+	expect(canInterruptParagraph('    <div>foo', 'either')).toBe(false);
+	expect(canInterruptParagraph(' \t<search>foo', 'either')).toBe(false);
+});
+
+test('distinguishes raw text openings from complete tags on standalone lines', () => {
+	expect(canInterruptParagraph('<pre>foo', 'both')).toBe(true);
+	expect(canInterruptParagraph('<pre />', 'both')).toBe(true);
+	expect(canInterruptParagraph('<pre/>', 'either')).toBe(false);
+	expect(canInterruptParagraph('</pre>', 'either')).toBe(false);
+	expect(startsHTMLBlock('<pre/>')).toBe(true);
+	expect(startsHTMLBlock('   </pre>  ')).toBe(true);
+	expect(startsHTMLBlock('    </pre>  ')).toBe(false);
+	expect(startsHTMLBlock('</pre> foo')).toBe(false);
+	expect(startsHTMLBlock('</script> foo')).toBe(false);
+	expect(startsHTMLBlock('</style> foo')).toBe(false);
+	expect(startsHTMLBlock('</TEXTAREA> foo')).toBe(false);
 });
 
 test('detects first tags that need a complete tag line', () => {

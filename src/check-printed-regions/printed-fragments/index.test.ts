@@ -34,7 +34,10 @@ test('finds inline fragments that the formatted document no longer reads in thei
 	const findChanges = async (printed: string) => {
 		const { offsets, text } = locateRoleSentinels(printed, sentinels);
 
-		return findChangedRoles(decisions, await parseMarkdown(text), offsets);
+		return findChangedRoles(decisions, await parseMarkdown(text), {
+			offsets,
+			text,
+		});
 	};
 
 	await expect(
@@ -99,9 +102,10 @@ test('reports the first fragment of a region that changes role', async () => {
 	);
 
 	expect(
-		findChangedRoles(decisions, await parseMarkdown(text), offsets).map(
-			({ problem }) => problem.position
-		)
+		findChangedRoles(decisions, await parseMarkdown(text), {
+			offsets,
+			text,
+		}).map(({ problem }) => problem.position)
 	).toStrictEqual([{ column: 5, line: 1, offset: 4 }]);
 });
 

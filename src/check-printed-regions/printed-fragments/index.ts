@@ -4,8 +4,17 @@ import {
 	findFragmentRegion,
 	listRejectedNodes,
 } from '../../decide-regions/index.ts';
-import { endsInContinuingBlock } from '../../markdown-html-blocks/index.ts';
+import {
+	endsInContinuingBlock,
+	startsGFMOnlyHTMLBlock,
+} from '../../markdown-html-blocks/index.ts';
 import { locateOffset } from '../../read-raw-html/index.ts';
+import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
+
+type LeadingHTML = {
+	containers: ReadonlyArray<AST.Node>;
+	paragraph: AST.Node;
+};
 
 // Markdown nodes whose children are blocks
 const CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
@@ -116,59 +125,104 @@ export function locateRoleSentinels(
 }
 
 /**
- * Finds accepted regions whose inline fragments lose their source role after
- * formatting: the reparsed trial print has no inline HTML starting where the
- * fragment does. `findChangedBlocks` checks HTML blocks.
+ * Finds accepted regions where Prettier loses an inline HTML node on reparse or
+ * GFM reads the leading HTML in a printed paragraph as a block.
  */
 export function findChangedRoles(
 	decisions: RegionDecisions,
 	formattedRoot: AST.Node,
-	offsets: ReadonlyMap<AST.Node, number>
+	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
 ): Array<{ problem: Rejection; region: Regions.Region }> {
-	const inlineStarts = new Set(
-		listInlineHTML(formattedRoot).map(
-			({ position }) => position?.start.offset
-		)
-	);
+	const inlineStarts = indexInlineHTML(formattedRoot);
 	const changes = new Map<Regions.Region, Rejection>();
 
 	for (const fragment of listCheckedFragments(decisions)) {
 		const region = findFragmentRegion(decisions, fragment);
 		const offset = offsets.get(fragment.node);
 
-		// A region’s problem starts at its first changed fragment
-		if (
-			!fragment.isBlock &&
-			!changes.has(region) &&
-			(offset === undefined || !inlineStarts.has(offset))
-		) {
-			changes.set(region, {
-				kind: 'changed-role',
-				/* v8 ignore start -- @preserve */
-				position:
-					locateFragment(decisions, fragment) ?? region.position,
-				/* v8 ignore stop -- @preserve */
-			});
+		if (fragment.isBlock || changes.has(region)) {
+			continue;
 		}
+
+		let kind: 'changed-role' | 'paragraph-block';
+
+		if (offset === undefined || !inlineStarts.has(offset)) {
+			kind = 'changed-role';
+		} else {
+			const leading = inlineStarts.get(offset);
+
+			if (!leading || !startsGFMParagraphBlock(text, offset, leading)) {
+				continue;
+			}
+
+			kind = 'paragraph-block';
+		}
+
+		changes.set(region, {
+			kind,
+			/* v8 ignore start -- @preserve */
+			position: locateFragment(decisions, fragment) ?? region.position,
+			/* v8 ignore stop -- @preserve */
+		});
 	}
 
 	return [...changes].map(([region, problem]) => ({ region, problem }));
 }
 
 /**
- * Lists the HTML nodes of a syntax tree outside Markdown containers’ block
- * children: inline HTML in paragraphs, headings, and table cells.
+ * Indexes inline HTML by its offset in the trial print. Entries at paragraph
+ * starts also record the surrounding containers.
  */
-function listInlineHTML(node: AST.Node, nodes: AST.Node[] = []): AST.Node[] {
+function indexInlineHTML(
+	node: AST.Node,
+	containers: ReadonlyArray<AST.Node> = [],
+	nodes = new Map<number | undefined, LeadingHTML | undefined>()
+): typeof nodes {
 	for (const child of node.children ?? []) {
 		if (child.type === 'html' && !CONTAINER_TYPES.has(node.type)) {
-			nodes.push(child);
+			const offset = child.position?.start.offset;
+			nodes.set(
+				offset,
+				node.type === 'paragraph' &&
+					offset === node.position?.start.offset
+					? { containers, paragraph: node }
+					: undefined
+			);
 		}
 
-		listInlineHTML(child, nodes);
+		indexInlineHTML(
+			child,
+			child.type === 'blockquote' || child.type === 'listItem'
+				? [...containers, child]
+				: containers,
+			nodes
+		);
 	}
 
 	return nodes;
+}
+
+/**
+ * Checks whether GFM alone reads the paragraph’s first line as an HTML block,
+ * accounting for indentation and task checkboxes.
+ */
+function startsGFMParagraphBlock(
+	text: string,
+	offset: number,
+	{ containers, paragraph }: LeadingHTML
+): boolean {
+	if (!startsGFMOnlyHTMLBlock(text.slice(offset).split('\n', 1)[0]!)) {
+		return false;
+	}
+
+	const [line] = readLinesFromContentEdge(
+		text,
+		paragraph,
+		containers,
+		() => Number.POSITIVE_INFINITY
+	)!;
+
+	return line!.hasPrefixes && startsGFMOnlyHTMLBlock(line!.text);
 }
 
 /**
