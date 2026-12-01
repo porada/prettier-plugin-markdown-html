@@ -1,4 +1,5 @@
 import type { ParserOptions } from 'prettier';
+import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import {
@@ -13,13 +14,6 @@ import renderRegionHTML, {
 	locateHTMLOffset,
 } from '../render-region-html/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
-
-// A node of Prettier’s HTML syntax tree
-type HTMLNode = {
-	children?: HTMLNode[];
-	kind: string;
-	sourceSpan: { end: { offset: number }; start: { offset: number } };
-};
 
 type ParseError = Error & {
 	loc?: { start?: { column: number; line: number } };
@@ -249,7 +243,7 @@ function findTagProblems(
  */
 function findIgnoreCommentProblems(
 	region: Regions.Region,
-	{ regionHTML, root }: { regionHTML: RegionHTML; root: HTMLNode },
+	{ regionHTML, root }: { regionHTML: RegionHTML; root: NativeHTMLNode },
 	document: Regions.Document
 ): Regions.Problem[] {
 	const problems: Regions.Problem[] = [];
@@ -263,7 +257,7 @@ function findIgnoreCommentProblems(
 	}
 
 	const visit = (
-		node: HTMLNode,
+		node: NativeHTMLNode,
 		// The fragment of each enclosing element’s opening tag, or `undefined`
 		// for an element open around the region
 		openedIn: ReadonlyArray<Regions.Fragment | undefined>
@@ -320,7 +314,8 @@ async function parseRegion(
 	{ corrections, document }: Regions.DocumentRegions,
 	verdicts: ReadonlyMap<Regions.Region, Regions.Verdict>
 ): Promise<
-	{ problem: Regions.Problem } | { regionHTML: RegionHTML; root: HTMLNode }
+	| { problem: Regions.Problem }
+	| { regionHTML: RegionHTML; root: NativeHTMLNode }
 > {
 	const regionHTML = renderRegionHTML(
 		region,
@@ -333,7 +328,7 @@ async function parseRegion(
 			regionHTML,
 			root: (await pluginHTML.parsers.html.parse(regionHTML.html, {
 				parser: 'html',
-			} as ParserOptions)) as HTMLNode,
+			} as ParserOptions)) as NativeHTMLNode,
 		};
 	} catch (error: unknown) {
 		const start = (error as ParseError).loc?.start;

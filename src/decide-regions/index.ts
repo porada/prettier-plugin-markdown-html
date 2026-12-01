@@ -43,6 +43,10 @@ type LayoutProblem =
 			position: AST.Point;
 	  }
 	| {
+			kind: 'split-block';
+			position: AST.Point;
+	  }
+	| {
 			kind: 'unmarkable';
 			position: AST.Point;
 	  };

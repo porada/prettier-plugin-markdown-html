@@ -1,18 +1,13 @@
 import type { ParserOptions } from 'prettier';
+import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { AST } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import findTagEnd from '../find-tag-end/index.ts';
 import formatHTML, { checkFormattedHTML } from '../format-html/index.ts';
 import { isRawTextTag } from '../html-tags/index.ts';
+import { findBlockBoundaryLines } from '../markdown-html-blocks/index.ts';
 import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
-
-type HTMLElement = {
-	children?: HTMLElement[];
-	kind: string;
-	name?: string;
-	sourceSpan: { start: { offset: number } };
-};
 
 type FragmentPiece = {
 	end: number;
@@ -38,9 +33,10 @@ type SkeletonPiece = FragmentPiece | MarkerPiece;
 
 type MarkupToken = {
 	end: number;
-	kind: 'comment' | 'markup' | 'preserved' | 'tag';
 	start: number;
-};
+} & (
+	{ kind: 'comment' | 'markup' | 'tag' } | { kind: 'preserved'; name: string }
+);
 
 type Skeleton = {
 	pieces: SkeletonPiece[];
@@ -209,7 +205,7 @@ async function findParagraphContent(
 	// Each fragment belongs to an accepted region, so Prettier can parse them
 	const root = (await pluginHTML.parsers.html.parse(skeleton.text, {
 		parser: 'html',
-	} as ParserOptions)) as HTMLElement;
+	} as ParserOptions)) as NativeHTMLNode;
 	const blocks = new Map(
 		skeleton.pieces.flatMap((piece) =>
 			piece.kind === 'marker' && piece.node
@@ -218,7 +214,7 @@ async function findParagraphContent(
 		)
 	);
 
-	const visit = (node: HTMLElement, isInParagraph: boolean): void => {
+	const visit = (node: NativeHTMLNode, isInParagraph: boolean): void => {
 		const block = blocks.get(node.sourceSpan.start.offset);
 
 		if (isInParagraph && node.kind === 'comment' && block) {
@@ -446,15 +442,16 @@ function getGeneratedTagName(node: AST.Node): string | undefined {
 }
 
 /**
- * Removes new blank lines that would end the block, except in raw text and
- * preformatted content. Throws if removing a blank line would change markup.
+ * Leaves fragments with existing blank lines alone. Otherwise, keeps added
+ * blank lines in opening tags and preserved content for the Markdown block
+ * check, rejects them in comments or other markup, and removes the rest.
  */
 function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
 	if (/\n[\t ]*\n/.test(node.value)) {
 		return value;
 	}
 
-	const tokens = scanMarkup(value).filter(({ kind }) => kind !== 'tag');
+	const tokens = scanMarkup(value);
 
 	return value.replaceAll(
 		/\n(?:[\t ]*\n)+/g,
@@ -463,7 +460,7 @@ function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
 				({ end, start }) => start <= offset && offset < end
 			);
 
-			if (token && token.kind !== 'preserved') {
+			if (token && token.kind !== 'preserved' && token.kind !== 'tag') {
 				reportUnsafeLayout({
 					position: node.position?.start,
 					reason: 'Removing the blank line that Prettier’s HTML formatter adds would change a comment or other markup.',
@@ -473,6 +470,40 @@ function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
 			return token ? blankLines : /* v8 ignore next -- @preserve */ '\n';
 		}
 	);
+}
+
+/**
+ * Finds a raw text or preformatted element that crosses a Markdown block
+ * boundary through its preserved content or closing tag.
+ */
+export function findSplitPreservedElement(html: string): string | undefined {
+	const boundaries = new Set(findBlockBoundaryLines(html));
+
+	if (boundaries.size === 0) {
+		return undefined;
+	}
+
+	const preserved = scanMarkup(html).filter(
+		(token) => token.kind === 'preserved'
+	);
+	let offset = 0;
+
+	for (const [index, line] of html.split('\n').entries()) {
+		if (boundaries.has(index)) {
+			const lineOffset = offset;
+			const token = preserved.find(
+				({ end, start }) => start <= lineOffset && lineOffset <= end
+			);
+
+			if (token) {
+				return token.name;
+			}
+		}
+
+		offset += line.length + 1;
+	}
+
+	return undefined;
 }
 
 /**
@@ -529,7 +560,7 @@ function scanMarkup(html: string): MarkupToken[] {
 			const end = closingTagPattern.exec(html)?.index ?? html.length;
 			/* v8 ignore stop -- @preserve */
 
-			tokens.push({ end, kind: 'preserved', start: next });
+			tokens.push({ end, kind: 'preserved', name, start: next });
 			next = end;
 		}
 

@@ -172,6 +172,12 @@ function describeProblem(problem: Rejection): {
 				reason: `HTML doesn’t support self-closing syntax for \`<${problem.element.opening.sourceName}>\`. Use an explicit closing tag \`</${problem.element.opening.sourceName}>\`.`,
 			};
 
+		case 'split-block':
+			return {
+				position,
+				reason: 'Markdown would treat a blank line in the formatted HTML as a separator between HTML blocks.',
+			};
+
 		case 'split-element':
 			return {
 				position,

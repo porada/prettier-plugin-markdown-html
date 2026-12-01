@@ -243,6 +243,21 @@ export function findBlockStartLines(text: string): number[] {
 }
 
 /**
+ * Lists the zero-based indices of later HTML block starts and the first line of
+ * ordinary Markdown, if present.
+ */
+export function findBlockBoundaryLines(text: string): number[] {
+	const { blockStartLines, nonBlockLine } = readHTMLBlocks(text);
+	const boundaries = blockStartLines.slice(1);
+
+	if (nonBlockLine !== undefined) {
+		boundaries.push(nonBlockLine);
+	}
+
+	return boundaries;
+}
+
+/**
  * Reads HTML blocks and blank lines until it encounters other Markdown.
  */
 function readHTMLBlocks(text: string): {

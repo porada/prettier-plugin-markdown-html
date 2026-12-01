@@ -4,6 +4,15 @@ import * as prettier from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { reportFormatterFailure } from '../report-error/index.ts';
 
+export type NativeHTMLNode = {
+	children?: NativeHTMLNode[];
+	// Absent where the parser closes an element without a closing tag
+	endSourceSpan?: { start: { offset: number } };
+	kind: string;
+	name?: string;
+	sourceSpan: { end: { offset: number }; start: { offset: number } };
+};
+
 /**
  * Formats HTML with fragment options overriding their Prettier counterparts.
  */

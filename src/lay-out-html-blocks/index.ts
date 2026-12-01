@@ -15,6 +15,7 @@ import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 import createSkeletonFormatter, {
+	findSplitPreservedElement,
 	getBlockSource,
 	isFragment,
 	isHTMLIgnoreDirective,
@@ -66,7 +67,7 @@ export default async function layOutHTMLBlocks(
 
 		values.set(
 			node,
-			await finishFragment(formatted.get(node)!, formattingOptions)
+			await finishFragment(node, formatted.get(node)!, formattingOptions)
 		);
 	}
 
@@ -253,12 +254,24 @@ function findTakenInSiblings(
  * Adjusts a fragment’s formatted value so it keeps reading as HTML blocks.
  */
 async function finishFragment(
+	node: AST.HTMLNode,
 	formatted: string,
 	options: ParserOptions
 ): Promise<string> {
-	const joined = rejoinBrackets(await joinFirstTag(formatted, options));
+	const joined = await joinFirstTag(formatted, options);
+	const aligned = alignBlockStarts(rejoinBrackets(joined));
+	// A later closing-tag join can hide a split by changing preserved content
+	const splitElement = findSplitPreservedElement(aligned);
 
-	return alignBlockStarts(joined);
+	// Let the block check report fragments that still contain ordinary Markdown
+	if (splitElement !== undefined && findNonBlockLine(aligned) === undefined) {
+		reportUnsafeLayout({
+			position: node.position?.start,
+			reason: `After formatting, the \`<${splitElement}>\` element would extend beyond its HTML block.`,
+		});
+	}
+
+	return aligned;
 }
 
 /**
@@ -466,7 +479,7 @@ async function checkNextPass(
 		for (const { node: block } of blocks) {
 			values.set(
 				block,
-				await finishFragment(formatted.get(block)!, options)
+				await finishFragment(block, formatted.get(block)!, options)
 			);
 		}
 	}

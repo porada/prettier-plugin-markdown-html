@@ -259,10 +259,14 @@ export function findChangedBlocks(
 		}
 
 		// The fragment’s value prints one line for each of its own
-		const lineCount = fragment.node.value.split('\n').length;
+		const lines = fragment.node.value.split('\n');
 		let end = offset - 1;
 
-		for (let line = 0; line < lineCount && end < text.length; line += 1) {
+		for (
+			let line = 0;
+			line < lines.length && end < text.length;
+			line += 1
+		) {
 			const lineEnd = text.indexOf('\n', end + 1);
 
 			end =
@@ -299,34 +303,35 @@ export function findChangedBlocks(
 			continue;
 		}
 
-		// Each printed line reads back as the formatted line, so the printer
-		// adds no indentation inside the block. Prettier’s printer drops
-		// trailing whitespace from every line, as for plain Prettier
+		// Each printed line must still belong to an HTML block and match the
+		// formatted line apart from trailing whitespace
 		const firstLine = text.slice(0, offset).split('\n').length;
 		const siblings = first.parent.children!.slice(
 			first.index,
 			last.index + 1
 		);
-		const isReindented = fragment.node.value
-			.split('\n')
-			.some((line, index) => {
-				const lineNumber = firstLine + index;
-				const node = siblings.find(
-					({ position }) =>
-						position!.start.line <= lineNumber &&
-						lineNumber <= position!.end.line
-				);
+		let lineProblem: 'reindented-block' | 'split-block' | undefined;
 
-				return (
-					node?.value
-						?.split('\n')
-						[lineNumber - node.position!.start.line]?.trimEnd() !==
-					line.trimEnd()
-				);
-			});
+		for (const [index, line] of lines.entries()) {
+			const lineNumber = firstLine + index;
+			const node = siblings.find(
+				({ position }) =>
+					position!.start.line <= lineNumber &&
+					lineNumber <= position!.end.line
+			);
+			const parsedLine =
+				node?.value?.split('\n')[
+					lineNumber - node.position!.start.line
+				];
 
-		if (isReindented) {
-			problems.set(region, { kind: 'reindented-block', position });
+			if (parsedLine?.trimEnd() !== line.trimEnd()) {
+				lineProblem = node ? 'reindented-block' : 'split-block';
+				break;
+			}
+		}
+
+		if (lineProblem) {
+			problems.set(region, { kind: lineProblem, position });
 			continue;
 		}
 

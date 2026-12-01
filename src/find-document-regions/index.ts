@@ -1,4 +1,5 @@
 import type { ParserOptions } from 'prettier';
+import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import {
@@ -25,14 +26,6 @@ type BlockAncestors = Map<Regions.Fragment, ReadonlyArray<Regions.Element>>;
 type BlockInspection = {
 	candidateParents: Map<Regions.ClosingTag, Regions.Element | undefined>;
 	end: number;
-};
-
-type HTMLNode = {
-	children?: HTMLNode[];
-	// Absent where the parser closes an element without a closing tag
-	endSourceSpan?: { start: { offset: number } };
-	kind: string;
-	sourceSpan: { start: { offset: number } };
 };
 
 type Matching = {
@@ -337,13 +330,13 @@ async function readBlockStructure(
 	html += value.slice(offset, end);
 
 	const markerOffset = html.length;
-	let root: HTMLNode;
+	let root: NativeHTMLNode;
 
 	try {
 		root = (await pluginHTML.parsers.html.parse(
 			`${html}${BLOCK_END_MARKER}`,
 			{ parser: 'html' } as ParserOptions
-		)) as HTMLNode;
+		)) as NativeHTMLNode;
 	} catch {
 		return [...openElements];
 	}
@@ -358,7 +351,7 @@ async function readBlockStructure(
 	 * enclosing element that corresponds to a source tag as its parent.
 	 */
 	const visit = (
-		node: HTMLNode,
+		node: NativeHTMLNode,
 		parent: Regions.Element | undefined,
 		path: ReadonlyArray<Regions.Element>
 	): void => {

@@ -442,6 +442,36 @@ Paste a snippet to compare the source with the formatted code.
 		);
 	});
 
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'reports a blank line that would separate formatted HTML blocks with the `%s` parser',
+		async (parser) => {
+			const input =
+				'<div onclick="md`# Heading\n<div>Text</div>`">Open</div>\n\n<p   >Neighbor</p>\n';
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain.replace('<p   >', '<p>');
+			const expectedNotices = [
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Markdown would treat a blank line in the formatted HTML as a separator between HTML blocks.',
+				],
+			];
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual(expectedNotices);
+			expect(warn.mock.calls).toStrictEqual(expectedNotices);
+		}
+	);
+
 	test.each([
 		{
 			context: 'after a paragraph line',
@@ -2779,6 +2809,51 @@ describe('Normalization', () => {
 			output
 		);
 	});
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'rejects an attribute blank line that would expose Markdown with the `%s` parser',
+		async (parser) => {
+			const input =
+				'<div onclick="md`# Heading\nText.`">Open</div>\n\n<div   >Next step</div>\n';
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain.replace('<div   >', '<div>');
+			const notice =
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, GitHub Flavored Markdown would no longer recognize this as an HTML block, and some of its content would be interpreted as Markdown.';
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'keeps an attribute blank line inside a delimited HTML block with the `%s` parser',
+		async (parser) => {
+			const input = '<pre onclick="md`# Heading\nText.`">Open</pre>\n';
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const expectedOutput = await format(input, {
+				...options,
+				parser: 'html',
+				plugins: [],
+			});
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
 });
 
 describe('Corrections', () => {
@@ -3769,6 +3844,77 @@ Press <kbd>Enter</kbd> to run it.
 
 			expect(output).toBe(expectedOutput);
 			await expect(format(output, options)).resolves.toBe(output);
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					context: 'an opaque script before an ignore comment',
+					input: '<script type="text/plain">a</pre></script>\n<!-- prettier-ignore -->\n**bold**\n',
+					tag: 'script',
+				},
+				{
+					context: 'a style before an ignore comment',
+					input: '<style>/* </pre> */</style>\n<!-- prettier-ignore -->\n**bold**\n',
+					tag: 'style',
+				},
+				{
+					context: 'an embedded script at the end of the document',
+					input: '<script>const x = "</pre>";</script>\n',
+					tag: 'script',
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'rejects a printed HTML block boundary inside $context with the `$parser` parser',
+		async ({ input, parser, tag }) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+			const notice = `[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, the \`<${tag}>\` element would extend beyond its HTML block.`;
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'rejects a script that crosses an HTML block after aligning its first line with the `%s` parser',
+		async (parser) => {
+			const input =
+				'<div>\n\ntext\n\n<!-- a --><script>const x = "</pre>";</script></div>\n\n<p   >Neighbor</p>\n';
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain.replace('<p   >', '<p>');
+			const notice =
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (5:1). After formatting, the `<script>` element would extend beyond its HTML block.';
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
 		}
 	);
 
