@@ -3222,6 +3222,34 @@ test.each(
 	}
 );
 
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats inline HTML before consecutive hard breaks and a final setext underline with the `%s` parser',
+	async (parser) => {
+		const input =
+			"> [Read the guide](/guide) <a href='docs'>docs</a>\\\n---\\\n===\n";
+		const baseline = { parser, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const expectedOutput = await format(
+			input.replace("href='docs'", 'href="docs"'),
+			baseline
+		);
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual([]);
+		expect(warn.mock.calls).toStrictEqual([]);
+	}
+);
+
 test.each([
 	'[guide]: /guide\n[logo]: ./logo.png\n<img src="logo.png" alt="">\n===\n',
 	'- [logo]: ./logo.png\n  <img src="logo.png" alt="">\n  ===\n',

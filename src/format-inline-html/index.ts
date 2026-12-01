@@ -1112,20 +1112,16 @@ function buildParagraphText(
  */
 function printsAsHeading(layout: AST.InlineLayout): boolean {
 	const children = layout.paragraph.children!;
-	const underline = children.find(
-		(child, index) =>
-			children[index - 1]?.type === 'break' &&
-			child.type === 'sentence' &&
-			child.children!.length === 1 &&
-			/^(?:=+|-+)$/.test(child.children![0]!.value!)
-	);
+	const underline = children.at(-1)!;
 
 	// A task item’s checkbox can put the line four or more columns past the
 	// container’s content edge, too far to underline a heading
 	return (
 		layout.contentEdge - layout.containerEdge < 4 &&
-		underline !== undefined &&
-		underline === children.at(-1)
+		children.at(-2)?.type === 'break' &&
+		underline.type === 'sentence' &&
+		underline.children!.length === 1 &&
+		/^(?:=+|-+)$/.test(underline.children![0]!.value!)
 	);
 }
 
