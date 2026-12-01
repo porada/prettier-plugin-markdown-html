@@ -5,13 +5,13 @@ import { format, util } from 'prettier';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import findTagEnd from '../find-tag-end/index.ts';
 import formatHTML, { usesNativeHTML } from '../format-html/index.ts';
-import isBlockTag from '../is-block-tag/index.ts';
+import { isVoidTag } from '../html-tags/index.ts';
 import {
 	canInterruptParagraph,
+	isBlockTag,
 	startsBlockInParagraph,
 	startsHTMLBlock,
-} from '../is-html-block-sequence/index.ts';
-import isVoidTag from '../is-void-tag/index.ts';
+} from '../markdown-html-blocks/index.ts';
 import removeHTMLNode from '../remove-html-node/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import sliceMarkdownSource, {

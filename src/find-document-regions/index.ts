@@ -1,9 +1,11 @@
 import type { ParserOptions } from 'prettier';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
-import { FOREIGN_TAG_NAMES } from '../constants/index.ts';
-import isRawTextTag from '../is-raw-text-tag/index.ts';
-import isVoidTag from '../is-void-tag/index.ts';
+import {
+	FOREIGN_TAG_NAMES,
+	isRawTextTag,
+	isVoidTag,
+} from '../html-tags/index.ts';
 import { locateFragmentOffset } from '../read-raw-html/index.ts';
 
 // A custom element added after an HTML block’s content, whose ancestors in

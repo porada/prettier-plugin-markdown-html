@@ -1,7 +1,7 @@
 import type { Regions } from '../types/index.d.ts';
-import { FOREIGN_TAG_NAMES, HTML_WHITESPACE } from '../constants/index.ts';
+import { HTML_WHITESPACE } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
-import isRawTextTag from '../is-raw-text-tag/index.ts';
+import { FOREIGN_TAG_NAMES, isRawTextTag } from '../html-tags/index.ts';
 
 type ScannedToken =
 	Regions.ClosingTagToken | Regions.OpaqueToken | Regions.OpeningTagToken;

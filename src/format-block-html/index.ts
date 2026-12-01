@@ -4,14 +4,15 @@ import * as pluginHTML from 'prettier/plugins/html';
 import { IGNORE_COMMENT_PATTERN } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import formatHTML, { checkFormattedHTML } from '../format-html/index.ts';
-import isHTMLBlockSequence, {
+import { isRawTextTag } from '../html-tags/index.ts';
+import {
 	endsInContinuingBlock,
 	findBlockStartLines,
 	findNonBlockLine,
+	isHTMLBlockSequence,
 	needsCompleteTagLine,
 	readTakenInHTML,
-} from '../is-html-block-sequence/index.ts';
-import isRawTextTag from '../is-raw-text-tag/index.ts';
+} from '../markdown-html-blocks/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 

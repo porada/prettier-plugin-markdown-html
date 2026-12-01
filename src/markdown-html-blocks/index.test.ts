@@ -1,11 +1,31 @@
 import { expect, test } from 'vite-plus/test';
-import isHTMLBlockSequence, {
+import {
 	canInterruptParagraph,
 	findNonBlockLine,
+	isBlockTag,
+	isHTMLBlockSequence,
 	needsCompleteTagLine,
 	readTakenInHTML,
 	startsHTMLBlock,
 } from './index.ts';
+
+test('identifies block tag names', () => {
+	expect(isBlockTag('address')).toBe(true);
+	expect(isBlockTag('hgroup')).toBe(true);
+	expect(isBlockTag('meta')).toBe(true);
+	expect(isBlockTag('script')).toBe(true);
+	expect(isBlockTag('source')).toBe(true);
+	expect(isBlockTag('span')).toBe(false);
+});
+
+test('identifies closing tags that can interrupt a paragraph', () => {
+	expect(isBlockTag('div', true)).toBe(true);
+	expect(isBlockTag('title', true)).toBe(true);
+	expect(isBlockTag('pre', true)).toBe(false);
+	expect(isBlockTag('script', true)).toBe(false);
+	expect(isBlockTag('style', true)).toBe(false);
+	expect(isBlockTag('TEXTAREA', true)).toBe(false);
+});
 
 test('accepts HTML blocks for every start condition', () => {
 	expect(isHTMLBlockSequence('<pre>\nfoo\n\n    bar\n</pre>')).toBe(true);

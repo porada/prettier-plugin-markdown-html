@@ -4,8 +4,8 @@ import findDocumentRegions, {
 	findEndFragment,
 	matchRawTags,
 } from '../find-document-regions/index.ts';
-import { endsAtEndCondition } from '../is-html-block-sequence/index.ts';
-import isVoidTag from '../is-void-tag/index.ts';
+import { isVoidTag } from '../html-tags/index.ts';
+import { endsAtEndCondition } from '../markdown-html-blocks/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 
 // Where each region has foreign content, computed once per region

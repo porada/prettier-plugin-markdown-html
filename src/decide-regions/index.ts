@@ -8,7 +8,7 @@ import findDocumentRegions, {
 	findEndFragment,
 } from '../find-document-regions/index.ts';
 import formatHTML, { findParseErrorLocation } from '../format-html/index.ts';
-import { endsInContinuingBlock } from '../is-html-block-sequence/index.ts';
+import { endsInContinuingBlock } from '../markdown-html-blocks/index.ts';
 import readRawHTML, { locateOffset } from '../read-raw-html/index.ts';
 import renderRegionHTML, {
 	locateHTMLOffset,

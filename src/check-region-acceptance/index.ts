@@ -6,8 +6,8 @@ import {
 	findEndFragment,
 	isSplitForeignElement,
 } from '../find-document-regions/index.ts';
-import { endsAtEndCondition } from '../is-html-block-sequence/index.ts';
-import isRawTextTag from '../is-raw-text-tag/index.ts';
+import { isRawTextTag } from '../html-tags/index.ts';
+import { endsAtEndCondition } from '../markdown-html-blocks/index.ts';
 import { locateFragmentOffset } from '../read-raw-html/index.ts';
 import renderRegionHTML, {
 	locateHTMLOffset,

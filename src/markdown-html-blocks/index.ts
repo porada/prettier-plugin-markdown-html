@@ -1,5 +1,3 @@
-import isBlockTag from '../is-block-tag/index.ts';
-
 type HTMLBlockStart = {
 	// The end condition of a block that continues across blank lines
 	end?: RegExp;
@@ -8,10 +6,84 @@ type HTMLBlockStart = {
 
 const HTML_ATTRIBUTE_PATTERN = String.raw`[\t ]+[a-z_:][\w.:-]*(?:[\t ]*=[\t ]*(?:[^\t "'<=>\x60]+|'[^']*'|"[^"]*"))?`;
 
+const HTML_BLOCK_TAG_NAMES = new Set([
+	'address',
+	'article',
+	'aside',
+	'base',
+	'basefont',
+	'blockquote',
+	'body',
+	'caption',
+	'center',
+	'col',
+	'colgroup',
+	'dd',
+	'details',
+	'dialog',
+	'dir',
+	'div',
+	'dl',
+	'dt',
+	'fieldset',
+	'figcaption',
+	'figure',
+	'footer',
+	'form',
+	'frame',
+	'frameset',
+	'h1',
+	'h2',
+	'h3',
+	'h4',
+	'h5',
+	'h6',
+	'head',
+	'header',
+	'hgroup',
+	'hr',
+	'html',
+	'iframe',
+	'legend',
+	'li',
+	'link',
+	'main',
+	'menu',
+	'menuitem',
+	'meta',
+	'nav',
+	'noframes',
+	'ol',
+	'optgroup',
+	'option',
+	'p',
+	'param',
+	'search',
+	'section',
+	'source',
+	'summary',
+	'table',
+	'tbody',
+	'td',
+	'tfoot',
+	'th',
+	'thead',
+	'title',
+	'tr',
+	'track',
+	'ul',
+]);
+
+// A closing tag at the start of HTML
+const HTML_CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>/i;
+
 const HTML_COMPLETE_TAG_LINE_PATTERN = new RegExp(
 	String.raw`^(?:<[a-z][a-z0-9-]*(?:${HTML_ATTRIBUTE_PATTERN})*[\t ]*\/?>|<\/[a-z][a-z0-9-]*[\t ]*>)[\t ]*$`,
 	'i'
 );
+
+// A declaration, such as a doctype in any letter case
+const HTML_DECLARATION_PATTERN = /^<![A-Za-z]/;
 
 // Tags that Prettier and the reference renderer classify differently at block
 // starts unless the complete tag is alone on its line
@@ -22,23 +94,8 @@ const HTML_DISPUTED_BLOCK_TAG_NAMES = new Set([
 	'source',
 ]);
 
-// A closing tag at the start of HTML
-const HTML_CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>/i;
-
-// A declaration, such as a doctype in any letter case
-const HTML_DECLARATION_PATTERN = /^<![A-Za-z]/;
-
 // An opening tag’s name at the start of HTML
 const HTML_OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
-
-// Only the reference renderer treats these names as block tags
-const HTML_REFERENCE_ONLY_BLOCK_TAG_NAMES = new Set(['source']);
-
-// Opening tags of these elements start blocks that continue across blank lines,
-// including `<pre />`. Closing tags and forms such as `<pre/>` need a complete
-// tag on its own line
-const HTML_RAW_BLOCK_START_PATTERN =
-	/^<(?:pre|script|style|textarea)(?=[\t\n\f\r >]|$)/i;
 
 const HTML_RAW_BLOCK_TAG_NAMES = new Set([
 	'pre',
@@ -46,6 +103,18 @@ const HTML_RAW_BLOCK_TAG_NAMES = new Set([
 	'style',
 	'textarea',
 ]);
+const HTML_RAW_BLOCK_TAG_ALTERNATIVES = [...HTML_RAW_BLOCK_TAG_NAMES].join('|');
+
+// Opening tags of these elements start blocks that continue across blank lines,
+// including `<pre />`. Closing tags and forms such as `<pre/>` need a complete
+// tag on its own line
+const HTML_RAW_BLOCK_START_PATTERN = new RegExp(
+	String.raw`^<(?:${HTML_RAW_BLOCK_TAG_ALTERNATIVES})(?=[\t\n\f\r >]|$)`,
+	'i'
+);
+
+// Only the reference renderer treats these names as block tags
+const HTML_REFERENCE_ONLY_BLOCK_TAG_NAMES = new Set(['source']);
 
 const HTML_TAG_NAME_PATTERN = /^<\/?([a-z][a-z0-9-]*)(?=[\t\n\f\r >]|\/>|$)/i;
 
@@ -58,7 +127,7 @@ const HTML_CONTINUING_BLOCK_CONDITIONS: ReadonlyArray<{
 	start: RegExp;
 }> = [
 	{
-		end: /<\/(?:pre|script|style|textarea)>/i,
+		end: new RegExp(`</(?:${HTML_RAW_BLOCK_TAG_ALTERNATIVES})>`, 'i'),
 		start: HTML_RAW_BLOCK_START_PATTERN,
 	},
 	{ end: /-->/, start: /^<!--/ },
@@ -68,15 +137,26 @@ const HTML_CONTINUING_BLOCK_CONDITIONS: ReadonlyArray<{
 ];
 
 /**
+ * Checks whether a tag can interrupt a paragraph with an HTML block in
+ * CommonMark or Prettier’s Markdown parser. When a block ends at a closing tag,
+ * only the opening tag can interrupt a paragraph.
+ */
+export function isBlockTag(tagName: string, isClosingTag = false): boolean {
+	const name = tagName.toLowerCase();
+
+	return (
+		HTML_BLOCK_TAG_NAMES.has(name) ||
+		(!isClosingTag && HTML_RAW_BLOCK_TAG_NAMES.has(name))
+	);
+}
+
+/**
  * Checks conservatively whether text consists of HTML blocks and blank lines
  * under both the reference renderer and Prettier’s Markdown parser. A block
  * that continues across blank lines may stay open at the end only if the source
  * HTML leaves a block with the same end condition open.
  */
-export default function isHTMLBlockSequence(
-	text: string,
-	sourceHTML = ''
-): boolean {
+export function isHTMLBlockSequence(text: string, sourceHTML = ''): boolean {
 	const reading = readHTMLBlocks(text);
 	const sourceReading = readHTMLBlocks(sourceHTML);
 
@@ -293,8 +373,7 @@ function readHTMLBlockStart(
 function isReferenceBlockTag(tagName: string): boolean {
 	return (
 		HTML_REFERENCE_ONLY_BLOCK_TAG_NAMES.has(tagName) ||
-		(isBlockTag(tagName) &&
-			!HTML_RAW_BLOCK_TAG_NAMES.has(tagName) &&
+		(HTML_BLOCK_TAG_NAMES.has(tagName) &&
 			!HTML_DISPUTED_BLOCK_TAG_NAMES.has(tagName))
 	);
 }
