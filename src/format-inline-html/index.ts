@@ -1241,13 +1241,18 @@ async function isBrokenByContent(
 	let isBroken = brokenByContent.get(node);
 
 	if (isBroken === undefined) {
+		const comparisonOptions = {
+			...options,
+			htmlFragmentSingleAttributePerLine: false,
+			singleAttributePerLine: false,
+		};
 		const withContent = await formatTagInContext(
 			node,
 			html,
 			'',
 			'x',
 			Number.POSITIVE_INFINITY,
-			options
+			comparisonOptions
 		);
 		const withoutContent = await formatTagInContext(
 			node,
@@ -1255,7 +1260,7 @@ async function isBrokenByContent(
 			'',
 			'',
 			Number.POSITIVE_INFINITY,
-			options
+			comparisonOptions
 		);
 
 		isBroken =

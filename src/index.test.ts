@@ -3839,6 +3839,81 @@ test('supports `htmlFragmentSingleAttributePerLine`', async () => {
 	).resolves.toBe(outputs.true);
 });
 
+test.each([
+	{
+		behavior: 'respects `singleAttributePerLine`',
+		settings: { singleAttributePerLine: true },
+		wraps: true,
+	},
+	{
+		behavior:
+			'supports `htmlFragmentSingleAttributePerLine` to split attributes',
+		settings: {
+			htmlFragmentSingleAttributePerLine: true,
+			singleAttributePerLine: false,
+		},
+		wraps: true,
+	},
+	{
+		behavior:
+			'supports `htmlFragmentSingleAttributePerLine` to keep attributes together',
+		settings: {
+			htmlFragmentSingleAttributePerLine: false,
+			singleAttributePerLine: true,
+		},
+		wraps: false,
+	},
+])(
+	'$behavior on inline opening tags that Prettier breaks because of the elements’ content',
+	async ({ settings, wraps }) => {
+		const input = `See <select class='foo' id='bar'><option>Pick</option></select> here.
+
+See <ul class='foo' id='bar'><li>Item</li></ul> here.
+
+See <span class='foo' id='bar'>label</span> here.
+`;
+		const options = {
+			...settings,
+			bracketSameLine: false,
+			parser: 'markdown',
+			plugins: [pluginMarkdownHTML],
+			printWidth: 80,
+			tabWidth: 4,
+		};
+		const expectedOutput = wraps
+			? `See <select
+    class="foo"
+    id="bar"
+    ><option>Pick</option></select> here.
+
+See <ul
+    class="foo"
+    id="bar"
+    ><li>Item</li></ul> here.
+
+See <span
+    class="foo"
+    id="bar"
+    >label</span> here.
+`
+			: input.replaceAll("'", '"');
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual([]);
+		expect(warn.mock.calls).toStrictEqual([]);
+	}
+);
+
 test('supports `htmlFragmentWhitespaceSensitivity`', async () => {
 	const options = {
 		parser: 'markdown' as const,
