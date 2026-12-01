@@ -45,9 +45,6 @@ type LayoutProblem =
 
 export type RegionDecisions = {
 	documentRegions: Regions.DocumentRegions;
-	// The element that each HTML ignore directive protects, with where the
-	// directive starts, read from the source before any formatting
-	htmlIgnoreTargets: Array<{ element: Regions.Element; start: number }>;
 	// Why each region was rejected during acceptance, formatting, or layout
 	problems: Map<Regions.Region, Rejection>;
 	// HTML nodes that corrections remove from the current layout: inline
@@ -103,7 +100,6 @@ export default async function decideRegions(
 	const problems = new Map<Regions.Region, Rejection>();
 	const decisions: RegionDecisions = {
 		documentRegions,
-		htmlIgnoreTargets: [],
 		problems,
 		removedNodes: new Set(),
 	};
@@ -114,24 +110,30 @@ export default async function decideRegions(
 		}
 	}
 
-	decisions.htmlIgnoreTargets = findHTMLIgnoreTargets(
+	const htmlIgnoreTargets = findHTMLIgnoreTargets(
 		document,
-		listRegions(decisions)
+		listRegions(decisions),
+		corrections
 	);
 
 	// An HTML ignore directive reaches only its own HTML block, so a protected
 	// element that continues past it crosses the protection
-	for (const { element } of decisions.htmlIgnoreTargets) {
-		const region = findFragmentRegion(decisions, element.opening.fragment);
+	for (const { element } of htmlIgnoreTargets) {
+		const { fragment, position } = element.opening;
 
-		if (
-			findEndFragment(element) !== element.opening.fragment &&
-			!problems.has(region)
-		) {
+		if (findEndFragment(element) === fragment) {
+			continue;
+		}
+
+		const region = findFragmentRegion(decisions, fragment);
+		const existing = problems.get(region);
+
+		// At the same source position, keep the existing reason
+		if (!existing || comparePoints(position, existing.position) < 0) {
 			problems.set(region, {
 				element,
 				kind: 'crossed-protection',
-				position: element.opening.position,
+				position,
 			});
 		}
 	}

@@ -2525,6 +2525,180 @@ test.each([
 	}
 );
 
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				block: '<div>\n<!-- prettier-ignore -->\n<section>\n\nMarkdown\n\n</section>\n</span>\n</div>\n',
+				issue: 'an ignore crossing before a later unmatched closing tag',
+				position: '3:1',
+				reason: 'An ignore directive covers only part of this `<section>` element. Keep the whole element inside or outside the ignored source.',
+			},
+			{
+				block: '<div>\n</span><!-- prettier-ignore --><section>\n\nMarkdown\n\n</section>\n</div>\n',
+				issue: 'an unmatched closing tag before a later ignore crossing',
+				position: '2:1',
+				reason: 'No opening `<span>` matches this `</span>` in the same Markdown region.',
+			},
+			{
+				block: '<div>\n<!-- prettier-ignore -->\n<section>\n\nMarkdown\n\n</div>\n',
+				issue: 'an unclosed element when its opening also marks an ignore crossing',
+				position: '3:1',
+				reason: 'Close `<section>` with `</section>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
+			},
+			{
+				block: '<div></div>\n<!-- prettier-ignore -->\n<section>\n\nMarkdown.\n\n</section></span>\n',
+				issue: 'an unmatched closing tag after a top-level ignore comment',
+				position: '7:11',
+				reason: 'No opening `<span>` matches this `</span>` in the same Markdown region.',
+			},
+			{
+				block: '<div></div>\n<!-- prettier-ignore -->\n<section>\n\nMarkdown.\n\n</section>\n',
+				issue: 'a misplaced top-level ignore comment',
+				position: '2:1',
+				reason: 'Formatting could change what this ignore comment protects. Put the comment in its own HTML block with no extra indentation or trailing whitespace. Keep any list or block quote prefix. If the comment follows an element, leave a blank line between them. In an HTML block that runs to a blank line, you can also use `prettier-ignore` inside an element that opens in that block.',
+			},
+			{
+				block: '<div></br>\n<!-- prettier-ignore -->\n<section>\n\nMarkdown.\n\n</section>\n</div>\n',
+				issue: 'an ignore crossing after a correctable closing tag',
+				position: '3:1',
+				reason: 'An ignore directive covers only part of this `<section>` element. Keep the whole element inside or outside the ignored source.',
+			},
+			{
+				block: '<div>\n<!-- prettier-ignore -->\n<section></span></em>\n\nMarkdown.\n\n</section>\n</div>\n',
+				issue: 'an ignore crossing before two adjacent unmatched tags',
+				position: '3:1',
+				reason: 'An ignore directive covers only part of this `<section>` element. Keep the whole element inside or outside the ignored source.',
+			},
+			{
+				block: '<div>\n<!-- prettier-ignore -->\n<section>\n<p><div></div></p>\n\nMarkdown.\n\n</section>\n</div>\n',
+				issue: 'an ignore crossing before misnested HTML in the same block',
+				position: '3:1',
+				reason: 'An ignore directive covers only part of this `<section>` element. Keep the whole element inside or outside the ignored source.',
+			},
+			{
+				block: '<div>\n<!-- prettier-ignore -->\n<section><p><div></div></p>\n\nMarkdown.\n\n</section>\n</div>\n',
+				issue: 'an ignore crossing before misnested HTML on the same line',
+				position: '3:1',
+				reason: 'An ignore directive covers only part of this `<section>` element. Keep the whole element inside or outside the ignored source.',
+			},
+			{
+				block: '<div></div>\n<!-- prettier-ignore -->\n<section>\n</span>\n\nMarkdown.\n\n</section>\n',
+				issue: 'an unmatched closing tag in the same block as a top-level ignore comment',
+				position: '4:1',
+				reason: 'No opening `<span>` matches this `</span>` in the same Markdown region.',
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'reports $issue with the `$parser` parser',
+	async ({ block, parser, position, reason }) => {
+		const input = `${block}\nRead <a href='guide.md'>the guide</a>.\n`;
+		const baseline = { parser, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const plainOutput = await format(input, baseline);
+		const expectedOutput = plainOutput.replace(
+			"href='guide.md'",
+			'href="guide.md"'
+		);
+		const expectedNotices = [
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). ${reason}`,
+			],
+		];
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(warn.mock.calls).toStrictEqual(expectedNotices);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'reports an ignore crossing before an unmatched tag and unfinished attribute with the `%s` parser',
+	async (parser) => {
+		const input = `<div>
+<!-- prettier-ignore -->
+<section>
+</span>
+<img src="
+
+Markdown.
+
+</section>
+</div>
+`;
+		const baseline = { parser, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const expectedOutput = await format(input, baseline);
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(notices).toStrictEqual([
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). An ignore directive covers only part of this `<section>` element. Keep the whole element inside or outside the ignored source.',
+			],
+		]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats a section after an ignore comment in the preceding paragraph with the `%s` parser',
+	async (parser) => {
+		const input = `<div>
+<p>intro <!-- prettier-ignore -->
+<section>
+
+Markdown
+
+</section>
+</div>
+`;
+		const expectedOutput = `<div>
+    <p>
+        intro
+        <!-- prettier-ignore -->
+    </p>
+    <section>
+
+Markdown
+
+</section>
+</div>
+`;
+		const options = {
+			parser,
+			plugins: [pluginMarkdownHTML],
+			printWidth: 80,
+			tabWidth: 4,
+		};
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual([]);
+		expect(warn.mock.calls).toStrictEqual([]);
+	}
+);
+
 test.each([
 	{
 		input: 'foo <!-- prettier-ignore --><b   >bar</b> baz\n',

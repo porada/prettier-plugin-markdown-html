@@ -1,6 +1,7 @@
 import type { AST, Regions } from '../types/index.d.ts';
 import findDocumentRegions, {
 	findElementEnd,
+	findEndFragment,
 	matchRawTags,
 } from '../find-document-regions/index.ts';
 import { endsAtEndCondition } from '../is-html-block-sequence/index.ts';
@@ -155,7 +156,7 @@ export default async function decideCorrections(
 		}
 	}
 
-	return { ambiguousIgnoreTargets, closingTags };
+	return { ambiguousIgnoreTargets, closingTags, confirmedIgnoreTargets };
 }
 
 /**
@@ -206,8 +207,11 @@ async function readIgnoreStructure(
 				({ position }) =>
 					start <= position.offset! && position.offset! < stop
 			);
+			const needsCrossingCheck =
+				element.precedingComment === undefined &&
+				findEndFragment(element) !== fragment;
 
-			if (candidate !== undefined) {
+			if (candidate !== undefined || needsCrossingCheck) {
 				end = Math.max(end, element.opening.end);
 			}
 
@@ -449,15 +453,18 @@ function findOpenEnd({ endTag }: Regions.Element): number {
  */
 export function findHTMLIgnoreTargets(
 	document: Regions.Document,
-	regions: ReadonlyArray<Regions.Region>
-): Array<{ element: Regions.Element; start: number }> {
+	regions: ReadonlyArray<Regions.Region>,
+	{ confirmedIgnoreTargets }: Regions.Corrections
+): HTMLIgnoreTarget[] {
 	return matchTargetElements(
 		findIgnoreDirectiveTargets(document),
 		regions
-	).map(({ comment, element }) => ({
-		element,
-		start: comment.position.offset!,
-	}));
+	).filter(({ comment, element }) =>
+		element.precedingComment === undefined
+			? confirmedIgnoreTargets?.has(element.opening)
+			: element.precedingComment === comment &&
+				canHaveHTMLIgnoreDirective(element)
+	);
 }
 
 /**

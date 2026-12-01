@@ -218,6 +218,8 @@ export namespace Regions {
 		// Closing tags that a correction removes or rewrites, mapped to their
 		// replacement text. These tags take no region in tag matching
 		closingTags?: ReadonlyMap<ClosingTag, string>;
+		// Ignore targets confirmed by the native HTML parser before correction
+		confirmedIgnoreTargets?: ReadonlySet<OpeningTag>;
 	};
 
 	export type Document = {

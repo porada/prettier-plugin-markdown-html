@@ -671,6 +671,8 @@ The HTML formatter looks for an HTML ignore directive’s target only in its own
 
 If an omitted closing tag leaves it unclear whether the target includes a tag that needs correction, the plugin rejects the smallest region containing that tag and reports the unclear boundary. For example, an ignored `li` can omit its closing tag before a second `li` containing `</br>`. The unmatched `</br>` prevents the HTML parser from establishing where the first item ends. An explicit `</li>` before the second item lets the plugin correct its `</br>` to `<br />`.
 
+If a separate syntax error in the same HTML block prevents the plugin from determining what a `prettier-ignore` comment protects, the notice can point to that error or to an uncorrected closing tag. After the syntax error is fixed, the next pass checks the ignore boundary again.
+
 Within an HTML block, `prettier-ignore-attribute` follows the HTML formatter’s rules for ignored attributes.
 
 Prettier handles file exclusions and pragma options. A skipped file receives no inspection. Document controls, range offsets, cursor positions, and pragma settings apply once to the outer Markdown operation.
