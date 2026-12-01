@@ -687,13 +687,11 @@ function needsExpandedLayout(
 	}
 
 	const tagEnd = findTagEnd(value, 0);
-	const firstLineEnd = value.indexOf('\n');
+	const lineEnd = value.indexOf('\n', tagEnd);
 
 	return (
 		tagEnd !== undefined &&
-		/\S/.test(
-			value.slice(tagEnd, firstLineEnd === -1 ? undefined : firstLineEnd)
-		)
+		/\S/.test(value.slice(tagEnd, lineEnd === -1 ? undefined : lineEnd))
 	);
 }
 

@@ -669,6 +669,85 @@ describe('Block Boundaries', () => {
 		}
 	);
 
+	const anchorInput =
+		"<a href='https://prettier.io' title='Prettier'>\n</a>\n";
+	const anchorOutput =
+		'<a href="https://prettier.io" title="Prettier">\n</a>\n';
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					input: "<search class='a' title='b'>\n</search>\n",
+					options: { singleAttributePerLine: true } satisfies Options,
+					output: '<search class="a" title="b">\n</search>\n',
+					subject:
+						'an empty search element with forced attribute breaks',
+				},
+				{
+					input: anchorInput,
+					options: {
+						htmlWhitespaceSensitivity: 'ignore',
+						singleAttributePerLine: true,
+					} satisfies Options,
+					output: anchorOutput,
+					subject: 'an empty anchor with forced attribute breaks',
+				},
+				{
+					input: anchorInput,
+					options: {
+						htmlWhitespaceSensitivity: 'ignore',
+						printWidth: 40,
+					} satisfies Options,
+					output: anchorOutput,
+					subject: 'an empty anchor at a narrow print width',
+				},
+				{
+					input: `> ## Prettier
+>
+> <a href='https://prettier.io' title='Prettier'>
+> </a>
+>
+> Read the **guide**.
+
+<div   id='foo'>Ready</div>
+`,
+					options: {
+						htmlWhitespaceSensitivity: 'ignore',
+						singleAttributePerLine: true,
+					} satisfies Options,
+					output: `> ## Prettier
+>
+> <a href="https://prettier.io" title="Prettier">
+> </a>
+>
+> Read the **guide**.
+
+<div id="foo">Ready</div>
+`,
+					subject:
+						'an empty anchor between Markdown blocks in a quote',
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'keeps the tags of $subject on separate lines with the `$parser` parser',
+		async ({
+			input,
+			options: settings,
+			output: expectedOutput,
+			parser,
+		}) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings, parser };
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
 	test('rejects layouts that would expose HTML block content as Markdown', async () => {
 		const input = '<script>\n\nfoo\n\n</script><b>bar</b>\n\nbaz\n';
 		const expectedOutput = await format(input, {
