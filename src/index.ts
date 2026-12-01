@@ -16,7 +16,7 @@ import {
 	withPriorPrinterOptions,
 } from './plugin-hooks/index.ts';
 import preprocessMarkdown, {
-	formattedHTMLNodes,
+	formattedHTMLNodesByRoot,
 } from './preprocess-markdown/index.ts';
 import printTrial from './print-trial/index.ts';
 
@@ -244,7 +244,10 @@ const mdastPrinter: Printer<AST.Node> = {
 			args
 		);
 
-		if (isEmbedded(options) || !formattedHTMLNodes.has(path.node)) {
+		if (
+			isEmbedded(options) ||
+			!formattedHTMLNodesByRoot.get(path.root)?.has(path.node)
+		) {
 			return printed;
 		}
 

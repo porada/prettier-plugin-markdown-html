@@ -72,12 +72,6 @@ Reference `prettier-plugin-markdown-html` in your [Prettier config](https://pret
 }
 ```
 
-If another plugin supplies a compatible `markdown` or `remark` parser, list it before `prettier-plugin-markdown-html` so raw HTML still gets formatted.
-
-If your plugin copies a parser exported by `prettier-plugin-markdown-html`, register the copy as `markdown` or `remark` to format raw HTML. In your plugin’s `printers` object, map `parser.astFormat` to the exported `printers[parser.astFormat]`. To use Prettier’s ordinary Markdown printer, set the copy’s `astFormat` to `mdast`.
-
-When your wrapper calls the exported parser, forward the `astFormat`, `locStart`, and `locEnd` values that Prettier set for your wrapper. Keep the wrapper’s plugin in `options.plugins` during the call so the exported parser can follow the registration order even when two parsers share those values.
-
 ## Options
 
 In addition to Prettier’s [built-in options](https://prettier.io/docs/options) that affect HTML formatting, `prettier-plugin-markdown-html` offers additional configuration options.

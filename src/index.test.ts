@@ -4460,6 +4460,50 @@ test.each(MARKDOWN_PARSER_NAMES)(
 	}
 );
 
+test.each(MARKDOWN_PARSER_NAMES)(
+	'preserves quoted blank lines when a reused HTML block is rejected with the `%s` parser',
+	async (parser) => {
+		const first = '> <pre>\n> foo\n>\n> bar</pre>\n';
+		const input = first.replace('</pre>', '</pre></x>');
+		const { plugin, preparedLeaves } = createPluginReusingOpeningTag(
+			parser,
+			'pre'
+		);
+		const fresh = createPluginReusingOpeningTag(parser, 'pre');
+		const options = { parser, plugins: [plugin, pluginMarkdownHTML] };
+		const expectedOutput = await format(input, {
+			parser,
+			plugins: [fresh.plugin],
+		});
+		const expectedNotices = [
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (4:12). No opening `<x>` matches this `</x>` in the same Markdown region.',
+			],
+		];
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const accepted = await format(first, options);
+		const acceptedNotices = [...warn.mock.calls];
+		warn.mockClear();
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(accepted).toBe(first);
+		expect(acceptedNotices).toStrictEqual([]);
+		expect(preparedLeaves).toHaveLength(2);
+		expect(preparedLeaves[1]).toBe(preparedLeaves[0]);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(warn.mock.calls).toStrictEqual(expectedNotices);
+	}
+);
+
 test('accounts for preceding prose and the container when wrapping an inline opening tag with whitespace sensitivity set to `ignore`', async () => {
 	const input = "> See <a href='manual' target='_blank'>read</a> now.\n";
 	const options = {

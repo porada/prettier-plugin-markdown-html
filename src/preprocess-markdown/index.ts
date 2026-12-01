@@ -39,6 +39,7 @@ type ScopeState = {
 	// Prettier adds to later children of a list item
 	containerEdges: Map<AST.Node, number>;
 	decisions: RegionDecisions;
+	formattedNodes: WeakSet<AST.Node>;
 	// HTML of accepted regions
 	fragments: Set<AST.HTMLNode>;
 	ignoredNodes: Set<AST.Node>;
@@ -59,7 +60,11 @@ type NodeSnapshot = {
 // Prettier prints no list item number above this one
 const MAX_LIST_NUMBER = 999_999_999;
 
-export const formattedHTMLNodes = new WeakSet<AST.Node>();
+// HTML laid out in each prepared tree, shared by its trial and final prints
+export const formattedHTMLNodesByRoot = new WeakMap<
+	AST.Node,
+	WeakSet<AST.Node>
+>();
 
 /**
  * Identifies regions to reject before retrying Markdown layout.
@@ -100,14 +105,17 @@ export default async function preprocessMarkdown(
 	}
 
 	const decisions = await decideRegions(root, options);
+	const formattedNodes = new WeakSet<AST.Node>();
 	const ignoredNodes = collectIgnoredNodes(root);
 	const snapshots = snapshotNodes(root);
+	formattedHTMLNodesByRoot.set(root, formattedNodes);
 
 	// Each failed attempt rejects at least one more region
 	for (;;) {
 		try {
 			const state = await layOutDocument(root, {
 				decisions,
+				formattedNodes,
 				ignoredNodes,
 				options,
 			});
@@ -118,7 +126,7 @@ export default async function preprocessMarkdown(
 					? await checkPrintedRegions(
 							root,
 							state,
-							formattedHTMLNodes,
+							formattedNodes,
 							print
 						)
 					: [];
@@ -136,7 +144,7 @@ export default async function preprocessMarkdown(
 				throw error;
 			}
 
-			restoreNodes(snapshots);
+			restoreNodes(snapshots, formattedNodes);
 
 			// Reject the remaining regions if a retry would fail the same way
 			const isRepeated = error.rejections.every(({ region }) =>
@@ -176,9 +184,13 @@ async function layOutDocument(
 	root: AST.RootNode,
 	{
 		decisions,
+		formattedNodes,
 		ignoredNodes,
 		options,
-	}: Pick<ScopeState, 'decisions' | 'ignoredNodes' | 'options'>
+	}: Pick<
+		ScopeState,
+		'decisions' | 'formattedNodes' | 'ignoredNodes' | 'options'
+	>
 ): Promise<ScopeState> {
 	const rejectedNodes = listRejectedNodes(decisions);
 
@@ -194,6 +206,7 @@ async function layOutDocument(
 		),
 		containerEdges: new Map(),
 		decisions,
+		formattedNodes,
 		fragments: new Set(accepted.map(({ node }) => node)),
 		ignoredNodes,
 		options,
@@ -211,7 +224,7 @@ async function layOutDocument(
 		},
 		state
 	);
-	alignListItemHTML(root);
+	alignListItemHTML(root, formattedNodes);
 
 	const parents = indexParents(root);
 
@@ -229,12 +242,7 @@ async function layOutDocument(
 		const layout = getInlineLayout(region, state);
 
 		try {
-			await layOutInlineHTML(
-				fragments,
-				layout,
-				options,
-				formattedHTMLNodes
-			);
+			await layOutInlineHTML(fragments, layout, options, formattedNodes);
 		} catch (error: unknown) {
 			throw new RegionLayoutError(error, [
 				{ region, problem: describeLayoutFailure(error, region) },
@@ -311,7 +319,7 @@ async function formatScopes(
 	state: ScopeState,
 	nestingIndentation = 0
 ): Promise<void> {
-	const { blockFragments, ignoredNodes, options } = state;
+	const { blockFragments, formattedNodes, ignoredNodes, options } = state;
 	state.containerEdges.set(container, layout.prefixWidth);
 
 	for (const [index, child] of container.children.entries()) {
@@ -379,7 +387,7 @@ async function formatScopes(
 				...blockLayout,
 				blockFragments,
 				children: container.children,
-				formattedNodes: formattedHTMLNodes,
+				formattedNodes,
 				ignoredNodes,
 			},
 			options
@@ -534,7 +542,10 @@ function snapshotNodes(root: AST.Node): NodeSnapshot[] {
  * Aligns a formatted HTML block with the first child of a two-child list item
  * so Prettier preserves the item’s indentation.
  */
-function alignListItemHTML(node: AST.Node): void {
+function alignListItemHTML(
+	node: AST.Node,
+	formattedNodes: WeakSet<AST.Node>
+): void {
 	const children = node.children ?? [];
 	const [first, second] = children;
 
@@ -542,7 +553,7 @@ function alignListItemHTML(node: AST.Node): void {
 		node.type === 'listItem' &&
 		children.length === 2 &&
 		second?.position &&
-		formattedHTMLNodes.has(second) &&
+		formattedNodes.has(second) &&
 		first?.position
 	) {
 		second.position = {
@@ -555,7 +566,7 @@ function alignListItemHTML(node: AST.Node): void {
 	}
 
 	for (const child of children) {
-		alignListItemHTML(child);
+		alignListItemHTML(child, formattedNodes);
 	}
 }
 
@@ -563,7 +574,10 @@ function alignListItemHTML(node: AST.Node): void {
  * Restores the nodes of a syntax tree to their recorded properties, and forgets
  * what the failed layout recorded for them.
  */
-function restoreNodes(snapshots: ReadonlyArray<NodeSnapshot>): void {
+function restoreNodes(
+	snapshots: ReadonlyArray<NodeSnapshot>,
+	formattedNodes: WeakSet<AST.Node>
+): void {
 	for (const { node, properties } of snapshots) {
 		for (const key of Object.keys(node)) {
 			// Formatting adds no properties at present, but one it added would
@@ -575,7 +589,7 @@ function restoreNodes(snapshots: ReadonlyArray<NodeSnapshot>): void {
 		}
 
 		Object.assign(node, properties);
-		formattedHTMLNodes.delete(node);
+		formattedNodes.delete(node);
 	}
 }
 
