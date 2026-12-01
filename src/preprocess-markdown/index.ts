@@ -244,6 +244,7 @@ async function checkHeadingLayouts(
 	const rejections: Array<{ problem: Rejection; region: Regions.Region }> =
 		[];
 	let printedHeadings: AST.Node[] | undefined;
+	let printedParents: Map<AST.Node, AST.Node> | undefined;
 
 	for (const region of listRegions(decisions)) {
 		if (
@@ -262,7 +263,8 @@ async function checkHeadingLayouts(
 			continue;
 		}
 
-		printedHeadings ??= [...indexParents(formattedRoot).keys()].filter(
+		printedParents ??= indexParents(formattedRoot);
+		printedHeadings ??= [...printedParents.keys()].filter(
 			({ type }) => type === 'heading'
 		);
 		const offset = printed.offsets.get(nodes[0]!)!;
@@ -271,13 +273,24 @@ async function checkHeadingLayouts(
 				position!.start.offset! <= offset &&
 				offset < position!.end.offset!
 		);
+		const containers: AST.Node[] = [];
+
+		for (
+			let parent = heading && printedParents.get(heading);
+			parent;
+			parent = printedParents.get(parent)
+		) {
+			if (parent.type === 'blockquote' || parent.type === 'listItem') {
+				containers.unshift(parent);
+			}
+		}
 
 		try {
 			await checkHeadingLayout(
 				region.node,
 				nodes,
 				heading,
-				printed,
+				{ containers, offsets: printed.offsets, text: printed.text },
 				containerEdges.get(region.container.node)!,
 				options
 			);

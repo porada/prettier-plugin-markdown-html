@@ -14,7 +14,9 @@ import {
 import isVoidTag from '../is-void-tag/index.ts';
 import removeHTMLNode from '../remove-html-node/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
-import sliceMarkdownSource from '../slice-markdown-source/index.ts';
+import sliceMarkdownSource, {
+	readLinesFromContentEdge,
+} from '../slice-markdown-source/index.ts';
 
 // Prettier’s Markdown layout of a paragraph, with the HTML it contains
 type Measurement = {
@@ -91,14 +93,22 @@ const OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
 const TAB_STOP = 4;
 
 /**
- * Checks that tags stay on one line in the printed heading. In setext headings,
- * opening tags must also match the HTML formatter’s layout.
+ * Checks the printed heading for multiline tags. In setext headings, tags must
+ * stay inline and opening tags must match the HTML formatter’s layout.
  */
 export async function checkHeadingLayout(
 	sourceHeading: AST.Node,
 	nodes: ReadonlyArray<AST.HTMLNode>,
 	printedHeading: AST.Node | undefined,
-	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string },
+	{
+		containers,
+		offsets,
+		text,
+	}: {
+		containers: ReadonlyArray<AST.Node>;
+		offsets: ReadonlyMap<AST.Node, number>;
+		text: string;
+	},
 	containerEdge: number,
 	options: ParserOptions
 ): Promise<void> {
@@ -109,6 +119,14 @@ export async function checkHeadingLayout(
 	const indexes = new Map(
 		tags.map(({ position }, index) => [position!.start.offset!, index])
 	);
+	const lines = printedHeading
+		? readLinesFromContentEdge(
+				text,
+				printedHeading,
+				containers,
+				() => Number.POSITIVE_INFINITY
+			)!
+		: [];
 	const contentEnd = text.lastIndexOf(
 		'\n',
 		(printedHeading?.position?.end.offset ?? 0) - 1
@@ -139,14 +157,30 @@ export async function checkHeadingLayout(
 			});
 		}
 
-		if (
-			printedMarker.atx !== undefined ||
-			!OPENING_TAG_PATTERN.test(node.value)
-		) {
+		if (printedMarker.atx !== undefined) {
 			continue;
 		}
 
 		const { end, start } = tag.position!;
+		const line =
+			lines[start.line - printedHeading.position!.start.line]!.text;
+		const lineEnd = text.indexOf('\n', start.offset);
+
+		// Prefix removal and indent expansion preserve the line’s suffix
+		if (
+			start.offset === lineEnd - line.trimStart().length &&
+			canInterruptParagraph(line)
+		) {
+			reportUnsafeLayout({
+				position: node.position?.start,
+				reason: 'Formatting would start an HTML block in this underlined heading.',
+			});
+		}
+
+		if (!OPENING_TAG_PATTERN.test(node.value)) {
+			continue;
+		}
+
 		const column = measureWidth(
 			getLinePrefix(text, start.offset!),
 			options

@@ -3165,6 +3165,63 @@ test.each(
 	}
 );
 
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				context: 'at the document root',
+				heading:
+					'Read the guide <br> <source> here  \nSecond line\n===\n',
+				position: '1:21',
+				printWidth: 19,
+			},
+			{
+				context: 'in a block quote inside a list item',
+				heading:
+					'- > Read the guide <br> <source> here  \n  > Second line\n  > ===\n',
+				position: '1:25',
+				printWidth: 23,
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'preserves a setext heading when its inline tag would start an HTML block $context with the `$parser` parser',
+	async ({ heading, parser, position, printWidth }) => {
+		const safeHeading = 'A heading  \n<br>  \nSecond line\n===\n';
+		const input = `${heading}\n${safeHeading}`;
+		const baseline = {
+			parser,
+			printWidth,
+			proseWrap: 'always' as const,
+			tabWidth: 2,
+		};
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const expectedOutput = await format(
+			`${heading}\n${safeHeading.replace('<br>', '<br />')}`,
+			baseline
+		);
+		const expectedNotices = [
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). Formatting would start an HTML block in this underlined heading.`,
+			],
+		];
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(warn.mock.calls).toStrictEqual(expectedNotices);
+	}
+);
+
 test.each([
 	'[guide]: /guide\n[logo]: ./logo.png\n<img src="logo.png" alt="">\n===\n',
 	'- [logo]: ./logo.png\n  <img src="logo.png" alt="">\n  ===\n',
