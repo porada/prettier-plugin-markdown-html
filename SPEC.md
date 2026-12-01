@@ -663,9 +663,13 @@ When the source of a [fragment](#formatting-scope) is exactly a `prettier-ignore
 
 If formatting an HTML block would extend it to include one of these standalone comments, the plugin rejects the block’s region, even when the comment has no target.
 
-A `prettier-ignore` comment is an HTML ignore directive when it sits inside an element that opened earlier in the same HTML block and the block’s end condition under the [GFM profile](#gfm-profile) is a blank line. The HTML formatter looks for the directive’s target only in that block, using its own rules for ignored nodes. The plugin skips corrections within the target. The usual notice rules still apply, including when a problem inside the target causes rejection. In that position, `prettier-ignore-start` and `prettier-ignore-end` are ordinary comments.
+A `prettier-ignore` comment is an HTML ignore directive when it sits inside an element that opened earlier in the same HTML block and the block’s end condition under the [GFM profile](#gfm-profile) is a blank line. In that position, `prettier-ignore-start` and `prettier-ignore-end` are ordinary comments.
 
 In any other position, the plugin rejects the smallest region containing one of the three comments. This includes a nested comment in a block that ends on the line containing a closing delimiter, such as a block that starts with `<pre>`. It also includes a top-level comment that shares its fragment with other source, even just text or whitespace. Each pass checks its own input, so the rejection recurs while the comment remains in that position. When plain Prettier drops trailing whitespace that was the fragment’s only other source, the [next pass](#rejected-regions-on-later-passes) applies the Markdown ignore rules.
+
+The HTML formatter looks for an HTML ignore directive’s target only in its own block, using its own rules for ignored nodes. The plugin skips [closing-tag corrections](#corrections) within the target. A problem inside the target can still cause rejection. For example, when `</br>` follows an ignored `<li>` with only text between the tags, the [notice](#notices) identifies the unmatched `</br>`.
+
+If an omitted closing tag leaves it unclear whether the target includes a tag that needs correction, the plugin rejects the smallest region containing that tag and reports the unclear boundary. For example, an ignored `li` can omit its closing tag before a second `li` containing `</br>`. The unmatched `</br>` prevents the HTML parser from establishing where the first item ends. An explicit `</li>` before the second item lets the plugin correct its `</br>` to `<br />`.
 
 Within an HTML block, `prettier-ignore-attribute` follows the HTML formatter’s rules for ignored attributes.
 

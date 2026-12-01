@@ -3506,6 +3506,238 @@ test('respects `prettier-ignore` comments inside HTML blocks', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first\n<li>second</br></li>\n</ul>\n',
+				tag: 'li',
+			},
+			{
+				input: '<div>\n<!-- prettier-ignore -->\n<p>first\n<p><img src="foo.png"></img></p>\n</div>\n',
+				tag: 'p',
+			},
+			{
+				input: '<dl>\n<!-- prettier-ignore -->\n<dt>first\n<dd><img src="foo.png"></img></dd>\n</dl>\n',
+				tag: 'dt',
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'rejects a block whose ignored `<$tag>` has an unclear end with the `$parser` parser',
+	async ({ input: block, parser, tag }) => {
+		const input = `${block}\nRead the guide.</br>Restart the editor.\n`;
+		const baseline = { parser, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const plainOutput = await format(input, baseline);
+		const expectedOutput = plainOutput.replace(
+			'guide.</br>Restart',
+			'guide.<br />Restart'
+		);
+		const expectedNotices = [
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). The plugin can’t tell whether a closing-tag correction would affect this ignored \`<${tag}>\` element. Add an explicit \`</${tag}>\` to mark where the ignored source ends.`,
+			],
+		];
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(warn.mock.calls).toStrictEqual(expectedNotices);
+	}
+);
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				input: '<ul>\n<!-- prettier-ignore -->\n<li   >first</li>\n<li>second</br></li>\n</ul>\n',
+				output: '<ul>\n    <!-- prettier-ignore -->\n    <li   >first</li>\n    <li>second<br /></li>\n</ul>\n',
+				position: 'after an explicit closing tag',
+			},
+			{
+				input: '<ul>\n<!-- prettier-ignore -->\n<li   >first\n<li   >second</li>\n</ul>\n',
+				output: '<ul>\n    <!-- prettier-ignore -->\n    <li   >first\n    <li>second</li>\n</ul>\n',
+				position:
+					'after an implicit close with no competing correction',
+			},
+			{
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first\n<li>second</li>\n</ul></br>\n',
+				output: '<ul>\n    <!-- prettier-ignore -->\n    <li>first\n    <li>second</li>\n</ul>\n<br />\n',
+				position: 'after the end of the enclosing element',
+			},
+			{
+				input: '<ul>\n<li>first\n<!-- prettier-ignore -->\n<li   >second\n<li>third</br></li>\n</ul>\n',
+				output: '<ul>\n    <li>\n        first\n        <!-- prettier-ignore -->\n    </li>\n    <li>second</li>\n    <li>third<br /></li>\n</ul>\n',
+				position:
+					'after a comment at the end of an implicitly closed list item',
+			},
+			{
+				input: '<div>\n<p>intro <!-- prettier-ignore -->\n<p   >first</br></p>\n</div>\n',
+				output: '<div>\n    <p>\n        intro\n        <!-- prettier-ignore -->\n    </p>\n    <p>first<br /></p>\n</div>\n',
+				position:
+					'after a comment at the end of an implicitly closed paragraph',
+			},
+			{
+				input: '<section>\n\nIntro.\n\n</section>\n<ul>\n<li>first\n<!-- prettier-ignore -->\n<li   >second\n<li>third</br></li>\n</ul>\n',
+				output: '<section>\n\nIntro.\n\n</section>\n<ul>\n    <li>\n        first\n        <!-- prettier-ignore -->\n    </li>\n    <li>second</li>\n    <li>third<br /></li>\n</ul>\n',
+				position: 'after a block begins by closing an earlier element',
+			},
+			{
+				input: '> <section><div>\n>\n> Intro.\n>\n> </div></section>\n> <div>\n> <p>intro <!-- prettier-ignore -->\n> <p   >first</br></p>\n> </div>\n',
+				output: '> <section>\n>     <div>\n>\n> Intro.\n>\n> </div>\n> </section>\n> <div>\n>     <p>\n>         intro\n>         <!-- prettier-ignore -->\n>     </p>\n>     <p>first<br /></p>\n> </div>\n',
+				position: 'after closing two earlier elements in a block quote',
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'formats HTML $position with the `$parser` parser',
+	async ({ input, output: expectedOutput, parser }) => {
+		const baseline = { parser, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+
+		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+		const output = await format(input, options);
+		const notices = [...warn.mock.calls];
+		warn.mockClear();
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual([]);
+		expect(warn.mock.calls).toStrictEqual([]);
+	}
+);
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				context: 'inside an explicitly bounded target',
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first</br></li>\n<li>second</li>\n</ul>\n',
+				position: '3:10',
+				tag: 'br',
+			},
+			{
+				context:
+					'inside an implicitly closed target before any other tag',
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first</br>\n<li>second</li>\n</ul>\n',
+				position: '3:10',
+				tag: 'br',
+			},
+			{
+				context:
+					'before another correction candidate inside the same target',
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first</br>and</br>\n<li>second</li>\n</ul>\n',
+				position: '3:10',
+				tag: 'br',
+			},
+			{
+				context:
+					'after a void opening tag inside an implicitly closed target',
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first<img src="foo.png"></img>\n<li>second</li>\n</ul>\n',
+				position: '3:29',
+				tag: 'img',
+			},
+			{
+				context: 'inside a descendant of an implicitly closed target',
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first <b>bold</br></b>\n<li>second</li>\n</ul>\n',
+				position: '3:18',
+				tag: 'br',
+			},
+			{
+				context:
+					'inside an implicitly closed target nested in another target',
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first\n<ul>\n<!-- prettier-ignore -->\n<li>inner</br>\n</ul>\n</ul>\n',
+				position: '6:10',
+				tag: 'br',
+			},
+			{
+				context: 'inside an explicit target nested in an implicit one',
+				input: '<ul>\n<!-- prettier-ignore -->\n<li>first\n<!-- prettier-ignore -->\n<span>second</br></span>\n<li>third</li>\n</ul>\n',
+				position: '5:13',
+				tag: 'br',
+			},
+			{
+				context: 'in a block that ends at a closing delimiter',
+				input: '<pre>\n<!-- prettier-ignore -->\n<li>first\n<li>second</br></li>\n</pre>\n',
+				position: '4:11',
+				tag: 'br',
+			},
+			{
+				context:
+					'after an ignore comment whose enclosing element opens in an earlier fragment',
+				input: '<div>\n\n<section>intro</section>\n<!-- prettier-ignore -->\n<p>first\n<p>second</br>\n</div>\n',
+				position: '6:10',
+				tag: 'br',
+			},
+			{
+				context:
+					'after a comment at the end of an implicitly closed list item',
+				input: '<ul>\n<li>first\n<!-- prettier-ignore -->\n<li   >second\n<li>third</br></li>\n</span>\n</ul>\n',
+				position: '6:1',
+				tag: 'span',
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'reports an unmatched closing tag $context with the `$parser` parser',
+	async ({ input, parser, position, tag }) => {
+		const baseline = { parser, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+
+		const expectedOutput = await format(input, baseline);
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+
+		expect(notices).toStrictEqual([
+			[
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). No opening \`<${tag}>\` matches this \`</${tag}>\` in the same Markdown region.`,
+			],
+		]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'reports a later misnested tag after ruling out an apparent ignore target with the `%s` parser',
+	async (parser) => {
+		const input = `<ul>
+<li>first
+<!-- prettier-ignore -->
+<li   >second
+<li>third</br></li>
+<li><p><div></div></p></li>
+</ul>
+`;
+		const baseline = { parser, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const expectedOutput = await format(input, baseline);
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(notices).toStrictEqual([
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (6:19). Prettier can’t format this HTML:\n\nUnexpected closing tag "p". It may happen when the tag has already been closed by another tag. For more info see https://www.w3.org/TR/html5/syntax.html#closing-elements-that-have-implied-end-tags',
+			],
+		]);
+	}
+);
+
 test.each([
 	['markdown', '<!-- prettier-ignore -->\n\n<div>\n\n<p>foo</p>\n</div>\n'],
 	[

@@ -103,6 +103,15 @@ function describeProblem(problem: Rejection): {
 	const { position } = problem;
 
 	switch (problem.kind) {
+		case 'ambiguous-ignore-target': {
+			const { sourceName } = problem.element.opening;
+
+			return {
+				position,
+				reason: `The plugin can’t tell whether a closing-tag correction would affect this ignored \`<${sourceName}>\` element. Add an explicit \`</${sourceName}>\` to mark where the ignored source ends.`,
+			};
+		}
+
 		case 'changed-role':
 			return {
 				position,

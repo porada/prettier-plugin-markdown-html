@@ -58,7 +58,10 @@ async function decideRegion(
 
 	const parsed = await parseRegion(region, documentRegions, verdicts);
 	const [problem] = [
-		...findTagProblems(region),
+		...findTagProblems(
+			region,
+			documentRegions.corrections.ambiguousIgnoreTargets
+		),
 		...('problem' in parsed
 			? [parsed.problem]
 			: findIgnoreCommentProblems(
@@ -78,7 +81,10 @@ async function decideRegion(
  * Finds mismatched tags, split or unsupported constructs, and elements that
  * cross a protected source boundary.
  */
-function findTagProblems(region: Regions.Region): Regions.Problem[] {
+function findTagProblems(
+	region: Regions.Region,
+	ambiguousIgnoreTargets: ReadonlySet<Regions.OpeningTag> | undefined
+): Regions.Problem[] {
 	const problems: Regions.Problem[] = [];
 	// An open raw text or `pre` element, or a construct that its HTML block
 	// leaves unfinished, takes in the closing tags of the elements open around
@@ -172,6 +178,14 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 
 		if (opening.fragment.protection !== endFragment?.protection) {
 			problems.push({ element, kind: 'crossed-protection', position });
+		}
+
+		if (ambiguousIgnoreTargets?.has(opening)) {
+			problems.push({
+				element,
+				kind: 'ambiguous-ignore-target',
+				position,
+			});
 		}
 	}
 

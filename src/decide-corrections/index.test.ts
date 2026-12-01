@@ -166,6 +166,11 @@ test('corrects nothing in elements that HTML ignore directives protect', async (
 			'<div><!-- prettier-ignore --><p><img src="foo.png"></img></p></div>\n'
 		)
 	).resolves.toStrictEqual([]);
+	await expect(
+		decideMarkdownCorrections(
+			'<div><!-- prettier-ignore --><span>foo</br>\n'
+		)
+	).resolves.toStrictEqual([]);
 });
 
 test('keeps closing tags that HTML ignore directives target directly', async () => {
