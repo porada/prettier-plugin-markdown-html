@@ -1,7 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import type { AST } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
-import { IGNORE_COMMENT_PATTERN } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import formatHTML, { checkFormattedHTML } from '../format-html/index.ts';
 import { isRawTextTag } from '../html-tags/index.ts';
@@ -13,6 +12,7 @@ import {
 	needsCompleteTagLine,
 	readTakenInHTML,
 } from '../markdown-html-blocks/index.ts';
+import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 

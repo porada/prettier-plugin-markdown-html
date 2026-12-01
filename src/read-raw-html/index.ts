@@ -1,6 +1,6 @@
 import type { ScanState } from '../scan-raw-html/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
-import { IGNORE_COMMENT_PATTERN } from '../constants/index.ts';
+import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import scanRawHTML from '../scan-raw-html/index.ts';
 import { recordHTMLBlockText } from '../slice-markdown-source/index.ts';
 
@@ -204,22 +204,6 @@ function collectProtections(
 
 		collectProtections(child, childProtection, protections);
 	}
-}
-
-/**
- * Returns the kind of Prettier ignore comment that a node holds, if any.
- */
-function getIgnoreCommentKind(
-	node: AST.Node
-): 'end' | 'next' | 'start' | undefined {
-	const match =
-		node.type === 'html'
-			? IGNORE_COMMENT_PATTERN.exec((node as AST.HTMLNode).value)
-			: null;
-
-	return match
-		? ((match[1] as 'end' | 'start' | undefined) ?? 'next')
-		: undefined;
 }
 
 /**

@@ -1,13 +1,13 @@
 import type { ParserOptions } from 'prettier';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
-import { IGNORE_COMMENT_PATTERN } from '../constants/index.ts';
 import {
 	findEndFragment,
 	isSplitForeignElement,
 } from '../find-document-regions/index.ts';
 import { isRawTextTag } from '../html-tags/index.ts';
 import { endsAtEndCondition } from '../markdown-html-blocks/index.ts';
+import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
 import { locateFragmentOffset } from '../read-raw-html/index.ts';
 import renderRegionHTML, {
 	locateHTMLOffset,

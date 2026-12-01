@@ -2,7 +2,6 @@ import type { ParserOptions } from 'prettier';
 import type { RegionDecisions, Rejection } from '../decide-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
-import { IGNORE_COMMENT_PATTERN } from '../constants/index.ts';
 import decideRegions, {
 	createRoleSentinels,
 	diagnoseFormatting,
@@ -23,6 +22,7 @@ import formatBlockHTML, {
 import formatInlineHTML, {
 	checkHeadingLayout,
 } from '../format-inline-html/index.ts';
+import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import removeHTMLNode from '../remove-html-node/index.ts';
 import { isFormatterFailure } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
@@ -907,25 +907,6 @@ function collectIgnoredNodes(root: AST.RootNode): Set<AST.Node> {
 	}
 
 	return ignoredNodes;
-}
-
-/**
- * Identifies a Prettier ignore comment as `next`, `start`, or `end`. Returns
- * `undefined` for other nodes.
- */
-function getIgnoreCommentKind(
-	node: AST.Node
-): 'end' | 'next' | 'start' | undefined {
-	const match =
-		node.type === 'html'
-			? IGNORE_COMMENT_PATTERN.exec((node as AST.HTMLNode).value)
-			: null;
-
-	if (!match) {
-		return undefined;
-	}
-
-	return (match[1] as 'end' | 'start' | undefined) ?? 'next';
 }
 
 /**
