@@ -242,6 +242,7 @@ async function createEntryOptionsFixture(
 
 			const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 				await Promise.resolve();
+
 				expect(delegatedOptions.locEnd).toBe(currentParser.locEnd);
 				expect(delegatedOptions.locStart).toBe(currentParser.locStart);
 				expect(delegatedOptions.plugins).toContain(removedPlugin);
@@ -250,6 +251,7 @@ async function createEntryOptionsFixture(
 			await expect(resolvePriorParser(options, hook)).resolves.toBe(
 				resolved
 			);
+
 			await withPriorParserOptions(options, resolved, callback);
 
 			expect(callback).toHaveBeenCalledTimes(1);
@@ -709,6 +711,7 @@ test('sets and restores prior parser location functions', async () => {
 
 	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 		await Promise.resolve();
+
 		expect(delegatedOptions.locEnd).toBe(locEnd);
 		expect(delegatedOptions.locStart).toBe(locStart);
 	});
@@ -744,6 +747,7 @@ test('restores the AST format and location functions after rejected printer prep
 	const error = new Error();
 	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 		await Promise.resolve();
+
 		expect(delegatedOptions.astFormat).toBe('mdast');
 		expect(delegatedOptions.locEnd).toBe(currentParser.locEnd);
 		expect(delegatedOptions.locStart).toBe(currentParser.locStart);
@@ -783,6 +787,7 @@ test('restores the AST format and location functions after successful printer pr
 	const originalOptions = { ...options };
 	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 		await Promise.resolve();
+
 		expect(delegatedOptions.astFormat).toBe('mdast');
 		expect(delegatedOptions.locEnd).toBe(currentParser.locEnd);
 		expect(delegatedOptions.locStart).toBe(currentParser.locStart);
@@ -867,6 +872,7 @@ test('restores parser delegation after rejected hooks', async () => {
 	const error = new Error();
 	const nextCallback = vi.fn(async (nextOptions: ParserOptions) => {
 		await Promise.resolve();
+
 		await expect(
 			resolvePriorParser(nextOptions, 'parse')
 		).resolves.toBeUndefined();
@@ -875,6 +881,7 @@ test('restores parser delegation after rejected hooks', async () => {
 	});
 	const callback = vi.fn(async (delegatedOptions: ParserOptions) => {
 		await Promise.resolve();
+
 		await expect(
 			resolvePriorParser(delegatedOptions, 'parse')
 		).resolves.toBe(next);
@@ -941,6 +948,7 @@ test.each([
 		expect(options.locEnd).toBe(locEnd);
 		expect(options.locStart).toBe(locStart);
 		expect(options.plugins).toBe(reassignedPlugins);
+
 		await verifyRestoration();
 	}
 );
@@ -970,6 +978,7 @@ test.each([
 		expect(options.locEnd).toBe(locEnd);
 		expect(options.locStart).toBe(locStart);
 		expect(options.plugins).toBe(reassignedPlugins);
+
 		await verifyRestoration();
 	}
 );
@@ -2440,6 +2449,7 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		});
 
 		expect(parse).toHaveBeenCalledTimes(1);
+
 		parse.mockClear();
 
 		const output = await format('foo\n', {
@@ -2653,6 +2663,7 @@ test.each(
 
 			expect(locEnd(heading)).toBe(native.locEnd(heading));
 			expect(locStart(heading)).toBe(native.locStart(heading));
+
 			heading.depth = 2;
 			return root;
 		});

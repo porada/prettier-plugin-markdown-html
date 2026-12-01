@@ -37,9 +37,11 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		const output = await prettier.format(TEST_MARKDOWN, configured);
 
 		expect(formatAST).toHaveBeenCalledTimes(1);
+
 		const [trial] = formatAST.mock.results;
 		assert(trial?.type === 'return');
 		const { formatted } = await trial.value;
+
 		expect(formatted).toBe(
 			expectedOutput.replace('<div>baz', '\u0001<div>baz')
 		);
@@ -87,7 +89,9 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		const options = { parser, plugins: [plugin], tabWidth: 4 };
 
 		await prettier.format(TEST_MARKDOWN, options);
+
 		expect(prepare).toHaveBeenCalledTimes(2);
+
 		const [outer, embedded] = prepare.mock.calls;
 		assert(outer && embedded);
 		const [, outerOptions] = outer;

@@ -42,6 +42,7 @@ test('finds inline fragments that the formatted document no longer reads in thei
 			`${div}<div>foo</div>\n${p}<p>bar</p>\n\nbaz ${b}<b>qux${closingB}</b>\n`
 		)
 	).resolves.toStrictEqual([]);
+
 	const changes = await findChanges(
 		`\`\`\`\n${div}<div>foo</div>\n\`\`\`\n\n${p}<p>bar</p>\n\nbaz\n\n${b}<b>\n\nqux${closingB}</b>\n`
 	);

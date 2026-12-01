@@ -213,6 +213,7 @@ test('throws the first rejection instead when `PRETTIER_DEBUG` is set', () => {
 
 test('separates an unexpected layout failure from the notice', () => {
 	const cause = new TypeError('Foo\nBar');
+
 	expect(
 		reportWithWarnings([
 			{ problem: { cause, kind: 'unsafe-layout', position: POSITION } },

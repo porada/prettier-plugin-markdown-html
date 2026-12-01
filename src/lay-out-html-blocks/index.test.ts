@@ -329,8 +329,10 @@ test('rejects an HTML block that formatting would leave open before a Markdown i
 	const { notices, output } = await formatWithNotices(input);
 
 	expect(output).toBe(input);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(output);
+
 	expect(secondOutput).toBe(output);
 
 	expect(notices).toStrictEqual(expectedNotices);
@@ -349,8 +351,10 @@ test('rejects an HTML block whose formatting would separate an attribute ignore 
 	const { notices, output } = await formatWithNotices(input);
 
 	expect(output).toBe(input);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(output);
+
 	expect(secondOutput).toBe(output);
 
 	expect(notices).toStrictEqual(expectedNotices);

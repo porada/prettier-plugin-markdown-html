@@ -1572,8 +1572,10 @@ describe('Inline HTML', () => {
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(expectedOutput);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(output, options);
+
 			expect(secondOutput).toBe(output);
 
 			expect(notices).toStrictEqual(expectedNotices);
@@ -1612,8 +1614,10 @@ describe('Inline HTML', () => {
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(expectedOutput);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(output, options);
+
 			expect(secondOutput).toBe(output);
 
 			expect(notices).toStrictEqual(expectedNotices);
@@ -1662,8 +1666,10 @@ describe('Inline HTML', () => {
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(expectedOutput);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(output, options);
+
 			expect(secondOutput).toBe(output);
 
 			expect(notices).toStrictEqual(expectedNotices);
@@ -1698,8 +1704,10 @@ describe('Inline HTML', () => {
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(expectedOutput);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(output, options);
+
 			expect(secondOutput).toBe(output);
 
 			expect(notices).toStrictEqual([]);
@@ -1735,8 +1743,10 @@ describe('Inline HTML', () => {
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(expectedOutput);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(output, options);
+
 			expect(secondOutput).toBe(output);
 
 			expect(notices).toStrictEqual(expectedNotices);
@@ -2117,8 +2127,10 @@ describe('Line Breaks', () => {
 			);
 
 			expect(output).toBe(input);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 			expect(secondOutput).toBe(output);
 
 			expect(notices).toStrictEqual(expectedNotices);
@@ -4727,8 +4739,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual(expectedNotices);
@@ -5078,8 +5092,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 			);
 
 			expect(formatted).toBe(output);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
+
 			expect(secondOutput).toBe(formatted);
 
 			expect(notices).toStrictEqual(expectedNotices);
@@ -5111,8 +5127,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 			);
 
 			expect(output).toBe(expectedOutput);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 			expect(secondOutput).toBe(output);
 
 			expect(notices).toStrictEqual(expectedNotices);
@@ -5132,8 +5150,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual([]);
@@ -5175,8 +5195,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 			);
 
 			expect(formatted).toBe(output);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
+
 			expect(secondOutput).toBe(formatted);
 
 			expect(notices).toStrictEqual(expectedNotices);
@@ -5202,8 +5224,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 			);
 
 			expect(formatted).toBe(output);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
+
 			expect(secondOutput).toBe(formatted);
 
 			expect(notices).toStrictEqual([
@@ -5227,8 +5251,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual([]);
@@ -5247,8 +5273,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual([]);
@@ -5267,8 +5295,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual([]);
@@ -5290,8 +5320,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 			);
 
 			expect(output).toBe(expectedOutput);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 			expect(secondOutput).toBe(output);
 
 			expect(notices).toStrictEqual([]);
@@ -5332,8 +5364,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual([]);
@@ -5384,8 +5418,10 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 				await formatWithNotices(input, SPEC_EXAMPLE_OPTIONS);
 
 			expect(formatted).toBe(output);
+
 			const { notices: secondNotices, output: secondOutput } =
 				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
+
 			expect(secondOutput).toBe(formatted);
 
 			expect(actualNotices).toStrictEqual(notices(positions[0]!));

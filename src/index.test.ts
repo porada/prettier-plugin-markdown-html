@@ -714,6 +714,7 @@ test('keeps bundled languages available inside embedded Markdown', async () => {
 	const options = { parser: 'markdown', plugins: [bundle] };
 
 	expect(expected).toContain('\nHELLO\n');
+
 	const output = await format(input, options);
 
 	expect(output).toBe(expected);
@@ -1684,8 +1685,10 @@ test.each(
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual(expectedNotices);
@@ -1710,8 +1713,10 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual(expectedNotices);
@@ -1753,8 +1758,10 @@ test.each(
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual([]);
@@ -1797,8 +1804,10 @@ test.each([
 		);
 
 		expect(formatted).toBe(output);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(secondOutput).toBe(formatted);
 
 		expect(notices).toStrictEqual([]);
@@ -1849,6 +1858,7 @@ test('reports plain Prettier’s error before marker characters run out when `PR
 
 	assert.instanceOf(expectedError, Error);
 	assert.instanceOf(result, Error);
+
 	expect(result.message).toBe(expectedError.message);
 });
 
@@ -1881,6 +1891,7 @@ test('reports plain Prettier’s error for fenced code in a span preserved after
 
 	assert.instanceOf(expectedError, Error);
 	assert.instanceOf(result, Error);
+
 	expect(result.message).toBe(expectedError.message);
 });
 
@@ -1929,8 +1940,10 @@ test.each([
 		);
 
 		expect(formatted).toBe(output);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(secondOutput).toBe(formatted);
 
 		expect(notices).toStrictEqual([]);
@@ -1953,12 +1966,15 @@ test('restores plain Prettier’s blank line after a link reference definition w
 	];
 
 	expect(output).toContain('[guide]: /guide\n\n</x-callout> <br>');
+
 	const { notices: actualNotices, output: formatted } =
 		await formatWithNotices(input, options);
 
 	expect(formatted).toBe(output);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(formatted, options);
+
 	expect(secondOutput).toBe(formatted);
 
 	expect(actualNotices).toStrictEqual(notices(6));
@@ -2466,8 +2482,10 @@ test.each([
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual(expectedNotices);
@@ -2507,8 +2525,10 @@ test.each([
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual(expectedNotices);
@@ -2741,8 +2761,10 @@ test.each([
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(input);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual(expectedNotices);
@@ -2766,8 +2788,10 @@ test('keeps the general notice when an inline ignore comment also protects the c
 	const { notices, output } = await formatWithNotices(input, options);
 
 	expect(output).toBe(input);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(output, options);
+
 	expect(secondOutput).toBe(output);
 
 	expect(notices).toStrictEqual(expectedNotices);
@@ -2821,8 +2845,10 @@ test.each([
 		);
 
 		expect(formatted).toBe(output);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(secondOutput).toBe(formatted);
 
 		expect(notices).toStrictEqual([]);
@@ -2889,8 +2915,10 @@ test('formats inline HTML on an indented continuation line of a genuine paragrap
 	);
 
 	expect(formatted).toBe(output);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(formatted, options);
+
 	expect(secondOutput).toBe(formatted);
 
 	expect(notices).toStrictEqual([]);
@@ -2911,8 +2939,10 @@ test('formats an indented continuation line in a block quote paragraph that does
 	);
 
 	expect(formatted).toBe(output);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(formatted, options);
+
 	expect(secondOutput).toBe(formatted);
 
 	expect(notices).toStrictEqual([]);
@@ -2934,6 +2964,7 @@ test.each([
 
 		expect(actualNotices).toStrictEqual([]);
 		expect(formatted).not.toContain("'");
+
 		const { notices, output } = await formatWithNotices(formatted, options);
 
 		expect(output).toBe(formatted);
@@ -2967,8 +2998,10 @@ test.each([
 		);
 
 		expect(formatted).toBe(output);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(secondOutput).toBe(formatted);
 
 		expect(notices).toStrictEqual([]);
@@ -3021,14 +3054,17 @@ test.each([
 		expect(plainRoot.children!.map(({ type }) => type)).toStrictEqual(
 			blocks
 		);
+
 		const { notices, output: formatted } = await formatWithNotices(
 			input,
 			options
 		);
 
 		expect(formatted).toBe(output);
+
 		const { notices: secondNotices, output: nextOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(nextOutput).toBe(secondOutput);
 
 		expect(notices).toStrictEqual(rejection);
@@ -3050,8 +3086,10 @@ test('keeps a genuine title on the line after a titleless link reference definit
 	);
 
 	expect(formatted).toBe(output);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(formatted, options);
+
 	expect(secondOutput).toBe(formatted);
 
 	expect(notices).toStrictEqual([]);
@@ -3077,8 +3115,10 @@ test('rejects a quoted paragraph after a titled link reference definition when f
 		await formatWithNotices(input, options);
 
 	expect(formatted).toBe(output);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(formatted, options);
+
 	expect(secondOutput).toBe(formatted);
 
 	expect(actualNotices).toStrictEqual(notices(2));
@@ -3175,8 +3215,10 @@ test.each<{
 			await formatWithNotices(input, options);
 
 		expect(formatted).toBe(output);
+
 		const { notices: nextNotices, output: secondOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(secondOutput).toBe(formatted);
 
 		expect(actualNotices).toStrictEqual(notices);
@@ -3211,8 +3253,10 @@ test.each([
 		);
 
 		expect(formatted).toBe(output);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(secondOutput).toBe(formatted);
 
 		expect(notices).toStrictEqual([]);
@@ -3286,8 +3330,10 @@ test.each([
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual(expectedNotices);
@@ -3330,8 +3376,10 @@ test.each(
 		);
 
 		expect(formatted).toBe(output);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(secondOutput).toBe(formatted);
 
 		expect(notices).toStrictEqual([]);
@@ -3442,8 +3490,10 @@ test.each([
 		);
 
 		expect(formatted).toBe(output);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(formatted, options);
+
 		expect(secondOutput).toBe(formatted);
 
 		expect(notices).toStrictEqual([]);
@@ -3485,8 +3535,10 @@ test.each([
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedResult.output);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual(expectedResult.notices);
@@ -3527,8 +3579,10 @@ test.each([
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
+
 		const { notices: secondNotices, output: secondOutput } =
 			await formatWithNotices(output, options);
+
 		expect(secondOutput).toBe(output);
 
 		expect(notices).toStrictEqual([]);
@@ -3563,8 +3617,10 @@ test('reads HTML on a lazy continuation line as text of the paragraph it continu
 	const { notices, output } = await formatWithNotices(input, options);
 
 	expect(output).toBe(expectedOutput);
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(output, options);
+
 	expect(secondOutput).toBe(output);
 
 	expect(notices).toStrictEqual([]);
@@ -3583,8 +3639,10 @@ test('rejects an unclosed tag on a lazy continuation line only for its tag match
 	);
 
 	expect(output).toBe('1. bar\n   <span>\n\n- [ ] task\n');
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(output, options);
+
 	expect(secondOutput).toBe(output);
 
 	expect(notices).toStrictEqual([
@@ -3635,8 +3693,10 @@ test('keeps plain Prettier’s indentation for indented code after a nested list
 	const { notices, output } = await formatWithNotices(input, options);
 
 	expect(output).toBe(await format(input, plainOptions));
+
 	const { notices: secondNotices, output: secondOutput } =
 		await formatWithNotices(output, options);
+
 	expect(secondOutput).toBe(await format(output, plainOptions));
 
 	expect(notices).toStrictEqual([]);
@@ -4828,6 +4888,7 @@ test.each([
 		}
 
 		assert.instanceOf(result, Error);
+
 		expect(result.cause).toBe(error);
 		expect(result.message).toBe(
 			'[prettier-plugin-markdown-html] `PRETTIER_DEBUG` stopped formatting (1:5). Prettier can’t format this HTML:\n\nCannot format the embedded attribute'
