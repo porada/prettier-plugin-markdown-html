@@ -128,6 +128,38 @@ test('locates identical fragments by their own sentinels', async () => {
 	).toStrictEqual([{ column: 1, line: 3, offset: 5 }]);
 });
 
+test('distinguishes a terminating line feed from Markdown absorbed by an HTML block', async () => {
+	const decisions = await decideMarkdown(
+		'<pre title="First line\nSecond line">Open</pre>\n'
+	);
+	const sentinels = createRoleSentinels(decisions);
+	const [node, sentinel] = [...sentinels][0]!;
+	const formatted =
+		'<pre\n    title="First line\nSecond line"\n>\nOpen</pre\n>';
+	node.value = formatted;
+
+	const locate = (suffix: string) =>
+		locateRoleSentinels(`${sentinel}${formatted}${suffix}`, sentinels);
+	const atEnd = locate('\n');
+	const followedByText = locate('\nx\n');
+
+	const endChanges = findChangedBlocks(
+		decisions,
+		await parseMarkdown(atEnd.text),
+		atEnd
+	);
+	const textChanges = findChangedBlocks(
+		decisions,
+		await parseMarkdown(followedByText.text),
+		followedByText
+	);
+
+	expect(endChanges).toStrictEqual([]);
+	expect(textChanges.map(({ problem }) => problem)).toStrictEqual([
+		{ kind: 'open-block', position: { column: 1, line: 1, offset: 0 } },
+	]);
+});
+
 test('finds HTML blocks that the formatted document no longer reads with the same lines in the same container', async () => {
 	const decisions = await decideMarkdown(
 		'- foo\n\n  <div>bar</div>\n\n- <p>baz</p>\n'
@@ -162,6 +194,14 @@ test('finds HTML blocks that the formatted document no longer reads with the sam
 		)
 	).resolves.toStrictEqual([[3, 'open-block']]);
 	await expect(
+		findChanges(
+			`- foo\n\n  ${div}<div>bar</div>\n  qux\n\n${p}<p>baz</p>\n`
+		)
+	).resolves.toStrictEqual([
+		[3, 'open-block'],
+		[5, 'moved-block'],
+	]);
+	await expect(
 		findChanges(`- foo\n\n  ${div}<div>bar</div>\n- ${p}<p>baz</p>\n`)
 	).resolves.toStrictEqual([]);
 });
@@ -170,16 +210,45 @@ test('reports the first HTML block of a region that the formatted document no lo
 	const decisions = await decideMarkdown('<div>\n\n<p>foo</p>\n\n</div>\n');
 	const sentinels = createRoleSentinels(decisions);
 	const [opening, p, closing] = [...sentinels.values()];
-	const located = locateRoleSentinels(
-		`   ${opening}<div>\n\n${p}<p>foo</p>\n\n${closing}</div>\nbar\n`,
-		sentinels
-	);
+	const printed = `   ${opening}<div>\n\n${p}<p>foo</p>\n\n${closing}</div>\nbar\n`;
 
-	expect(
-		findChangedBlocks(
+	const findChanges = async (text: string) => {
+		const located = locateRoleSentinels(text, sentinels);
+		return findChangedBlocks(
 			decisions,
 			await parseMarkdown(located.text),
 			located
-		).map(({ problem, region }) => [region.position.line, problem.kind])
-	).toStrictEqual([[1, 'reindented-block']]);
+		).map(({ problem, region }) => [region.position.line, problem.kind]);
+	};
+
+	await expect(findChanges(printed)).resolves.toStrictEqual([
+		[1, 'reindented-block'],
+	]);
+	await expect(
+		findChanges(printed.replace(closing!, ''))
+	).resolves.toStrictEqual([[1, 'reindented-block']]);
+});
+
+test('defers a block absorbed by a split fragment and reports independently moved blocks', async () => {
+	const input =
+		'- <!-- a --><div>foo</div>\n  - <p>nested</p>\n\n- <p>independent</p>\n';
+	const decisions = await decideMarkdown(input);
+	const sentinels = createRoleSentinels(decisions);
+	const [outer, nested, independent] = [...sentinels];
+	const value =
+		'<!-- a -->\n<div onclick="md`# Heading\n\n<div>Text</div>`">foo</div>';
+	outer![0].value = value;
+	const printed = `- ${outer![1]}${value.replaceAll('\n', '\n  ')}\n    - ${nested![1]}<p>nested</p>\n\n${independent![1]}<p>independent</p>\n`;
+	const located = locateRoleSentinels(printed, sentinels);
+
+	const changes = findChangedBlocks(
+		decisions,
+		await parseMarkdown(located.text),
+		located
+	);
+
+	expect(changes.map(({ problem }) => problem)).toStrictEqual([
+		{ kind: 'split-block', position: { column: 3, line: 1, offset: 2 } },
+		{ kind: 'moved-block', position: { column: 3, line: 4, offset: 48 } },
+	]);
 });

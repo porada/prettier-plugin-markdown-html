@@ -721,7 +721,7 @@ function checkHTMLBlocks(
 			position: node.position?.start,
 			// A block still forms, but its end condition has changed
 			reason: isOnlyLeftOpen
-				? /* v8 ignore next -- @preserve */ 'After formatting, this HTML block would remain open in GitHub Flavored Markdown and include the Markdown that follows.'
+				? /* v8 ignore next -- @preserve */ 'After formatting, this HTML block would remain open in GitHub Flavored Markdown.'
 				: 'After formatting, GitHub Flavored Markdown would no longer recognize this as an HTML block, and some of its content would be interpreted as Markdown.',
 		});
 	}

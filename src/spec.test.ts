@@ -3100,6 +3100,100 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 		}
 	);
 
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'formats a nested HTML block after the outer region stops absorbing it with the `%s` parser',
+		async (parser) => {
+			const input =
+				'- <div>\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain.replaceAll('<p   >', '<p>');
+			const notice =
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (5:3). Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.';
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'keeps nested Markdown after successive HTML blocks with the `%s` parser',
+		async (parser) => {
+			const input = `- <div>
+
+  text
+
+  <!-- a --></div>
+  <!-- b --><span   >x</span>
+  - nested
+
+- <p   >item 2</p>
+`;
+			const expectedOutput = `- <div>
+
+    text
+
+  <!-- a --> </div>
+  <!-- b --><span   >x</span>
+    - nested
+
+- <p>item 2</p>
+`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const notice =
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (6:3). Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.';
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'retries a nested HTML block when separate fragments of the outer region split and absorb it with the `%s` parser',
+		async (parser) => {
+			const input =
+				'- <div onclick="md`# Heading\n  <div>Text</div>`">\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain.replaceAll('<p   >', '<p>');
+			const notice =
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). Markdown would treat a blank line in the formatted HTML as a separator between HTML blocks.';
+			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+			onTestFinished(() => {
+				warn.mockRestore();
+			});
+
+			const output = await format(input, options);
+			const firstPassNotices = [...warn.mock.calls];
+			warn.mockClear();
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(firstPassNotices).toStrictEqual([[notice]]);
+			expect(warn.mock.calls).toStrictEqual([[notice]]);
+		}
+	);
+
 	test.each([
 		{
 			context: 'a declaration',

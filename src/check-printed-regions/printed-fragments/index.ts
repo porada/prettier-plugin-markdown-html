@@ -239,26 +239,26 @@ export function findChangedBlocks(
 	const fragments = listCheckedFragments(decisions).filter(
 		({ isBlock }) => isBlock
 	);
+	const absorbedAfter = new Map<AST.Node, number>();
 	const problems = new Map<Regions.Region, Rejection>();
 
 	for (const fragment of fragments) {
 		const region = findFragmentRegion(decisions, fragment);
 		const offset = offsets.get(fragment.node);
-
-		if (problems.has(region)) {
-			continue;
-		}
+		const hasProblem = problems.has(region);
 
 		/* v8 ignore start -- @preserve */
 		const position = locateFragment(decisions, fragment) ?? region.position;
 		/* v8 ignore stop -- @preserve */
 
 		if (offset === undefined) {
-			problems.set(region, { kind: 'changed-role', position });
+			if (!hasProblem) {
+				problems.set(region, { kind: 'changed-role', position });
+			}
 			continue;
 		}
 
-		// The fragment’s value prints one line for each of its own
+		// Each line of the fragment occupies one line in the trial print
 		const lines = fragment.node.value.split('\n');
 		let end = offset - 1;
 
@@ -280,11 +280,45 @@ export function findChangedBlocks(
 				node.position!.start.offset! <= offset &&
 				offset < node.position!.end.offset!
 		);
+
+		// The fragment’s own role becomes visible on the next trial, after the
+		// block that absorbed it falls back
+		if (
+			first &&
+			offset > (absorbedAfter.get(first.node) ?? Number.POSITIVE_INFINITY)
+		) {
+			continue;
+		}
+
 		const last = blocks.find(
 			({ node }) =>
 				node.position!.start.offset! < end &&
 				end <= node.position!.end.offset!
 		);
+		const next = fragments.find(
+			(candidate) =>
+				candidate.container === fragment.container &&
+				candidate.index === fragment.index + 1
+		);
+		const nextOffset = next && offsets.get(next.node);
+		const nextLineEnd = text.indexOf('\n', end + 1);
+		const continuesIntoNext =
+			nextOffset !== undefined &&
+			nextOffset > end &&
+			(nextLineEnd === -1 || nextOffset <= nextLineEnd);
+		// The parsed block can include the line feed that ends this fragment
+		const extendsPastFragment =
+			last !== undefined && last.node.position!.end.offset! > end + 1;
+
+		// Defer checks on absorbed fragments even if an earlier problem already
+		// requires this region to fall back
+		if (extendsPastFragment && !continuesIntoNext) {
+			absorbedAfter.set(last.node, end);
+		}
+
+		if (hasProblem) {
+			continue;
+		}
 
 		if (
 			!first ||
@@ -335,22 +369,11 @@ export function findChangedBlocks(
 			continue;
 		}
 
-		const next = fragments.find(
-			(candidate) =>
-				candidate.container === fragment.container &&
-				candidate.index === fragment.index + 1
-		);
-		const nextOffset = next && offsets.get(next.node);
-		const nextLineEnd = text.indexOf('\n', end + 1);
-		const continuesIntoNext =
-			nextOffset !== undefined &&
-			nextOffset > end &&
-			(nextLineEnd === -1 || nextOffset <= nextLineEnd);
 		const following = last.parent.children![last.index + 1];
 
 		if (
 			!continuesIntoNext &&
-			(last.node.position!.end.offset! > end ||
+			(extendsPastFragment ||
 				(endsInContinuingBlock(fragment.node.value) &&
 					following?.position?.start.line ===
 						last.node.position!.end.line + 1))
