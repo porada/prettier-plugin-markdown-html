@@ -7,7 +7,6 @@ import {
 	isRawTextTag,
 	isVoidTag,
 } from '../html-tags/index.ts';
-import { locateFragmentOffset } from '../read-raw-html/index.ts';
 
 // A custom element added after an HTML block’s content, whose ancestors in
 // Prettier’s parse are the elements still open at the block’s end. The parse
@@ -19,13 +18,6 @@ const UNKNOWN_POINT: Regions.Location['position'] = {
 	column: 1,
 	line: 1,
 	offset: 0,
-};
-
-type BlockAncestors = Map<Regions.Fragment, ReadonlyArray<Regions.Element>>;
-
-type BlockInspection = {
-	candidateParents: Map<Regions.ClosingTag, Regions.Element | undefined>;
-	end: number;
 };
 
 type Matching = {
@@ -42,8 +34,7 @@ type Matching = {
  */
 export default async function findDocumentRegions(
 	document: Regions.Document,
-	corrections: Regions.Corrections = {},
-	blockAncestors?: BlockAncestors
+	corrections: Regions.Corrections = {}
 ): Promise<Regions.DocumentRegions> {
 	return {
 		corrections,
@@ -53,8 +44,7 @@ export default async function findDocumentRegions(
 			undefined,
 			[],
 			document,
-			corrections,
-			blockAncestors
+			corrections
 		),
 	};
 }
@@ -74,38 +64,6 @@ export function findEndFragment(
 }
 
 /**
- * Finds where an element’s source ends: after the closing tag that ends it, at
- * the end of its HTML block when Prettier’s parser closes it there, at its
- * opening tag when it has no content, or at the end of its container.
- */
-export function findElementEnd(
-	element: Regions.Element,
-	document: Regions.Document
-): number {
-	const { end, endTag, opening } = element;
-
-	if (endTag) {
-		return locateFragmentOffset(document, endTag.fragment, endTag.end)
-			.offset!;
-	}
-
-	if (end === 'implicit') {
-		return opening.fragment.node.position!.end.offset!;
-	}
-
-	if (end === 'opening-tag') {
-		return locateFragmentOffset(document, opening.fragment, opening.end)
-			.offset!;
-	}
-
-	const { container } = opening.fragment;
-
-	return container.kind === 'root'
-		? document.source.length
-		: container.node.position!.end.offset!;
-}
-
-/**
  * Pairs raw tags across a container’s HTML blocks or within one sequence of
  * inline fragments. Enclosing raw elements provide context but cannot pair with
  * those tags. Corrections can change which closing tags participate.
@@ -113,8 +71,7 @@ export function findElementEnd(
 export async function matchRawTags(
 	fragments: ReadonlyArray<Regions.Fragment>,
 	corrections: Regions.Corrections = {},
-	ancestors: ReadonlyArray<Regions.Element> = [],
-	inspection?: BlockInspection
+	ancestors: ReadonlyArray<Regions.Element> = []
 ): Promise<Matching> {
 	const elements: Regions.Element[] = [];
 	const openElementsAfter: Matching['openElementsAfter'] = [];
@@ -129,14 +86,9 @@ export async function matchRawTags(
 
 	for (const fragment of fragments) {
 		const context = [...ancestors, ...openElements];
-		const end = inspection?.end ?? fragment.node.value.length;
 		let hasUnfinishedToken = false;
 
 		for (const token of fragment.tokens) {
-			if (token.start >= end) {
-				break;
-			}
-
 			if (token.kind === 'opening-tag') {
 				const parent = openElements.at(-1) ?? ancestors.at(-1);
 				const isForeign =
@@ -206,17 +158,15 @@ export async function matchRawTags(
 		// A block that ends inside an opaque construct has no complete reading
 		if (
 			fragment.isBlock &&
-			(inspection !== undefined ||
-				unpairedElements.some(
-					({ opening }) => opening.fragment === fragment
-				)) &&
+			unpairedElements.some(
+				({ opening }) => opening.fragment === fragment
+			) &&
 			!hasUnfinishedToken
 		) {
 			openElements = await readBlockStructure(fragment, {
 				context,
 				corrections,
 				elements,
-				inspection,
 				openElements,
 				unpairedElements,
 			});
@@ -250,7 +200,6 @@ async function readBlockStructure(
 		context,
 		corrections,
 		elements,
-		inspection,
 		openElements,
 		unpairedElements,
 	}: {
@@ -258,14 +207,11 @@ async function readBlockStructure(
 		context: ReadonlyArray<Regions.Element>;
 		corrections: Regions.Corrections;
 		elements: ReadonlyArray<Regions.Element>;
-		inspection?: BlockInspection;
 		openElements: ReadonlyArray<Regions.Element>;
 		unpairedElements: Regions.Element[];
 	}
 ): Promise<Regions.Element[]> {
 	const { value } = fragment.node;
-	const candidateOffsets = new Map<number, Regions.ClosingTag>();
-	const commentsByOffset = new Map<number, Regions.OpaqueSource>();
 	const elementsByOffset = new Map<number, Regions.Element>();
 	const blockElements = new Map(
 		elements
@@ -282,13 +228,8 @@ async function readBlockStructure(
 	let offset = 0;
 	// Closing tag offsets for self-closing elements in the parsed HTML
 	const selfClosedTagOffsets = new Set<number>();
-	const end = inspection?.end ?? value.length;
 
 	for (const token of fragment.tokens) {
-		if (token.start >= end) {
-			break;
-		}
-
 		const replacement =
 			token.kind === 'closing-tag'
 				? corrections.closingTags?.get(token)
@@ -310,24 +251,14 @@ async function readBlockStructure(
 				html.length + token.start - offset,
 				blockElements.get(token)!
 			);
-		} else if (token.kind === 'opaque') {
-			commentsByOffset.set(html.length + token.start - offset, token);
 		} else if (token.kind === 'closing-tag' && replacement !== undefined) {
 			html += value.slice(offset, token.start);
-
-			if (inspection) {
-				// The comment identifies the tag’s parent in the parsed tree
-				// even when the tentative correction removes the tag
-				candidateOffsets.set(html.length, token);
-				html += '<!---->';
-			}
-
 			html += replacement;
 			offset = token.end;
 		}
 	}
 
-	html += value.slice(offset, end);
+	html += value.slice(offset);
 
 	const markerOffset = html.length;
 	let root: NativeHTMLNode;
@@ -355,21 +286,9 @@ async function readBlockStructure(
 		parent: Regions.Element | undefined,
 		path: ReadonlyArray<Regions.Element>
 	): void => {
-		let precedingComment: Regions.Element['precedingComment'] = false;
-
 		// The root and elements always have children
 		for (const child of node.children!) {
 			const start = child.sourceSpan.start.offset;
-
-			if (child.kind === 'comment') {
-				const candidate = candidateOffsets.get(start);
-
-				if (candidate) {
-					inspection!.candidateParents.set(candidate, parent);
-				}
-
-				precedingComment = commentsByOffset.get(start);
-			}
 
 			if (child.kind !== 'element') {
 				continue;
@@ -392,7 +311,6 @@ async function readBlockStructure(
 
 			if (element.opening.fragment === fragment) {
 				element.parent = parent;
-				element.precedingComment = precedingComment;
 
 				if (
 					child.endSourceSpan &&
@@ -403,7 +321,6 @@ async function readBlockStructure(
 			}
 
 			visit(child, element, [...path, element]);
-			precedingComment = false;
 		}
 	};
 
@@ -446,8 +363,7 @@ async function findContainerRegions(
 	enclosing: Regions.Region | undefined,
 	ancestors: ReadonlyArray<Regions.Element>,
 	document: Regions.Document,
-	corrections: Regions.Corrections,
-	blockAncestors?: BlockAncestors
+	corrections: Regions.Corrections
 ): Promise<Regions.Region[]> {
 	const children = container.node.children ?? [];
 	const matching = await matchRawTags(
@@ -542,10 +458,6 @@ async function findContainerRegions(
 
 	// Each HTML block belongs to the smallest run around it
 	for (const fragment of container.blocks) {
-		if (blockAncestors?.has(fragment)) {
-			blockAncestors.set(fragment, findAncestors(fragment.index));
-		}
-
 		const region = getRunRegion(fragment.index);
 
 		region.fragments.push(fragment);
@@ -647,8 +559,7 @@ async function findContainerRegions(
 			parent ?? enclosing,
 			findAncestors(nested.index!),
 			document,
-			corrections,
-			blockAncestors
+			corrections
 		)) {
 			(parent?.regions ?? outerRegions).push(region);
 		}

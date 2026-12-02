@@ -14,7 +14,7 @@ The two [corrections](../SPEC.md#corrections) act on a single closing token. Clo
 
 ### Ignore Directives
 
-Formatting can move an ignore comment from beside a tag into a fragment of its own. Even inside an open element, the comment can land outside its HTML block if the formatter breaks the line between the block’s closing delimiter and the comment. On the next pass, `prettier-ignore` can protect a different node, and `prettier-ignore-start` or `prettier-ignore-end` can open or close a Markdown range that the first pass did not recognize. Trial prints repeatedly missed these changes. Using only the [comment’s position in the source](../SPEC.md#ignore-directives) also rejects regions where the formatter would leave the comment in place. No real document or user report has shown a need for a directive in the rejected positions.
+Formatting can move an embedded ignore comment into a Markdown block of its own. On the next pass it can protect a different node, start a range, or end one. A trial print alone can miss this when a line break separates a block’s closing delimiter from the comment. The [ignore rules](../SPEC.md#ignore-directives) therefore distinguish comments by where they occur in the input.
 
 ### Plain Prettier Baseline
 

@@ -4888,23 +4888,34 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		}
 	);
 
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'leaves an HTML block with an embedded ignore comment unchanged with the `%s` parser',
+		async (parser) => {
+			const input = `<div class='download'><!-- prettier-ignore --><a href='app.zip'>Download</a></div>
+
+Read the <a href='guide.md'>setup guide</a>.
+`;
+			const expectedOutput = `<div class='download'><!-- prettier-ignore --><a href='app.zip'>Download</a></div>
+
+Read the <a href="guide.md">setup guide</a>.
+`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+
+			const secondPass = await formatWithNotices(output, options);
+
+			expect(secondPass.output).toBe(output);
+			expect(notices).toStrictEqual([]);
+			expect(secondPass.notices).toStrictEqual([]);
+		}
+	);
+
 	test('keeps the closing tags of custom elements that ignore directives protect', async () => {
 		const input =
 			'<!-- prettier-ignore -->\n<Foo-Bar   >\n\nbaz\n\n</Foo-Bar>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('keeps the closing tags of elements with uppercase names that HTML ignore directives protect', async () => {
-		const input =
-			'<!-- prettier-ignore -->\n<div>\n<!-- prettier-ignore -->\n<DIV>\n\nfoo\n\n</DIV>\n</div>\n';
 
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -5047,104 +5058,6 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		);
 	});
 
-	test('rejects uppercase opening tags that Prettier lowercases after HTML ignore directives without whitespace', async () => {
-		const input =
-			'<div><!-- prettier-ignore --><SPAN   >foo</SPAN></div>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('rejects uppercase opening tags that Prettier lowercases after HTML ignore directives without whitespace beside identical protected tags', async () => {
-		const input =
-			'<div><!-- prettier-ignore --><SPAN   >foo</SPAN><!-- prettier-ignore --> <SPAN   >bar</SPAN></div>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('rejects uppercase opening tags that Prettier lowercases after HTML ignore directives without whitespace beside copies in comments', async () => {
-		const input =
-			'<div><!-- prettier-ignore --><SPAN   >foo</SPAN><!-- <SPAN   > --></div>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('keeps uppercase opening tags in preformatted content after HTML ignore directives without whitespace beside lowercase copies', async () => {
-		const input =
-			'<pre><!-- prettier-ignore --><SPAN   >foo</SPAN></pre>\n\n<div><!-- prettier-ignore --><span   >bar</span></div>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('rejects uppercase opening tags that Prettier lowercases after HTML ignore directives without whitespace beside copies in attributes', async () => {
-		const input =
-			'<div class="<!-- prettier-ignore --><span   >"><!-- prettier-ignore --><SPAN   >foo</SPAN></div>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('keeps uppercase opening tags in preformatted content after HTML ignore directives without whitespace beside Markdown-ignored copies', async () => {
-		const input =
-			'<!-- prettier-ignore -->\n<div><!-- prettier-ignore --><SPAN   >foo</SPAN></div>\n\n<pre><!-- prettier-ignore --><SPAN   >bar</SPAN></pre>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('keeps uppercase opening tags in preformatted content after HTML ignore directives without whitespace beside protected inline closing tags', async () => {
-		const input =
-			'- <!-- prettier-ignore -->\n  <!-- foo --><SPAN>\n  <!-- prettier-ignore -->\n  bar </SPAN>\n  <pre><!-- prettier-ignore --><B   >baz</B></pre>\n';
-		const expectedOutput =
-			'- <!-- prettier-ignore -->\n  <!-- foo --><SPAN>\n  <!-- prettier-ignore -->\n    bar </SPAN>\n  <pre><!-- prettier-ignore --><B   >baz</B></pre>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
 	test('rejects closing tags beside ignored preformatted content for elements that inline HTML opens', async () => {
 		const input =
 			'- foo <SPAN>\n  <div   >bar</div>\n  </SPAN>\n  <pre><!-- prettier-ignore --><B   >baz</B></pre>\n';
@@ -5156,72 +5069,6 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
 		expect(output).toBe(expectedOutput);
-	});
-
-	test('rejects uppercase opening tags that Prettier lowercases after HTML ignore directives without whitespace when it breaks the line after them', async () => {
-		const input = `<div><!-- prettier-ignore --><SPAN   >foo</SPAN><b>${'bar '.repeat(20)}</b></div>\n`;
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('rejects uppercase opening tags that Prettier lowercases after HTML ignore directives without whitespace beside renamed copies in attributes', async () => {
-		const input =
-			'<div class="<!-- prettier-ignore --><span   >foo</SPAN>"><!-- prettier-ignore --><SPAN   >foo</SPAN></div>\n';
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('keeps void elements that Prettier lowercases after HTML ignore directives without whitespace beside protected uppercase elements', async () => {
-		const input =
-			'<div><!-- prettier-ignore --><IMG   src="foo"><section><!-- prettier-ignore --><DIV   >bar</DIV></section></div>\n';
-		const expectedOutput =
-			'<div>\n    <!-- prettier-ignore --><img   src="foo">\n    <section>\n        <!-- prettier-ignore -->\n        <DIV   >bar</DIV>\n    </section>\n</div>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('rejects uppercase opening tags that Prettier lowercases after HTML ignore directives without whitespace after self-closing preformatted elements', async () => {
-		const input =
-			'<div><pre /><!-- prettier-ignore --><SPAN   >foo</SPAN></div>\n';
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('keeps void elements that Prettier lowercases after HTML ignore directives without whitespace beside protected uppercase elements in preformatted content', async () => {
-		const input =
-			'<div><pre><!-- prettier-ignore --><SPAN   >foo</SPAN></pre><!-- prettier-ignore --><IMG   src="bar"></div>\n';
-		const expectedOutput =
-			'<div>\n    <pre><!-- prettier-ignore --><SPAN   >foo</SPAN></pre>\n    <!-- prettier-ignore --><img   src="bar">\n</div>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
 	});
 
 	test('keeps omitted closing tags of elements that range ignore directives protect before closing tags', async () => {
@@ -5372,7 +5219,7 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 			output: '| foo | bar <!-- prettier-ignore --> |\n| --- | ---------------------------- |\n\n<div>baz</div>\n',
 		},
 	])(
-		'stops the reach of HTML ignore directives at the end of headings and table cells',
+		'formats an HTML block after a heading or table cell containing an ignore comment',
 		async ({ input, output: expectedOutput }) => {
 			const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
@@ -5383,7 +5230,7 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		}
 	);
 
-	test('stops the reach of HTML ignore directives that paragraph content follows', async () => {
+	test('formats emphasis containing an ignore comment and the following HTML block', async () => {
 		const input =
 			"See *foo <!-- prettier-ignore -->*\n\n<DIV class='bar'>baz</DIV>\n";
 		const expectedOutput =
@@ -5551,99 +5398,38 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 
 	test.each([
 		{
-			context:
-				'that share a block quote’s HTML block with later elements',
-			input: "> <!--\n> prettier-ignore\n> --><div class='a'>x</div><div class='b'>\n>\n> text\n>\n> </div>\n",
-			output: "> <!--\n> prettier-ignore\n> --><div class='a'>x</div><div class='b'>\n>\n> text\n>\n> </div>\n",
-			position: '1:3',
-		},
-		{
 			context: 'that start a range beside other elements',
 			input: "<pre>a</pre><!-- prettier-ignore-start --><div class='b'>b</div>\n\n<div>\n<p class='c'>c</p>\n\n<!-- prettier-ignore-end -->\n\n</div>\n",
 			output: '<pre>a</pre><!-- prettier-ignore-start --><div class=\'b\'>b</div>\n\n<div>\n    <p class="c">c</p>\n\n<!-- prettier-ignore-end -->\n\n</div>\n',
-			position: '1:13',
 		},
 		{
 			context: 'that end a range beside other elements',
 			input: "<!-- prettier-ignore-start -->\n\n<div   class='a'>x</div>\n\n<pre>x</pre><!-- prettier-ignore-end -->\n\n<div   class='z'>z</div>\n",
 			output: '<!-- prettier-ignore-start -->\n\n<div class="a">x</div>\n\n<pre>x</pre><!-- prettier-ignore-end -->\n\n<div class="z">z</div>\n',
-			position: '5:13',
 		},
 		{
-			context: 'before elements on the same line',
-			input: "<!-- prettier-ignore --><div   class='a'>x</div>\n",
-			output: "<!-- prettier-ignore --><div   class='a'>x</div>\n",
-			position: '1:1',
-		},
-		{
-			context: 'on lines of their own between elements of one HTML block',
-			input: "<div   class='a'>x</div>\n<!-- prettier-ignore -->\n<div   class='b'>y</div>\n",
-			output: "<div   class='a'>x</div>\n<!-- prettier-ignore -->\n<div   class='b'>y</div>\n",
-			position: '2:1',
-		},
-		{
-			context: 'before text in their HTML block',
-			input: '<!-- prettier-ignore -->Install with <code>npm</code>.\n',
-			output: '<!-- prettier-ignore -->Install with <code>npm</code>.\n',
-			position: '1:1',
-		},
-		{
-			context: 'inside elements that open in an earlier HTML block',
-			input: "<div>\n\n<!-- prettier-ignore --><p   class='x'>y</p>\n\n</div>\n",
-			output: "<div>\n\n<!-- prettier-ignore --><p   class='x'>y</p>\n\n</div>\n",
-			position: '3:1',
-		},
-		{
-			context:
-				'inside elements in an HTML block that starts with preformatted text',
-			input: "<pre>Install</pre><div><!-- prettier-ignore --><p   class='x'>y</p></div>\n",
-			output: "<pre>Install</pre><div><!-- prettier-ignore --><p   class='x'>y</p></div>\n",
-			position: '1:24',
-		},
-		{
-			context:
-				'inside elements in an HTML block that starts with a comment',
-			input: "<!-- note --><div><!-- prettier-ignore --><p   class='x'>y</p></div>\n",
-			output: "<!-- note --><div><!-- prettier-ignore --><p   class='x'>y</p></div>\n",
-			position: '1:19',
-		},
-		{
-			context:
-				'that open a range inside elements in an HTML block that starts with a comment',
+			context: 'inside an HTML block that ends with a closing delimiter',
 			input: "<!-- note --><div><!-- prettier-ignore-start --><p   class='x'>y</p><!-- prettier-ignore-end --></div>\n",
 			output: "<!-- note --><div><!-- prettier-ignore-start --><p   class='x'>y</p><!-- prettier-ignore-end --></div>\n",
-			position: '1:19',
-		},
-		{
-			context:
-				'that formatting would move past the end of an HTML block that starts with a comment',
-			input: '<!-- note --><span> <!-- prettier-ignore -->\n\n<p>Install</p>\n\n</span>\n',
-			output: '<!-- note --><span> <!-- prettier-ignore -->\n\n<p>Install</p>\n\n</span>\n',
-			position: '1:21',
 		},
 	])(
-		'rejects ignore comments $context',
-		async ({ input, output, position }) => {
-			const expectedNotices = [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). Formatting could change what this ignore comment protects. Put the comment in its own HTML block with no extra indentation or trailing whitespace. Keep any list or block quote prefix. If the comment follows an element, leave a blank line between them. In an HTML block that runs to a blank line, you can also use \`prettier-ignore\` inside an element that opens in that block.`,
-				],
-			];
-
-			const { notices, output: formatted } = await formatWithNotices(
+		'rejects range comments $context',
+		async ({ input, output: expectedOutput }) => {
+			const { notices, output } = await formatWithNotices(
 				input,
 				SPEC_EXAMPLE_OPTIONS
 			);
 
-			expect(formatted).toBe(output);
+			expect(output).toBe(expectedOutput);
 
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
+			const secondPass = await formatWithNotices(
+				output,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
-			expect(secondOutput).toBe(formatted);
-
-			expect(notices).toStrictEqual(expectedNotices);
-			expect(secondNotices).toStrictEqual(expectedNotices);
+			expect(secondPass.output).toBe(output);
+			expect(notices).toHaveLength(1);
+			expect(secondPass.notices).toHaveLength(1);
 		}
 	);
 
@@ -5704,90 +5490,11 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		expect(secondNotices).toStrictEqual([]);
 	});
 
-	test.each([
-		{
-			context: 'a block quote’s `<pre>` block',
-			input: "> \t<pre class='foo'>\n> <!-- prettier-ignore -->\n> <code   class='bar'>x</code>\n> </pre>\n",
-			position: '2:3',
-		},
-		{
-			context: 'a list item’s `<pre>` block',
-			input: "- Example\n\n  \t<pre class='foo'>\n  <!-- prettier-ignore -->\n  <code   class='bar'>x</code>\n  </pre>\n",
-			position: '4:3',
-		},
-		{
-			context: 'a block quote’s HTML block that starts with a comment',
-			input: "> \t<!-- note --><div><!-- prettier-ignore --><p   class='foo'>x</p></div>\n",
-			position: '1:22',
-		},
-	])(
-		'rejects a misplaced ignore comment inside $context indented with a tab',
-		async ({ input, position }) => {
-			const output = await format(input, {
-				...SPEC_EXAMPLE_OPTIONS,
-				plugins: [],
-			});
-			const expectedNotices = [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). Formatting could change what this ignore comment protects. Put the comment in its own HTML block with no extra indentation or trailing whitespace. Keep any list or block quote prefix. If the comment follows an element, leave a blank line between them. In an HTML block that runs to a blank line, you can also use \`prettier-ignore\` inside an element that opens in that block.`,
-				],
-			];
-
-			const { notices, output: formatted } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(formatted).toBe(output);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
-
-			expect(secondOutput).toBe(formatted);
-
-			expect(notices).toStrictEqual(expectedNotices);
-			expect(secondNotices).toStrictEqual(expectedNotices);
-		}
-	);
-
-	test.each([
-		{
-			input: "<!-- prettier-ignore -->  \n<div   class='a'>x</div>\n",
-			output: '<!-- prettier-ignore -->\n<div class="a">x</div>\n',
-		},
-		{
-			input: "<!-- prettier-ignore-start -->  \n\n<div   class='a'>x</div>\n\n<!-- prettier-ignore-end -->\n",
-			output: '<!-- prettier-ignore-start -->\n\n<div class="a">x</div>\n\n<!-- prettier-ignore-end -->\n',
-		},
-	])(
-		'rejects ignore comments with trailing whitespace until plain Prettier removes it from $input',
-		async ({ input, output }) => {
-			const { notices, output: formatted } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(formatted).toBe(output);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
-
-			expect(secondOutput).toBe(formatted);
-
-			expect(notices).toStrictEqual([
-				[
-					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Formatting could change what this ignore comment protects. Put the comment in its own HTML block with no extra indentation or trailing whitespace. Keep any list or block quote prefix. If the comment follows an element, leave a blank line between them. In an HTML block that runs to a blank line, you can also use `prettier-ignore` inside an element that opens in that block.',
-				],
-			]);
-			expect(secondNotices).toStrictEqual([]);
-		}
-	);
-
-	test('keeps `prettier-ignore` comments inside elements as HTML formatter directives', async () => {
+	test('keeps a plain ignore comment silent before and after trailing whitespace is removed', async () => {
 		const input =
-			"<div>\n<!-- prettier-ignore -->\n<table><tr><td   a='b'>1</td></tr></table>\n<p   class='x'>y</p>\n</div>\n";
+			"<!-- prettier-ignore -->  \n<div   class='foo'>bar</div>\n";
 		const expectedOutput =
-			'<div>\n    <!-- prettier-ignore -->\n    <table><tr><td   a=\'b\'>1</td></tr></table>\n    <p class="x">y</p>\n</div>\n';
+			'<!-- prettier-ignore -->\n<div class="foo">bar</div>\n';
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -5796,20 +5503,21 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 
 		expect(output).toBe(expectedOutput);
 
-		const { notices: secondNotices, output: secondOutput } =
-			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+		const secondPass = await formatWithNotices(
+			output,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-		expect(secondOutput).toBe(output);
-
+		expect(secondPass.output).toBe(output);
 		expect(notices).toStrictEqual([]);
-		expect(secondNotices).toStrictEqual([]);
+		expect(secondPass.notices).toStrictEqual([]);
 	});
 
-	test('honors an HTML ignore directive in a tab-indented block that runs to a blank line', async () => {
+	test('applies a range after Prettier removes trailing whitespace from its start comment', async () => {
 		const input =
-			"> \t<div class='foo'>\n> <!-- prettier-ignore -->\n> <p   class='bar'>x</p>\n> <p   class='baz'>y</p>\n> </div>\n";
+			"<!-- prettier-ignore-start -->  \n\n<div   class='foo'>bar</div>\n\n<!-- prettier-ignore-end -->\n";
 		const expectedOutput =
-			'> <div class="foo">\n>     <!-- prettier-ignore -->\n>     <p   class=\'bar\'>x</p>\n>     <p class="baz">y</p>\n> </div>\n';
+			'<!-- prettier-ignore-start -->\n\n<div class="foo">bar</div>\n\n<!-- prettier-ignore-end -->\n';
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -5818,13 +5526,39 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 
 		expect(output).toBe(expectedOutput);
 
-		const { notices: secondNotices, output: secondOutput } =
-			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+		const secondPass = await formatWithNotices(
+			output,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-		expect(secondOutput).toBe(output);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toHaveLength(1);
+		expect(secondPass.notices).toStrictEqual([]);
+	});
 
+	test('leaves embedded ignore comments in tab-indented HTML to plain Prettier', async () => {
+		const input =
+			"> \t<div class='foo'>\n> <!-- prettier-ignore -->\n> <p   class='bar'>baz</p>\n> </div>\n";
+		const expectedOutput = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+
+		const secondPass = await formatWithNotices(
+			output,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(secondPass.output).toBe(output);
 		expect(notices).toStrictEqual([]);
-		expect(secondNotices).toStrictEqual([]);
+		expect(secondPass.notices).toStrictEqual([]);
 	});
 
 	test('formats range ignore comments inside elements as ordinary comments', async () => {
@@ -5850,13 +5584,26 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 	});
 
 	test.each([
-		{ context: 'a space', separator: ' ' },
-		{ context: 'a soft line break', separator: '\n' },
+		{
+			context: 'a standalone Markdown ignore directive',
+			input: '<!-- prettier-ignore -->\n<div><!-- prettier-ignore --></img></div>\n',
+		},
+		{
+			context: 'a Markdown ignore range',
+			input: '<!-- prettier-ignore-start -->\n\n<div><!-- prettier-ignore --></img></div>\n\n<!-- prettier-ignore-end -->\n',
+		},
+		{
+			context:
+				'a standalone Markdown ignore directive that protects the closing tag',
+			input: '<div   ><!-- prettier-ignore -->\n\nfoo <b   >bar</b>\n\n<!-- prettier-ignore -->\n</div>\n',
+		},
 	])(
-		'corrects a closing `br` when an inline Markdown ignore comment targets $context',
-		async ({ separator }) => {
-			const input = `Install <!-- prettier-ignore -->${separator}</br> Prettier\n`;
-			const expectedOutput = `Install <!-- prettier-ignore -->${separator}<br /> Prettier\n`;
+		'leaves an embedded ignore comment and $context to plain Prettier',
+		async ({ input }) => {
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
 
 			const { notices, output } = await formatWithNotices(
 				input,
@@ -5865,19 +5612,20 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 
 			expect(output).toBe(expectedOutput);
 
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+			const secondPass = await formatWithNotices(
+				output,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
-			expect(secondOutput).toBe(output);
-
+			expect(secondPass.output).toBe(output);
 			expect(notices).toStrictEqual([]);
-			expect(secondNotices).toStrictEqual([]);
+			expect(secondPass.notices).toStrictEqual([]);
 		}
 	);
 
-	test('rejects an element that continues past the HTML block of its HTML ignore directive', async () => {
+	test('reports an unpaired closing tag after an attribute ignore comment', async () => {
 		const input =
-			'<div   class="note">\n<!-- prettier-ignore -->\n<section   >\n\nRun `prettier --write .` to format the project.\n\n</section>\n</div>\n';
+			"<div>\n<!-- prettier-ignore-attribute -->\n</img>\n<p   class='foo'>bar</p>\n</div>\n";
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -5889,89 +5637,16 @@ See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 		);
 
 		expect(output).toBe(expectedOutput);
-		expect(notices).toStrictEqual([
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). An ignore directive covers only part of this `<section>` element. Keep the whole element inside or outside the ignored source.',
-			],
-		]);
-	});
 
-	test('corrects a closing tag outside the element that an HTML ignore directive protects', async () => {
-		const input =
-			"<div>\n</br>\n<!-- prettier-ignore -->\n<p class='foo'>bar</p>\n</div>\n";
-		const expectedOutput =
-			"<div>\n    <br />\n    <!-- prettier-ignore -->\n    <p class='foo'>bar</p>\n</div>\n";
-
-		const { notices, output } = await formatWithNotices(
-			input,
+		const secondPass = await formatWithNotices(
+			output,
 			SPEC_EXAMPLE_OPTIONS
 		);
 
-		expect(output).toBe(expectedOutput);
-
-		const { notices: secondNotices, output: secondOutput } =
-			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
-
-		expect(secondOutput).toBe(output);
-
-		expect(notices).toStrictEqual([]);
-		expect(secondNotices).toStrictEqual([]);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toHaveLength(1);
+		expect(secondPass.notices).toStrictEqual(notices);
 	});
-
-	test.each([
-		{
-			input: '<div>\n<!-- prettier-ignore -->\n</img>\n<p   >Install</p>\n</div>\n',
-			output: '<div>\n<!-- prettier-ignore -->\n</img>\n<p   >Install</p>\n</div>\n',
-			positions: ['3:1', '3:1'],
-			tag: 'img',
-		},
-		{
-			input: '<div>\n<!-- prettier-ignore -->\n</br>\n<p   >Install</p>\n</div>\n',
-			output: '<div>\n<!-- prettier-ignore -->\n</br>\n<p   >Install</p>\n</div>\n',
-			positions: ['3:1', '3:1'],
-			tag: 'br',
-		},
-		{
-			input: 'Install <!-- prettier-ignore -->\n</img>\n\n<div   >Prettier</div>\n',
-			output: 'Install <!-- prettier-ignore -->\n</img>\n\n<div>Prettier</div>\n',
-			positions: ['2:1', '2:1'],
-			tag: 'img',
-		},
-		{
-			input: 'Install <!-- prettier-ignore --></br> Prettier\n',
-			output: 'Install <!-- prettier-ignore --></br> Prettier\n',
-			positions: ['1:33', '1:33'],
-			tag: 'br',
-		},
-		{
-			input: "<div>\n<!-- prettier-ignore-attribute -->\n</img>\n<p   class='tip'  id='install'>Install</p>\n</div>\n",
-			output: "<div>\n<!-- prettier-ignore-attribute -->\n</img>\n<p   class='tip'  id='install'>Install</p>\n</div>\n",
-			positions: ['3:1', '3:1'],
-			tag: 'img',
-		},
-	])(
-		'keeps an unpaired closing tag after an ignore comment in $input',
-		async ({ input, output, positions, tag }) => {
-			const notices = (position: string) => [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). No opening \`<${tag}>\` matches this \`</${tag}>\` in the same Markdown region.`,
-				],
-			];
-
-			const { notices: actualNotices, output: formatted } =
-				await formatWithNotices(input, SPEC_EXAMPLE_OPTIONS);
-
-			expect(formatted).toBe(output);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(formatted, SPEC_EXAMPLE_OPTIONS);
-
-			expect(secondOutput).toBe(formatted);
-
-			expect(actualNotices).toStrictEqual(notices(positions[0]!));
-			expect(secondNotices).toStrictEqual(notices(positions[1]!));
-		}
-	);
 
 	test('keeps omitted closing tags at the end of the document for elements that Markdown ignore directives protect', async () => {
 		const input = '<!-- prettier-ignore -->\n<div   >\n\nfoo\n';

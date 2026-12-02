@@ -158,15 +158,11 @@ export namespace Regions {
 		parent: Container | undefined;
 	};
 
-	// Closing-tag corrections and the ignore targets that prevent them
+	// Closing-tag corrections
 	export type Corrections = {
-		// Ignore targets whose unclear end prevents a closing-tag correction
-		ambiguousIgnoreTargets?: ReadonlySet<OpeningTag>;
 		// Closing tags that a correction removes or rewrites, mapped to their
 		// replacement text. These tags take no region in tag matching
 		closingTags?: ReadonlyMap<ClosingTag, string>;
-		// Ignore targets confirmed by the native HTML parser before correction
-		confirmedIgnoreTargets?: ReadonlySet<OpeningTag>;
 	};
 
 	export type Document = {
@@ -207,9 +203,6 @@ export namespace Regions {
 		name: string;
 		opening: OpeningTag;
 		parent: Element | undefined;
-		// The preceding parsed sibling comment, `false` if none, or `undefined`
-		// if the parser could not establish which comment precedes the element
-		precedingComment?: OpaqueSource | false;
 	};
 
 	// A stretch of source that Prettier’s Markdown parser identifies as HTML
@@ -326,7 +319,6 @@ export namespace Regions {
 		| {
 				element: Element;
 				kind:
-					| 'ambiguous-ignore-target'
 					| 'crossed-protection'
 					| 'inline-foreign'
 					| 'self-closing'
@@ -334,6 +326,7 @@ export namespace Regions {
 					| 'unclosed-element';
 				position: AST.Point;
 		  }
+		| { kind: 'embedded-ignore'; position: AST.Point }
 		| {
 				kind: 'escaped-pipe' | 'misplaced-ignore-comment';
 				position: AST.Point;

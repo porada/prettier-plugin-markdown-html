@@ -76,10 +76,6 @@ exports[`reports a configured HTML printer failure while running the content che
 Cannot format this HTML fragment]
 `;
 
-exports[`reports a partially ignored element that closes in a later HTML block 1`] = `[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (2:25). An ignore directive covers only part of this \`<section>\` element. Keep the whole element inside or outside the ignored source.]`;
-
-exports[`reports a partially ignored element that stays open to the end of the container 1`] = `[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (1:28). Close \`<section>\` with \`</section>\` in the same Markdown region, or escape \`<\` as \`&lt;\` if the tag is meant as text.]`;
-
 exports[`respects \`htmlWhitespaceSensitivity\` 1`] = `
 "<p align="center">
   <a href="#">

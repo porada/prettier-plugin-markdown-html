@@ -1,7 +1,7 @@
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { expect, test, vi } from 'vite-plus/test';
-import formatHTML, { usesNativeHTML } from './index.ts';
+import formatHTML, { checkFormattedHTML, usesNativeHTML } from './index.ts';
 
 vi.mock(import('prettier'), async (importActual) => {
 	const actual = await importActual();
@@ -74,4 +74,10 @@ test('allows native HTML registrations and excludes unresolved plugins', () => {
 	expect(usesNativeHTML({ plugins: [new URL('file:///foo.mjs')] })).toBe(
 		false
 	);
+});
+
+test('preserves the parser error when formatted HTML is invalid', async () => {
+	await expect(checkFormattedHTML('<p></span></p>')).rejects.toMatchObject({
+		cause: expect.any(SyntaxError),
+	});
 });

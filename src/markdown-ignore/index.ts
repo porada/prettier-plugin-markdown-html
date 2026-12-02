@@ -1,8 +1,39 @@
-import type { AST } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.d.ts';
 
 // A comment that Prettier’s Markdown printer honors as an ignore directive
 export const IGNORE_COMMENT_PATTERN =
 	/^<!--\s*prettier-ignore(?:-(end|start))?\s*-->$/;
+
+/**
+ * Finds an embedded `prettier-ignore` comment in a region’s raw HTML. The
+ * Markdown printer handles directives that occupy an entire HTML block.
+ */
+export function findEmbeddedIgnore(
+	region: Regions.Region
+): Regions.OpaqueSource | undefined {
+	for (const { isBlock, source, tokens } of region.fragments) {
+		for (const token of tokens) {
+			if (
+				token.kind !== 'opaque' ||
+				token.construct !== 'comment' ||
+				token.end === undefined ||
+				(isBlock && token.start === 0 && token.end === source.length)
+			) {
+				continue;
+			}
+
+			const match = IGNORE_COMMENT_PATTERN.exec(
+				source.slice(token.start, token.end)
+			);
+
+			if (match && match[1] === undefined) {
+				return token;
+			}
+		}
+	}
+
+	return undefined;
+}
 
 /**
  * Identifies a Prettier ignore comment as `next`, `start`, or `end`. Returns

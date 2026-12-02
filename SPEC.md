@@ -78,7 +78,7 @@ The [rendering guarantee](#conformance) covers the following shapes, subject to 
 - Inline HTML in a paragraph, heading, or table cell, with its tags paired within that region.
 - A comment, a `pre` element, or a raw text element that ends in the fragment where it starts.
 - An `svg` or `math` element that opens and closes in one HTML block.
-- Source protected by a [Markdown or HTML ignore directive](#ignore-directives), with no raw element crossing the boundary of its target.
+- Source protected by a [Markdown ignore directive](#ignore-directives), with no raw element crossing its target boundary, or a raw HTML region containing an embedded `prettier-ignore` comment.
 
 The boundaries for comments, preformatted text, foreign content, and protected source apply wherever that content occurs. A region receives HTML formatting only when its tags [match](#tag-matching) and its [syntax](#supported-syntax) is accepted.
 
@@ -657,17 +657,33 @@ See the <a href='https://prettier.io/docs/cli'>CLI reference</a> for options.
 See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 ```
 
-When the source of a [fragment](#formatting-scope) is exactly a `prettier-ignore`, `prettier-ignore-start`, or `prettier-ignore-end` comment, Prettier’s Markdown ignore rules decide whether it protects a node or range. When it does, the directive and its target print as plain Prettier prints them. If a raw element crosses a directive’s target boundary, the plugin rejects the smallest region containing the crossing.
+A `prettier-ignore` comment follows Prettier’s Markdown ignore rules when it is the entire source of its HTML block. Those rules also determine whether a `prettier-ignore-start` or `prettier-ignore-end` comment that occupies a whole [fragment](#formatting-scope) protects a range. The directive and any protected source print as plain Prettier prints them. If a raw element crosses a directive’s target boundary, the plugin rejects the smallest region containing the crossing.
 
 If formatting an HTML block would extend it to include one of these standalone comments, the plugin rejects the block’s region, even when the comment has no target.
 
-A `prettier-ignore` comment is an HTML ignore directive when it sits inside an element that opened earlier in the same HTML block and the block’s end condition under the [GFM profile](#gfm-profile) is a blank line. In that position, `prettier-ignore-start` and `prettier-ignore-end` are ordinary comments.
+A `prettier-ignore` comment embedded in raw HTML turns off HTML formatting and corrections for its entire [region](#document-regions). The region takes plain Prettier’s Markdown text without a notice. In this example the whole download block keeps its original HTML. The link in the next paragraph formats normally.
 
-In any other position, the plugin rejects the smallest region containing one of the three comments. This includes a nested comment in a block that ends on the line containing a closing delimiter, such as a block that starts with `<pre>`. It also includes a top-level comment that shares its fragment with other source, even just text or whitespace. Each pass checks its own input, so the rejection recurs while the comment remains in that position. When plain Prettier drops trailing whitespace that was the fragment’s only other source, the [next pass](#rejected-regions-on-later-passes) applies the Markdown ignore rules.
+**Input**
 
-The HTML formatter looks for an HTML ignore directive’s target only in its own block, using its own rules for ignored nodes. The plugin skips [closing-tag corrections](#corrections) within the target. A problem inside the target can still cause rejection. For example, the region is rejected when an unmatched `</br>` follows an ignored `<li>` with only text between the tags.
+<!-- prettier-ignore -->
+```md
+<div class='download'><!-- prettier-ignore --><a href='app.zip'>Download</a></div>
 
-If an omitted closing tag leaves it unclear whether the target includes a tag that needs correction, the plugin rejects the smallest region containing that tag. For example, an ignored `li` can omit its closing tag before a second `li` containing `</br>`. The unmatched `</br>` prevents the HTML parser from establishing where the first item ends. An explicit `</li>` before the second item lets the plugin correct its `</br>` to `<br />`.
+Read the <a href='guide.md'>setup guide</a>.
+```
+
+**Output**
+
+<!-- prettier-ignore -->
+```md
+<div class='download'><!-- prettier-ignore --><a href='app.zip'>Download</a></div>
+
+Read the <a href="guide.md">setup guide</a>.
+```
+
+The same rule applies to a comment within an inline region and to an otherwise standalone comment with extra indentation or trailing whitespace in its HTML block. Comment-like text inside a quoted attribute or [opaque content](#comments-scripts-preformatted-text) remains literal.
+
+A range comment embedded in an element that opened earlier in the same HTML block is an ordinary comment if that block ends at a blank line. In other mixed positions, the plugin rejects the smallest region containing the range comment. Formatting could otherwise move it onto a line where Markdown reads it as the start or end of an ignore range.
 
 Within an HTML block, `prettier-ignore-attribute` follows the HTML formatter’s rules for ignored attributes.
 

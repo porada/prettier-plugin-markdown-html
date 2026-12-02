@@ -181,21 +181,6 @@ test('rejects elements that ignored fragments leave open', async () => {
 	]);
 });
 
-test('rejects elements that end their HTML block open after HTML ignore directives', async () => {
-	const input =
-		'<ul><li><!-- prettier-ignore --><SPAN   >foo</SPAN><!-- prettier-ignore -->\n\n<li>bar</ul>\n';
-
-	const { notices: actualNotices, output: formatted } =
-		await formatWithNotices(input);
-
-	expect(formatted).toBe(input);
-	expect(actualNotices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:5). Close `<li>` with `</li>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-		],
-	]);
-});
-
 test('keeps less-than signs that start no markup', async () => {
 	const input = '<div   class="foo">bar < baz</div>\n';
 
@@ -295,24 +280,6 @@ test('rejects HTML paragraphs that their HTML blocks leave open before footnote 
 	expect(actualNotices).toStrictEqual([
 		[
 			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:17). Close `<p>` with `</p>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-		],
-	]);
-});
-
-test('reports an element whose opening and closing blocks have separate ignore directives', async () => {
-	const input =
-		'<section>\n<!-- prettier-ignore --><DIV   class="foo">\n\nbar\n\n<!-- prettier-ignore -->\n</DIV>\n\n</section>\n';
-	const expectedOutput = await format(input, {
-		...FORMAT_OPTIONS,
-		plugins: [],
-	});
-
-	const { notices, output } = await formatWithNotices(input);
-
-	expect(output).toBe(expectedOutput);
-	expect(notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:25). An ignore directive covers only part of this `<DIV>` element. Keep the whole element inside or outside the ignored source.',
 		],
 	]);
 });

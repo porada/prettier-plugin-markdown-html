@@ -1,5 +1,5 @@
 import type { ParserOptions } from 'prettier';
-import type { Rejection } from '../decide-regions/index.ts';
+import type { Notice } from '../decide-regions/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import {
 	HTML_WHITESPACE,
@@ -52,7 +52,7 @@ const WHITESPACE_PATTERN = new RegExp(String.raw`[${HTML_WHITESPACE}]+`, 'g');
  * the rest. When `PRETTIER_DEBUG` is set, the first rejection throws instead.
  */
 export default function reportNotices(
-	notices: ReadonlyArray<{ problem: Rejection }>,
+	notices: ReadonlyArray<{ problem: Notice }>,
 	options: Pick<ParserOptions, 'filepath'>
 ): void {
 	const [first] = notices;
@@ -97,24 +97,15 @@ export default function reportNotices(
  * Gives the details of a rejection: where it starts in the original Markdown,
  * why the region falls back to plain Prettier, and any underlying error.
  */
-function describeProblem(problem: Rejection): {
+function describeProblem(problem: Notice): {
 	cause?: unknown;
-	position: Rejection['position'];
+	position: Notice['position'];
 	reason?: string;
 	vendorMessage?: string;
 } {
 	const { position } = problem;
 
 	switch (problem.kind) {
-		case 'ambiguous-ignore-target': {
-			const { sourceName } = problem.element.opening;
-
-			return {
-				position,
-				reason: `The plugin can’t tell whether a closing-tag correction would affect this ignored \`<${sourceName}>\` element. Add an explicit \`</${sourceName}>\` to mark where the ignored source ends.`,
-			};
-		}
-
 		case 'changed-role':
 			return {
 				position,
@@ -148,7 +139,7 @@ function describeProblem(problem: Rejection): {
 		case 'misplaced-ignore-comment':
 			return {
 				position,
-				reason: 'Formatting could change what this ignore comment protects. Put the comment in its own HTML block with no extra indentation or trailing whitespace. Keep any list or block quote prefix. If the comment follows an element, leave a blank line between them. In an HTML block that runs to a blank line, you can also use `prettier-ignore` inside an element that opens in that block.',
+				reason: 'Formatting could change where the Markdown ignore range starts or ends. Put the range comment in its own HTML block with no extra indentation or trailing whitespace. Keep any list or block quote prefix and leave a blank line after the preceding element.',
 			};
 
 		case 'open-block':

@@ -1,4 +1,4 @@
-import type { Rejection } from '../decide-regions/index.ts';
+import type { Notice } from '../decide-regions/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import { reportUnsafeLayout } from '../report-error/index.ts';
@@ -11,7 +11,7 @@ function createElement(sourceName: string): Regions.Element {
 }
 
 function reportWithWarnings(
-	notices: ReadonlyArray<{ problem: Rejection }>,
+	notices: ReadonlyArray<{ problem: Notice }>,
 	filepath?: string
 ): unknown[][] {
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
@@ -27,7 +27,7 @@ function reportWithWarnings(
 
 test('quotes a multiline closing tag from the original source on one line', () => {
 	const source = 'foo</bar\n\t  >';
-	const problem: Rejection = {
+	const problem: Notice = {
 		kind: 'unpaired-closing-tag',
 		position: POSITION,
 		tag: {
@@ -54,7 +54,7 @@ test('describes each reason a region falls back to plain Prettier', () => {
 		layoutError = error;
 	}
 
-	const problems: Rejection[] = [
+	const problems: Notice[] = [
 		{ kind: 'changed-role', position: POSITION },
 		{
 			element: createElement('Foo'),

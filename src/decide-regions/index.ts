@@ -1,12 +1,8 @@
 import type { ParserOptions } from 'prettier';
 import type { AST, Regions } from '../types/index.d.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
-import decideCorrections, {
-	findHTMLIgnoreTargets,
-} from '../decide-corrections/index.ts';
-import findDocumentRegions, {
-	findEndFragment,
-} from '../find-document-regions/index.ts';
+import decideCorrections from '../decide-corrections/index.ts';
+import findDocumentRegions from '../find-document-regions/index.ts';
 import formatHTML, { findParseErrorLocation } from '../format-html/index.ts';
 import readRawHTML from '../read-raw-html/index.ts';
 import renderRegionHTML, {
@@ -62,6 +58,8 @@ export type RegionDecisions = {
 
 export type Rejection = LayoutProblem | Regions.Problem;
 
+export type Notice = Exclude<Rejection, { kind: 'embedded-ignore' }>;
+
 // The innermost region that owns each fragment of a document’s regions
 const fragmentOwners = new WeakMap<
 	Regions.DocumentRegions,
@@ -89,34 +87,6 @@ export default async function decideRegions(
 	for (const [region, verdict] of verdicts) {
 		if (!verdict.isAccepted) {
 			problems.set(region, verdict.problem);
-		}
-	}
-
-	const htmlIgnoreTargets = findHTMLIgnoreTargets(
-		document,
-		listRegions(decisions),
-		corrections
-	);
-
-	// An HTML ignore directive reaches only its own HTML block, so a protected
-	// element that continues past it crosses the protection
-	for (const { element } of htmlIgnoreTargets) {
-		const { fragment, position } = element.opening;
-
-		if (findEndFragment(element) === fragment) {
-			continue;
-		}
-
-		const region = findFragmentRegion(decisions, fragment);
-		const existing = problems.get(region);
-
-		// At the same source position, keep the existing reason
-		if (!existing || comparePoints(position, existing.position) < 0) {
-			problems.set(region, {
-				element,
-				kind: 'crossed-protection',
-				position,
-			});
 		}
 	}
 
@@ -334,19 +304,19 @@ export async function diagnoseFormatting(
 }
 
 /**
- * Lists the outermost rejected regions in source order. A Markdown ignore
- * directive suppresses the notice if it protects the whole region.
+ * Lists notices from outermost rejected regions. Embedded ignore comments and
+ * Markdown directives that protect the whole region suppress notices.
  */
 export function listNotices(
 	decisions: RegionDecisions
-): Array<{ problem: Rejection; region: Regions.Region }> {
-	const notices: Array<{ problem: Rejection; region: Regions.Region }> = [];
+): Array<{ problem: Notice; region: Regions.Region }> {
+	const notices: Array<{ problem: Notice; region: Regions.Region }> = [];
 
 	const visit = (region: Regions.Region): void => {
 		const problem = decisions.problems.get(region);
 
 		if (problem) {
-			if (!region.isProtected) {
+			if (problem.kind !== 'embedded-ignore' && !region.isProtected) {
 				notices.push({ region, problem });
 			}
 

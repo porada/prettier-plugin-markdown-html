@@ -8,7 +8,10 @@ import {
 } from '../find-document-regions/index.ts';
 import { isRawTextTag } from '../html-tags/index.ts';
 import { endsAtEndCondition } from '../markdown-html-blocks/index.ts';
-import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
+import {
+	findEmbeddedIgnore,
+	IGNORE_COMMENT_PATTERN,
+} from '../markdown-ignore/index.ts';
 import { locateFragmentOffset } from '../read-raw-html/index.ts';
 import renderRegionHTML, {
 	locateHTMLOffset,
@@ -50,15 +53,22 @@ async function decideRegion(
 		await decideRegion(nested, documentRegions, verdicts);
 	}
 
+	const ignore = findEmbeddedIgnore(region);
+
+	if (ignore) {
+		verdicts.set(region, {
+			isAccepted: false,
+			problem: { kind: 'embedded-ignore', position: ignore.position },
+		});
+		return;
+	}
+
 	const parsed = await parseRegion(region, documentRegions, verdicts);
 	const [problem] = [
-		...findTagProblems(
-			region,
-			documentRegions.corrections.ambiguousIgnoreTargets
-		),
+		...findTagProblems(region),
 		...('problem' in parsed
 			? [parsed.problem]
-			: findIgnoreCommentProblems(
+			: findRangeCommentProblems(
 					region,
 					parsed,
 					documentRegions.document
@@ -75,10 +85,7 @@ async function decideRegion(
  * Finds mismatched tags, split or unsupported constructs, and elements that
  * cross a protected source boundary.
  */
-function findTagProblems(
-	region: Regions.Region,
-	ambiguousIgnoreTargets: ReadonlySet<Regions.OpeningTag> | undefined
-): Regions.Problem[] {
+function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	const problems: Regions.Problem[] = [];
 	// An open raw text or `pre` element, or a construct that its HTML block
 	// leaves unfinished, takes in the closing tags of the elements open around
@@ -173,14 +180,6 @@ function findTagProblems(
 		if (opening.fragment.protection !== endFragment?.protection) {
 			problems.push({ element, kind: 'crossed-protection', position });
 		}
-
-		if (ambiguousIgnoreTargets?.has(opening)) {
-			problems.push({
-				element,
-				kind: 'ambiguous-ignore-target',
-				position,
-			});
-		}
 	}
 
 	for (const tag of region.unpairedClosingTags) {
@@ -238,10 +237,10 @@ function findTagProblems(
 }
 
 /**
- * Finds ignore comments outside the positions supported in Markdown and HTML.
+ * Finds range comments outside the positions supported in Markdown and HTML.
  * Formatting could otherwise change what they protect on the next pass.
  */
-function findIgnoreCommentProblems(
+function findRangeCommentProblems(
 	region: Regions.Region,
 	{ regionHTML, root }: { regionHTML: RegionHTML; root: NativeHTMLNode },
 	document: Regions.Document
@@ -277,9 +276,9 @@ function findIgnoreCommentProblems(
 				if (
 					region.fragments.includes(fragment) &&
 					!IGNORE_COMMENT_PATTERN.test(fragment.node.value) &&
-					IGNORE_COMMENT_PATTERN.test(
+					IGNORE_COMMENT_PATTERN.exec(
 						regionHTML.html.slice(start.offset, end.offset)
-					) &&
+					)?.[1] !== undefined &&
 					(!openedIn.includes(fragment) ||
 						endsAtEndCondition(readHTMLBlockText(fragment.node)))
 				) {

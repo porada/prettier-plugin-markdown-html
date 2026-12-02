@@ -308,7 +308,7 @@ function buildSkeleton(
 				isFragment(scope, previous) &&
 				(!isComment(previous.value) ||
 					IGNORE_COMMENT_PATTERN.test(previous.value.trim()) ||
-					isHTMLIgnoreDirective(previous.value.trim()));
+					isHTMLAttributeIgnoreDirective(previous.value.trim()));
 
 			if (isSeparated) {
 				addMarker('comment', true);
@@ -571,15 +571,12 @@ function scanMarkup(html: string): MarkupToken[] {
 }
 
 /**
- * Checks for ignore and attribute ignore directives in HTML comments.
+ * Checks for attribute ignore directives in HTML comments.
  */
-export function isHTMLIgnoreDirective(comment: string): boolean {
+export function isHTMLAttributeIgnoreDirective(comment: string): boolean {
 	const value = comment.slice(4, -3).trim();
 
-	return (
-		value === 'prettier-ignore' ||
-		/^prettier-ignore-attribute(?:\s+.+)?$/s.test(value)
-	);
+	return /^prettier-ignore-attribute(?:\s+.+)?$/s.test(value);
 }
 
 /**

@@ -18,7 +18,7 @@ import createSkeletonFormatter, {
 	findSplitPreservedElement,
 	getBlockSource,
 	isFragment,
-	isHTMLIgnoreDirective,
+	isHTMLAttributeIgnoreDirective,
 	isHTMLNode,
 	listComments,
 } from './format-skeleton.ts';
@@ -275,8 +275,8 @@ async function finishFragment(
 }
 
 /**
- * Checks whether formatting moved HTML that an HTML ignore directive protects
- * to the start of another HTML block, separating it from the directive.
+ * Checks whether formatting moved an attribute ignore directive’s target
+ * to another HTML block.
  */
 function hasSeparatedDirective(value: string): boolean {
 	const lines = value.split('\n');
@@ -288,7 +288,9 @@ function hasSeparatedDirective(value: string): boolean {
 
 		return (
 			comment !== undefined &&
-			isHTMLIgnoreDirective(value.slice(comment.start, comment.end))
+			isHTMLAttributeIgnoreDirective(
+				value.slice(comment.start, comment.end)
+			)
 		);
 	});
 }

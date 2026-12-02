@@ -155,36 +155,22 @@ test('corrects nothing in source that a Markdown ignore directive protects', asy
 			'<!-- prettier-ignore-start -->\n\nfoo</br>bar\n\n<!-- prettier-ignore-end -->\n'
 		)
 	).resolves.toStrictEqual([]);
-	await expect(
-		decideMarkdownCorrections('foo <!-- prettier-ignore --></br> bar\n')
-	).resolves.toStrictEqual([]);
 });
 
-test('corrects nothing in elements that HTML ignore directives protect', async () => {
+test('skips closing tag corrections throughout a block with an embedded ignore comment', async () => {
 	await expect(
 		decideMarkdownCorrections(
-			'<div><!-- prettier-ignore --><p><img src="foo.png"></img></p></div>\n'
-		)
-	).resolves.toStrictEqual([]);
-	await expect(
-		decideMarkdownCorrections(
-			'<div><!-- prettier-ignore --><span>foo</br>\n'
+			'<div></br><!-- prettier-ignore --><p><img src="foo.png"></img></p></div>\n'
 		)
 	).resolves.toStrictEqual([]);
 });
 
-test('keeps closing tags that HTML ignore directives target directly', async () => {
+test('skips closing tag corrections throughout a paragraph with an embedded ignore comment', async () => {
 	await expect(
 		decideMarkdownCorrections(
-			'<div>\n<!-- prettier-ignore -->\n</br>\n<p>foo</p>\n</div>\n'
+			'foo</br> <!-- prettier-ignore --> </br> bar\n'
 		)
 	).resolves.toStrictEqual([]);
-});
-
-test('corrects a closing tag after whitespace that a Markdown ignore directive protects', async () => {
-	await expect(
-		decideMarkdownCorrections('foo <!-- prettier-ignore --> </br> bar\n')
-	).resolves.toStrictEqual(['</br> 1:30 → <br />']);
 });
 
 test('rewrites `</br>` after an attribute ignore directive', async () => {
@@ -200,35 +186,15 @@ test('rewrites `</br>` after an attribute ignore directive', async () => {
 	).resolves.toStrictEqual(['</br> 1:40 → <br />']);
 });
 
-test('corrects closing tags outside the targets of HTML ignore directives', async () => {
+test('corrects closing tags in other regions', async () => {
 	await expect(
 		decideMarkdownCorrections(
-			'<div></br><!-- prettier-ignore --><p>foo</br>bar</p></div>\n'
+			'<section><!-- prettier-ignore -->\n\nfoo</br>bar\n\n</section>\n\n<p>baz</br>qux</p>\n'
 		)
-	).resolves.toStrictEqual(['</br> 1:6 → <br />']);
+	).resolves.toStrictEqual(['</br> 7:7 → <br />']);
 	await expect(
 		decideMarkdownCorrections(
-			'<div><!-- prettier-ignore --><b>foo</b></br></div>\n'
+			'<section>\n\n<p><!-- prettier-ignore -->foo</br></p>\n\n<p>bar</br></p>\n\n</section>\n'
 		)
-	).resolves.toStrictEqual(['</br> 1:40 → <br />']);
-	await expect(
-		decideMarkdownCorrections(
-			'# Title <!-- prettier-ignore -->\n\n<p>foo</br>bar</p>\n'
-		)
-	).resolves.toStrictEqual(['</br> 3:7 → <br />']);
-	await expect(
-		decideMarkdownCorrections(
-			'<p>foo</br>bar</p>\n\nThe end <!-- prettier-ignore -->\n'
-		)
-	).resolves.toStrictEqual(['</br> 1:7 → <br />']);
-	await expect(
-		decideMarkdownCorrections(
-			'<div><!-- prettier-ignore --><p>foo<div>bar</div></div>\n\n<p>baz</br></p>\n'
-		)
-	).resolves.toStrictEqual(['</br> 3:7 → <br />']);
-	await expect(
-		decideMarkdownCorrections(
-			'> <div><!-- prettier-ignore --><span>foo\n\n<p>bar</br></p>\n'
-		)
-	).resolves.toStrictEqual(['</br> 3:7 → <br />']);
+	).resolves.toStrictEqual(['</br> 5:7 → <br />']);
 });
