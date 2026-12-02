@@ -342,58 +342,6 @@ test('keeps HTML after ignore comments unchanged', async () => {
 	]);
 });
 
-test('keeps inline block tags off line starts only next to their separator', async () => {
-	const separator: AST.Node = { type: 'whitespace', value: ' ' };
-	const positionlessSeparator: AST.Node = { type: 'whitespace', value: ' ' };
-	const point = (offset: number): AST.Point => ({
-		column: offset + 1,
-		line: 1,
-		offset,
-	});
-	const root: AST.RootNode = {
-		children: [
-			{
-				children: [
-					{
-						children: [{ type: 'word', value: 'foo' }, separator],
-						position: { end: point(4), start: point(0) },
-						type: 'sentence',
-					},
-					{
-						position: { end: point(12), start: point(4) },
-						type: 'html',
-						value: '<center>',
-					},
-					{ type: 'text', value: 'bar' },
-					{ type: 'html', value: '</center>' },
-				],
-				type: 'paragraph',
-			},
-			{
-				children: [
-					{
-						children: [
-							{ type: 'word', value: 'baz' },
-							positionlessSeparator,
-						],
-						type: 'sentence',
-					},
-					{ type: 'html', value: '<center>' },
-					{ type: 'text', value: 'qux' },
-					{ type: 'html', value: '</center>' },
-				],
-				type: 'paragraph',
-			},
-		],
-		type: 'root',
-	};
-
-	await preprocessMarkdown(root, { ...OPTIONS, proseWrap: 'always' });
-
-	expect(separator.type).toBe('text');
-	expect(positionlessSeparator.type).toBe('whitespace');
-});
-
 test('passes on failures that no region explains', async () => {
 	const input = '<div   >foo</div>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
@@ -985,7 +933,7 @@ test('lays out inline HTML without removed closing tags on the first pass', asyn
 
 	expect(notices).toStrictEqual([]);
 	expect(output).toBe(
-		'<a href="https://example.com/foo/bar/baz/qux/quux/corge/grault/garply/waldo"><img\n  src="fred.png"\n  width="850"\n/></a>\n'
+		'<a href="https://example.com/foo/bar/baz/qux/quux/corge/grault/garply/waldo"><img src="fred.png" width="850" /></a>\n'
 	);
 	await expect(
 		format(output, {

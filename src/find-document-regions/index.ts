@@ -403,7 +403,7 @@ async function findContainerRegions(
 		inlineMatchings.set(inline, inlineMatching);
 
 		// A browser reads everything after a raw text element or `pre` that its
-		// paragraph leaves open as the element’s text, so the region runs to
+		// Markdown block leaves open as the element’s text, so the region runs to
 		// the end of the container
 		if (leftOpen.length > 0) {
 			spans.push([inline.index, children.length]);
@@ -514,6 +514,10 @@ async function findContainerRegions(
 	}
 
 	for (const inline of container.inlines) {
+		if (inline.isSetext) {
+			continue;
+		}
+
 		const inlineMatching = inlineMatchings.get(inline)!;
 		const firstLeftOpen = firstLeftOpenInlines.get(inline.index);
 		let parent = findInnermostRegion(inline.index);

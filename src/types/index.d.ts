@@ -66,17 +66,8 @@ export namespace AST {
 	};
 
 	export type InlineLayout = {
-		// The columns before the innermost container’s content in GitHub
-		// Flavored Markdown, from which a paragraph line’s indentation counts
-		containerEdge: number;
-		// The block quotes and list items around the paragraph, outermost first
-		containers: ReadonlyArray<Node>;
-		// The columns before the paragraph’s content in Prettier’s layout,
-		// including checkbox width and list continuation indentation
-		contentEdge: number;
+		container?: Node;
 		paragraph: Node;
-		// Inline HTML omitted from layout after corrections remove it
-		removedNodes?: ReadonlyArray<HTMLNode>;
 	};
 
 	export type Fragment = {
@@ -166,7 +157,7 @@ export namespace Regions {
 	};
 
 	export type Document = {
-		// Fragments outside footnote definitions, in source order
+		// Raw HTML fragments eligible for formatting, in source order
 		fragments: Fragment[];
 		// The outermost protected source around each node that an ignore
 		// directive protects, including descendants of protected nodes
@@ -226,6 +217,8 @@ export namespace Regions {
 		container: Container;
 		fragments: Fragment[];
 		index: number;
+		// A source setext heading participates only in finding open text spans
+		isSetext: boolean;
 		node: AST.Node;
 	};
 

@@ -1,4 +1,5 @@
 import type { ParserOptions, Plugin, Printer } from 'prettier';
+import type { RoleSentinels } from '../check-printed-regions/printed-fragments/index.ts';
 import type { AST, ParserName } from '../types/index.d.ts';
 import * as prettier from 'prettier';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
@@ -10,7 +11,7 @@ import { omitParserOptions } from '../format-html/index.ts';
 export default async function printTrial(
 	root: AST.Node,
 	options: ParserOptions,
-	sentinels: ReadonlyMap<AST.Node, string>,
+	{ markers, paragraphStartSuffix }: RoleSentinels,
 	printer: Printer<AST.Node>
 ): Promise<string> {
 	const { __debug } = prettier as unknown as {
@@ -29,12 +30,18 @@ export default async function printTrial(
 			printOptions.plugins = options.plugins;
 			return ast;
 		},
-		// A sentinel before a fragment locates it in the printed text
+		// Locate fragments and their surrounding paragraph boundaries
 		print(path, printOptions, print, args) {
 			const printed = printer.print(path, printOptions, print, args);
-			const sentinel = sentinels.get(path.node);
+			const sentinel = markers.get(path.node);
 
-			return sentinel === undefined ? printed : [sentinel, printed];
+			if (sentinel === undefined) {
+				return printed;
+			}
+
+			return path.node.type === 'paragraph'
+				? [`${sentinel}${paragraphStartSuffix}`, printed, sentinel]
+				: [sentinel, printed];
 		},
 	};
 	const astFormat = options.astFormat as string;

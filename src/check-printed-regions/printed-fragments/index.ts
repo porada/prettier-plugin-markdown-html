@@ -4,16 +4,24 @@ import {
 	findFragmentRegion,
 	listRejectedNodes,
 } from '../../decide-regions/index.ts';
+import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';
 import {
+	canInterruptParagraph,
 	endsInContinuingBlock,
 	startsGFMOnlyHTMLBlock,
 } from '../../markdown-html-blocks/index.ts';
 import { locateOffset } from '../../read-raw-html/index.ts';
 import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
 
-type LeadingHTML = {
+type InlineHTML = {
+	block: AST.Node;
 	containers: ReadonlyArray<AST.Node>;
-	paragraph: AST.Node;
+	tag: AST.Node;
+};
+
+export type RoleSentinels = {
+	markers: ReadonlyMap<AST.Node, string>;
+	paragraphStartSuffix: string;
 };
 
 // Markdown nodes whose children are blocks
@@ -23,6 +31,8 @@ const CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
 	'listItem',
 	'root',
 ]);
+
+const PARAGRAPH_START_SUFFIX = '\0';
 
 // Characters that can form sentinels, which Prettier’s printer gives no width:
 // control characters other than tabs and line breaks, and diacritics in the
@@ -40,32 +50,47 @@ const SENTINEL_CHARACTERS = [
 	)
 	.filter((character) => !/[\t\n\r]/.test(character));
 
-const SENTINEL_PATTERN = new RegExp(`[${SENTINEL_CHARACTERS.join('')}]`, 'gu');
+const SENTINEL_PATTERN = new RegExp(
+	`[${PARAGRAPH_START_SUFFIX}${SENTINEL_CHARACTERS.join('')}]`,
+	'gu'
+);
 
 /**
- * Marks surviving, unprotected fragments in accepted and rejected regions.
- * Returns an empty map when no usable marker characters remain.
+ * Marks surviving, unprotected fragments and both ends of paragraphs containing
+ * accepted fragments. A suffix separates the paragraph start from the first
+ * fragment marker when the two would run together.
  */
 export function createRoleSentinels(
 	decisions: RegionDecisions,
 	excluded: ReadonlySet<string> = new Set()
-): Map<AST.Node, string> {
+): RoleSentinels {
 	const { source } = decisions.documentRegions.document;
 	const used = new Set(source.match(SENTINEL_PATTERN));
-	const digits = SENTINEL_CHARACTERS.filter(
-		(character) => !used.has(character) && !excluded.has(character)
-	);
-	const sentinels = new Map<AST.Node, string>();
+	const [paragraphStartSuffix = PARAGRAPH_START_SUFFIX, ...digits] = [
+		PARAGRAPH_START_SUFFIX,
+		...SENTINEL_CHARACTERS,
+	].filter((character) => !used.has(character) && !excluded.has(character));
+	const markers = new Map<AST.Node, string>();
+	const sentinels = { markers, paragraphStartSuffix };
 
 	if (digits.length === 0) {
 		return sentinels;
 	}
 
-	for (const [index, { node }] of [
-		...listCheckedFragments(decisions),
-		...listCheckedFragments(decisions, true),
-	].entries()) {
-		sentinels.set(node, encodeSentinel(index, digits));
+	const accepted = listCheckedFragments(decisions);
+	const nodes = new Set<AST.Node>([
+		...accepted.map(({ node }) => node),
+		...listCheckedFragments(decisions, true).map(({ node }) => node),
+	]);
+
+	for (const { block } of accepted) {
+		if (block?.type === 'paragraph') {
+			nodes.add(block);
+		}
+	}
+
+	for (const [index, node] of [...nodes].entries()) {
+		markers.set(node, encodeSentinel(index, digits));
 	}
 
 	return sentinels;
@@ -77,20 +102,26 @@ export function createRoleSentinels(
  */
 export function locateRoleSentinels(
 	printed: string,
-	sentinels: ReadonlyMap<AST.Node, string>
+	{ markers, paragraphStartSuffix }: RoleSentinels
 ): {
 	ambiguous: Set<string>;
 	offsets: Map<AST.Node, number>;
+	paragraphStarts: Map<AST.Node, number>;
 	text: string;
 } {
-	const nodes = new Map(
-		[...sentinels].map(([node, sentinel]) => [sentinel, node])
-	);
+	const nodes = new Map<string, AST.Node>();
 	const offsets = new Map<AST.Node, number>();
+	const paragraphStarts = new Map<AST.Node, number>();
 	const ambiguous = new Set<string>();
 	const digits = new Set<string>();
 
-	for (const sentinel of sentinels.values()) {
+	for (const [node, sentinel] of markers) {
+		nodes.set(sentinel, node);
+
+		if (node.type === 'paragraph') {
+			nodes.set(`${sentinel}${paragraphStartSuffix}`, node);
+		}
+
 		for (const digit of sentinel) {
 			digits.add(digit);
 		}
@@ -100,11 +131,17 @@ export function locateRoleSentinels(
 	let offset = 0;
 
 	for (const match of printed.matchAll(
-		new RegExp(`[${[...digits].join('')}]+`, 'gu')
+		new RegExp(
+			`[${[...digits].join('')}]+${paragraphStartSuffix}?|${paragraphStartSuffix}`,
+			'gu'
+		)
 	)) {
 		const node = nodes.get(match[0]);
+		const positions = match[0].endsWith(paragraphStartSuffix)
+			? paragraphStarts
+			: offsets;
 
-		if (!node || offsets.has(node)) {
+		if (!node || positions.has(node)) {
 			for (const character of match[0]) {
 				ambiguous.add(character);
 			}
@@ -114,24 +151,39 @@ export function locateRoleSentinels(
 
 		text += printed.slice(offset, match.index);
 		offset = match.index + match[0].length;
-		// Indentation can follow the sentinel, before the fragment’s text
-		offsets.set(
+		// Indentation can follow a fragment’s sentinel before its text
+		positions.set(
 			node,
-			text.length + /^[\t ]*/.exec(printed.slice(offset))![0].length
+			text.length +
+				(node.type === 'html'
+					? /^[\t ]*/.exec(printed.slice(offset))![0].length
+					: 0)
 		);
 	}
 
-	return { ambiguous, offsets, text: text + printed.slice(offset) };
+	return {
+		ambiguous,
+		offsets,
+		paragraphStarts,
+		text: text + printed.slice(offset),
+	};
 }
 
 /**
- * Finds accepted regions where Prettier loses an inline HTML node on reparse or
- * GFM reads the leading HTML in a printed paragraph as a block.
+ * Finds accepted regions whose inline HTML loses its role on reparse, changes
+ * its paragraph or heading, or starts an HTML block in GFM.
  */
 export function findChangedRoles(
 	decisions: RegionDecisions,
 	formattedRoot: AST.Node,
-	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
+	{
+		offsets,
+		paragraphStarts,
+		text,
+	}: Pick<
+		ReturnType<typeof locateRoleSentinels>,
+		'offsets' | 'paragraphStarts' | 'text'
+	>
 ): Array<{ problem: Rejection; region: Regions.Region }> {
 	const inlineStarts = indexInlineHTML(formattedRoot);
 	const changes = new Map<Regions.Region, Rejection>();
@@ -144,50 +196,111 @@ export function findChangedRoles(
 			continue;
 		}
 
-		let kind: 'changed-role' | 'paragraph-block';
+		const inline =
+			offset === undefined ? undefined : inlineStarts.get(offset);
 
-		if (offset === undefined || !inlineStarts.has(offset)) {
-			kind = 'changed-role';
-		} else {
-			const leading = inlineStarts.get(offset);
-
-			if (!leading || !startsGFMParagraphBlock(text, offset, leading)) {
-				continue;
-			}
-
-			kind = 'paragraph-block';
+		if (
+			!inline ||
+			(fragment.block?.type === 'heading' &&
+				(inline.block.type !== 'heading' ||
+					inline.block.position!.start.line !==
+						inline.block.position!.end.line ||
+					inline.tag.value !== fragment.node.value))
+		) {
+			changes.set(region, {
+				kind: 'changed-role',
+				/* v8 ignore start -- @preserve */
+				position:
+					locateFragment(decisions, fragment) ?? region.position,
+				/* v8 ignore stop -- @preserve */
+			});
+		} else if (
+			fragment.block?.type === 'paragraph' &&
+			changesParagraph(
+				inline,
+				text,
+				paragraphStarts.get(fragment.block),
+				offsets.get(fragment.block)
+			)
+		) {
+			changes.set(region, {
+				kind: 'paragraph-block',
+				position: region.position,
+			});
 		}
-
-		changes.set(region, {
-			kind,
-			/* v8 ignore start -- @preserve */
-			position: locateFragment(decisions, fragment) ?? region.position,
-			/* v8 ignore stop -- @preserve */
-		});
 	}
 
 	return [...changes].map(([region, problem]) => ({ region, problem }));
 }
 
 /**
- * Indexes inline HTML by its offset in the trial print. Entries at paragraph
- * starts also record the surrounding containers.
+ * Detects changes to the paragraph’s role or boundaries, including inline HTML
+ * that GFM reads as a block.
+ */
+function changesParagraph(
+	inline: InlineHTML,
+	text: string,
+	start: number | undefined,
+	end: number | undefined
+): boolean {
+	const printedEnd = inline.block.position!.end.offset!;
+
+	return (
+		inline.block.type !== 'paragraph' ||
+		start === undefined ||
+		!startsAtBoundary(inline, text, start) ||
+		end === undefined ||
+		printedEnd > end ||
+		/[^\t ]/.test(text.slice(printedEnd, end)) ||
+		startsGFMParagraphBlock(text, inline)
+	);
+}
+
+/**
+ * Matches the paragraph start to its marker across spaces or tabs. The first
+ * paragraph of a task item can start earlier at the checkbox.
+ */
+function startsAtBoundary(
+	{ block, containers }: InlineHTML,
+	text: string,
+	start: number
+): boolean {
+	const printedStart = block.position!.start.offset!;
+
+	if (printedStart < start) {
+		return (
+			/^\[[ x]\][\t ]+$/.test(text.slice(printedStart, start)) &&
+			isTaskParagraph(containers.at(-1), block)
+		);
+	}
+
+	return !/[^\t ]/.test(text.slice(start, printedStart));
+}
+
+/**
+ * Indexes inline HTML by its offset in the trial print, recording the
+ * surrounding Markdown block and containers.
  */
 function indexInlineHTML(
 	node: AST.Node,
 	containers: ReadonlyArray<AST.Node> = [],
-	nodes = new Map<number | undefined, LeadingHTML | undefined>()
+	nodes = new Map<number | undefined, InlineHTML>(),
+	parentBlock = node
 ): typeof nodes {
+	const block =
+		node.type === 'heading' ||
+		node.type === 'paragraph' ||
+		node.type === 'tableCell'
+			? node
+			: parentBlock;
+
 	for (const child of node.children ?? []) {
 		if (child.type === 'html' && !CONTAINER_TYPES.has(node.type)) {
-			const offset = child.position?.start.offset;
-			nodes.set(
-				offset,
-				node.type === 'paragraph' &&
-					offset === node.position?.start.offset
-					? { containers, paragraph: node }
-					: undefined
-			);
+			nodes.set(child.position?.start.offset, {
+				block,
+				containers,
+				tag: child,
+			});
 		}
 
 		indexInlineHTML(
@@ -195,7 +308,8 @@ function indexInlineHTML(
 			child.type === 'blockquote' || child.type === 'listItem'
 				? [...containers, child]
 				: containers,
-			nodes
+			nodes,
+			block
 		);
 	}
 
@@ -203,26 +317,38 @@ function indexInlineHTML(
 }
 
 /**
- * Checks whether GFM alone reads the paragraph’s first line as an HTML block,
- * accounting for indentation and task checkboxes.
+ * Checks whether GFM reads a tag that Prettier still sees inside a paragraph as
+ * an HTML block, accounting for indentation and task checkboxes.
  */
 function startsGFMParagraphBlock(
 	text: string,
-	offset: number,
-	{ containers, paragraph }: LeadingHTML
+	{ block, containers, tag }: InlineHTML
 ): boolean {
-	if (!startsGFMOnlyHTMLBlock(text.slice(offset).split('\n', 1)[0]!)) {
+	const index = tag.position!.start.line - block.position!.start.line;
+	const suffix = text
+		.slice(tag.position!.start.offset, block.position!.end.offset)
+		.split('\n', 1)[0]!;
+	const startsBlock =
+		index === 0
+			? startsGFMOnlyHTMLBlock
+			: (line: string) => canInterruptParagraph(line, 'gfm');
+
+	if (!startsBlock(suffix)) {
 		return false;
 	}
 
-	const [line] = readLinesFromContentEdge(
+	const line = readLinesFromContentEdge(
 		text,
-		paragraph,
+		block,
 		containers,
 		() => Number.POSITIVE_INFINITY
-	)!;
+	)![index]!;
 
-	return line!.hasPrefixes && startsGFMOnlyHTMLBlock(line!.text);
+	return (
+		line.hasPrefixes &&
+		line.text.trimStart() === suffix &&
+		startsBlock(line.text)
+	);
 }
 
 /**

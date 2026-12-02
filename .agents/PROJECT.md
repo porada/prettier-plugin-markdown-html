@@ -20,7 +20,7 @@ Formatting can move an embedded ignore comment into a Markdown block of its own.
 
 [Plain Prettier’s output](../SPEC.md#baseline) shows whether its Markdown formatting already changed how the input renders. That distinction matters around wraps, fences, tables, and math near raw HTML.
 
-The [line break rule](../SPEC.md#line-breaks) accounts for where a formatted tag lands. The plugin can put a tag alone on a line by fitting a multi-line tag on one line. Prettier’s Markdown wrapping can do the same. With `proseWrap` set to `always`, it wraps an email address to the next line and leaves the image tag alone at the start of a list item in the [k9s README](https://github.com/derailed/k9s/blob/8d011cb21ab9a145220100898bce49f3c3571aa4/README.md#L1528).
+The [space after a leading inline tag](../SPEC.md#line-breaks) can determine whether Markdown parses the whole paragraph as HTML. With `proseWrap` set to `always`, plain Prettier wraps an email address to the next line and leaves the image tag alone at the start of a list item in the [k9s README](https://github.com/derailed/k9s/blob/8d011cb21ab9a145220100898bce49f3c3571aa4/README.md#L1528).
 
 ### Raw HTML Recognition
 

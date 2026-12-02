@@ -35,20 +35,12 @@ type ScopeLayout = Pick<
 type ScopeState = {
 	// HTML blocks of accepted regions
 	blockFragments: Set<AST.HTMLNode>;
-	// Columns before each container’s content, excluding extra indentation that
-	// Prettier adds to later children of a list item
-	containerEdges: Map<AST.Node, number>;
 	decisions: RegionDecisions;
 	formattedNodes: WeakSet<AST.Node>;
 	// HTML of accepted regions
 	fragments: Set<AST.HTMLNode>;
 	ignoredNodes: Set<AST.Node>;
 	options: ParserOptions;
-	// Where each paragraph’s printed lines and its container’s content start
-	paragraphEdges: Map<
-		AST.Node,
-		Pick<AST.InlineLayout, 'containerEdge' | 'contentEdge'>
-	>;
 };
 
 // The own properties of a node before layout, to restore after a region fails
@@ -113,7 +105,7 @@ export default async function preprocessMarkdown(
 	// Each failed attempt rejects at least one more region
 	for (;;) {
 		try {
-			const state = await layOutDocument(root, {
+			await layOutDocument(root, {
 				decisions,
 				formattedNodes,
 				ignoredNodes,
@@ -123,12 +115,7 @@ export default async function preprocessMarkdown(
 			// Without fragments, no role can change
 			const changes =
 				print && decisions.documentRegions.document.fragments.length > 0
-					? await checkPrintedRegions(
-							root,
-							state,
-							formattedNodes,
-							print
-						)
+					? await checkPrintedRegions(root, decisions, options, print)
 					: [];
 
 			if (changes.length > 0) {
@@ -191,7 +178,7 @@ async function layOutDocument(
 		ScopeState,
 		'decisions' | 'formattedNodes' | 'ignoredNodes' | 'options'
 	>
-): Promise<ScopeState> {
+): Promise<void> {
 	const rejectedNodes = listRejectedNodes(decisions);
 
 	applyClosingTagCorrections(root, decisions, rejectedNodes);
@@ -204,13 +191,11 @@ async function layOutDocument(
 		blockFragments: new Set(
 			accepted.filter(({ isBlock }) => isBlock).map(({ node }) => node)
 		),
-		containerEdges: new Map(),
 		decisions,
 		formattedNodes,
 		fragments: new Set(accepted.map(({ node }) => node)),
 		ignoredNodes,
 		options,
-		paragraphEdges: new Map(),
 	};
 
 	await formatScopes(
@@ -239,7 +224,11 @@ async function layOutDocument(
 					!ignoredNodes.has(node) && !decisions.removedNodes.has(node)
 			)
 			.map((fragment) => toInlineFragment(fragment, parents));
-		const layout = getInlineLayout(region, state);
+		const { container, node } = region;
+		const layout =
+			node.type === 'paragraph' && parents.get(node) === container.node
+				? { container: container.node, paragraph: node }
+				: undefined;
 
 		try {
 			await layOutInlineHTML(fragments, layout, options, formattedNodes);
@@ -249,8 +238,6 @@ async function layOutDocument(
 			]);
 		}
 	}
-
-	return state;
 }
 
 /**
@@ -320,25 +307,13 @@ async function formatScopes(
 	nestingIndentation = 0
 ): Promise<void> {
 	const { blockFragments, formattedNodes, ignoredNodes, options } = state;
-	state.containerEdges.set(container, layout.prefixWidth);
 
 	for (const [index, child] of container.children.entries()) {
 		if (!isParentNode(child)) {
 			continue;
 		}
 
-		// Prettier indents an item’s later children like nested lists, and
-		// aligns a task item’s first child after its checkbox
-		if (child.type === 'paragraph') {
-			state.paragraphEdges.set(child, {
-				containerEdge: layout.prefixWidth,
-				contentEdge:
-					layout.prefixWidth +
-					(index > 0
-						? nestingIndentation
-						: getCheckboxWidth(container)),
-			});
-		} else if (child.type === 'blockquote') {
+		if (child.type === 'blockquote') {
 			await formatScopes(
 				child,
 				{
@@ -464,49 +439,6 @@ function isWithin(region: Regions.Region, scope: AST.Node): boolean {
 	}
 
 	return false;
-}
-
-/**
- * Returns the width of the checkbox that Prettier prints for a task list item,
- * including the space after it.
- */
-function getCheckboxWidth(container: AST.Node): number {
-	return typeof (container as { checked?: unknown }).checked === 'boolean'
-		? 4
-		: 0;
-}
-
-/**
- * Returns the layout of a paragraph, heading, or table cell with inline HTML,
- * if formatting reached it.
- */
-function getInlineLayout(
-	region: Regions.InlineRegion,
-	state: ScopeState
-): AST.InlineLayout | undefined {
-	const edges = state.paragraphEdges.get(region.node);
-	const containers: AST.Node[] = [];
-
-	for (
-		let container: Regions.Container | undefined = region.container;
-		container?.parent;
-		container = container.parent
-	) {
-		containers.unshift(container.node);
-	}
-
-	return edges
-		? {
-				...edges,
-				containers,
-				paragraph: region.node,
-				removedNodes: region.fragments
-					.filter(({ node }) =>
-						state.decisions.removedNodes.has(node)
-					)
-					.map(({ node }) => node),
-			}
-		: undefined;
 }
 
 /**

@@ -20,9 +20,8 @@ type ReadState = {
 };
 
 /**
- * Reads the Markdown containers of a syntax tree and the raw HTML fragments in
- * them, with the tokens of each fragment located in the source. Raw HTML in
- * footnote definitions stays outside the fragments.
+ * Locates raw HTML fragments and their tokens within Markdown containers. Skips
+ * footnote definitions and reads setext headings only to find open text spans.
  */
 export default function readRawHTML(
 	root: AST.RootNode,
@@ -238,6 +237,7 @@ function readContainer(
 			);
 			scanState = fragment.state;
 			container.blocks.push(fragment.fragment);
+			state.document.fragments.push(fragment.fragment);
 		} else {
 			readBlock(child, container, childIndex, state);
 		}
@@ -289,6 +289,9 @@ function readBlock(
 		container,
 		fragments: [],
 		index,
+		isSetext:
+			node.type === 'heading' &&
+			node.position!.start.line < node.position!.end.line,
 		node,
 	};
 	let scanState: ScanState | undefined;
@@ -304,6 +307,10 @@ function readBlock(
 		);
 		scanState = fragment.state;
 		inline.fragments.push(fragment.fragment);
+
+		if (!inline.isSetext) {
+			state.document.fragments.push(fragment.fragment);
+		}
 	}
 
 	if (inline.fragments.length > 0) {
@@ -375,7 +382,6 @@ function readFragment(
 		fragment,
 		position: locateFragmentOffset(state.document, fragment, token.start),
 	}));
-	state.document.fragments.push(fragment);
 
 	return { fragment, state: scanned.state };
 }

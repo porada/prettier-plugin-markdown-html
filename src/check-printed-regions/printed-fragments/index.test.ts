@@ -29,20 +29,22 @@ test('finds inline fragments that the formatted document no longer reads in thei
 		'<div>foo</div>\n\n<p>bar</p>\n\nbaz <b>qux</b>\n'
 	);
 	const sentinels = createRoleSentinels(decisions);
-	const [div, p, b, closingB] = [...sentinels.values()];
+	const [div, p, b, closingB, paragraphEnd] = [...sentinels.markers.values()];
+	const paragraphStart = `${paragraphEnd}${sentinels.paragraphStartSuffix}`;
 
 	const findChanges = async (printed: string) => {
-		const { offsets, text } = locateRoleSentinels(printed, sentinels);
+		const located = locateRoleSentinels(printed, sentinels);
 
-		return findChangedRoles(decisions, await parseMarkdown(text), {
-			offsets,
-			text,
-		});
+		return findChangedRoles(
+			decisions,
+			await parseMarkdown(located.text),
+			located
+		);
 	};
 
 	await expect(
 		findChanges(
-			`${div}<div>foo</div>\n${p}<p>bar</p>\n\nbaz ${b}<b>qux${closingB}</b>\n`
+			`${div}<div>foo</div>\n${p}<p>bar</p>\n\n${paragraphStart}baz ${b}<b>qux${closingB}</b>${paragraphEnd}\n`
 		)
 	).resolves.toStrictEqual([]);
 
@@ -61,12 +63,20 @@ test('finds inline fragments that the formatted document no longer reads in thei
 			},
 		],
 	]);
+
+	const withoutOpeningMarker = await findChanges(
+		`${div}<div>foo</div>\n${p}<p>bar</p>\n\n${paragraphStart}baz <b>qux${closingB}</b>${paragraphEnd}\n`
+	);
+
+	expect(
+		withoutOpeningMarker.map(({ problem }) => problem.kind)
+	).toStrictEqual(['changed-role']);
 });
 
 test('reports runs of sentinel characters that no sentinel explains as ambiguous', async () => {
 	const decisions = await decideMarkdown('<div>foo</div>\n\n<p>bar</p>\n');
 	const sentinels = createRoleSentinels(decisions);
-	const [div, p] = [...sentinels.values()];
+	const [div, p] = [...sentinels.markers.values()];
 
 	const duplicate = locateRoleSentinels(
 		`${div}<div>foo</div>\n\n${p}<p>bar</p>\n${div}\n`,
@@ -81,31 +91,112 @@ test('reports runs of sentinel characters that no sentinel explains as ambiguous
 	expect(unexplained.ambiguous).toStrictEqual(new Set(`${div}${p}`));
 });
 
+test.each([
+	{
+		after: '',
+		before: '',
+		context: 'the tag lands in a paragraph',
+		tag: '<b>',
+	},
+	{
+		after: '\n===',
+		before: '',
+		context: 'the tag lands in a setext heading',
+		tag: '<b>',
+	},
+	{
+		after: '',
+		before: '# ',
+		context: 'the parser finds a different tag',
+		tag: '<i>',
+	},
+])(
+	'rejects inline HTML from an ATX heading when $context',
+	async ({ after, before, tag }) => {
+		const decisions = await decideMarkdown('# See <b>guide</b>\n');
+		const sentinels = createRoleSentinels(decisions);
+		const [opening, closing] = [...sentinels.markers.values()];
+		const located = locateRoleSentinels(
+			`${before}See ${opening}${tag}guide${closing}</b>${after}\n`,
+			sentinels
+		);
+
+		const changes = findChangedRoles(
+			decisions,
+			await parseMarkdown(located.text),
+			located
+		);
+
+		expect(changes.map(({ problem }) => problem.kind)).toStrictEqual([
+			'changed-role',
+		]);
+	}
+);
+
 test('excludes characters from sentinels', async () => {
 	const decisions = await decideMarkdown('<div>foo</div>\n');
-	const [sentinel] = [...createRoleSentinels(decisions).values()];
+	const sentinels = createRoleSentinels(decisions);
+	const [sentinel] = [...sentinels.markers.values()];
+	const replacements = createRoleSentinels(
+		decisions,
+		new Set([sentinel!, sentinels.paragraphStartSuffix])
+	);
+	const [replacement] = [...replacements.markers.values()];
 
-	const [replacement] = [
-		...createRoleSentinels(decisions, new Set(sentinel)).values(),
-	];
-
+	expect(replacements.paragraphStartSuffix).not.toBe(
+		sentinels.paragraphStartSuffix
+	);
 	expect(replacement).not.toBe(sentinel);
+});
+
+test.each([
+	{ context: 'the start marker is missing', before: '', includeStart: false },
+	{
+		context: 'the parser includes preceding text',
+		before: 'Intro ',
+		includeStart: true,
+	},
+	{
+		context: 'the parser includes a checkbox outside a list',
+		before: '[ ] ',
+		includeStart: true,
+	},
+])('rejects a paragraph when $context', async ({ before, includeStart }) => {
+	const decisions = await decideMarkdown('foo <b>bar</b>\n');
+	const sentinels = createRoleSentinels(decisions);
+	const [opening, closing, end] = [...sentinels.markers.values()];
+	const start = includeStart ? `${end}${sentinels.paragraphStartSuffix}` : '';
+	const located = locateRoleSentinels(
+		`${before}${start}foo ${opening}<b>bar${closing}</b>${end}\n`,
+		sentinels
+	);
+
+	const changes = findChangedRoles(
+		decisions,
+		await parseMarkdown(located.text),
+		located
+	);
+
+	expect(changes.map(({ problem }) => problem.kind)).toStrictEqual([
+		'paragraph-block',
+	]);
 });
 
 test('reports the first fragment of a region that changes role', async () => {
 	const decisions = await decideMarkdown('foo <b>bar</b>\n');
 	const sentinels = createRoleSentinels(decisions);
-	const [opening, closing] = [...sentinels.values()];
-	const { offsets, text } = locateRoleSentinels(
+	const [opening, closing] = [...sentinels.markers.values()];
+	const located = locateRoleSentinels(
 		`\`\`\`\nfoo ${opening}<b>bar${closing}</b>\n\`\`\`\n`,
 		sentinels
 	);
 
 	expect(
-		findChangedRoles(decisions, await parseMarkdown(text), {
-			offsets,
-			text,
-		}).map(({ problem }) => problem.position)
+		findChangedRoles(
+			decisions,
+			await parseMarkdown(located.text),
+			located
+		).map(({ problem }) => problem.position)
 	).toStrictEqual([{ column: 5, line: 1, offset: 4 }]);
 });
 
@@ -114,7 +205,7 @@ test('locates identical fragments by their own sentinels', async () => {
 		'foo\n\n<div>bar</div>\n\nbaz\n\n<div>bar</div>\n'
 	);
 	const sentinels = createRoleSentinels(decisions);
-	const [first, second] = [...sentinels.values()];
+	const [first, second] = [...sentinels.markers.values()];
 	const { offsets, text } = locateRoleSentinels(
 		`foo\n\`\`\`\n\n${first}<div>bar</div>\n\nbaz\n\`\`\`\n\n${second}<div>bar</div>\n`,
 		sentinels
@@ -133,7 +224,7 @@ test('distinguishes a terminating line feed from Markdown absorbed by an HTML bl
 		'<pre title="First line\nSecond line">Open</pre>\n'
 	);
 	const sentinels = createRoleSentinels(decisions);
-	const [node, sentinel] = [...sentinels][0]!;
+	const [node, sentinel] = [...sentinels.markers][0]!;
 	const formatted =
 		'<pre\n    title="First line\nSecond line"\n>\nOpen</pre\n>';
 	node.value = formatted;
@@ -165,7 +256,7 @@ test('finds HTML blocks that the formatted document no longer reads with the sam
 		'- foo\n\n  <div>bar</div>\n\n- <p>baz</p>\n'
 	);
 	const sentinels = createRoleSentinels(decisions);
-	const [div, p] = [...sentinels.values()];
+	const [div, p] = [...sentinels.markers.values()];
 
 	const findChanges = async (printed: string) => {
 		const located = locateRoleSentinels(printed, sentinels);
@@ -209,7 +300,7 @@ test('finds HTML blocks that the formatted document no longer reads with the sam
 test('reports the first HTML block of a region that the formatted document no longer reads the same', async () => {
 	const decisions = await decideMarkdown('<div>\n\n<p>foo</p>\n\n</div>\n');
 	const sentinels = createRoleSentinels(decisions);
-	const [opening, p, closing] = [...sentinels.values()];
+	const [opening, p, closing] = [...sentinels.markers.values()];
 	const printed = `   ${opening}<div>\n\n${p}<p>foo</p>\n\n${closing}</div>\nbar\n`;
 
 	const findChanges = async (text: string) => {
@@ -234,7 +325,7 @@ test('defers a block absorbed by a split fragment and reports independently move
 		'- <!-- a --><div>foo</div>\n  - <p>nested</p>\n\n- <p>independent</p>\n';
 	const decisions = await decideMarkdown(input);
 	const sentinels = createRoleSentinels(decisions);
-	const [outer, nested, independent] = [...sentinels];
+	const [outer, nested, independent] = [...sentinels.markers];
 	const value =
 		'<!-- a -->\n<div onclick="md`# Heading\n\n<div>Text</div>`">foo</div>';
 	outer![0].value = value;

@@ -69,13 +69,15 @@ The plugin supports Prettier’s `markdown` and `remark` parsers. A **fragment**
 
 Plain Prettier formats Markdown embedded in another document, including fenced Markdown code samples. It also formats literal markup in code, frontmatter, and other text the Markdown parser reads outside a fragment. These produce no plugin notices. Raw HTML in footnote definitions stays as plain Prettier prints it because the reference profile has no footnotes.
 
+Inline HTML in a setext heading, marked by an underline in the source, stays as plain Prettier prints it.
+
 ### Supported Shapes
 
 The [rendering guarantee](#conformance) covers the following shapes, subject to the [limits](#limits). Accepted HTML in these shapes also has [first-pass stability](#stability).
 
 - An HTML block at the document root, in a block quote, or in a list item.
 - An element spanning HTML blocks in the same Markdown container, with its tags paired by name around intervening Markdown.
-- Inline HTML in a paragraph, heading, or table cell, with its tags paired within that region.
+- Inline HTML in a paragraph, an ATX heading (marked with `#`), or a table cell, with its tags paired within that region.
 - A comment, a `pre` element, or a raw text element that ends in the fragment where it starts.
 - An `svg` or `math` element that opens and closes in one HTML block.
 - Source protected by a [Markdown ignore directive](#ignore-directives), with no raw element crossing its target boundary, or a raw HTML region containing an embedded `prettier-ignore` comment.
@@ -119,10 +121,10 @@ In <project-directory>, type `npm install --save-dev --save-exact prettier` and 
 Try the options in the <a href="https://prettier.io/playground">playground</a>.
 ```
 
-- An **inline region** comprises a paragraph, a heading, or the content of a table cell, including all its inline HTML. Column padding belongs to the table, which Prettier lays out for the cells as printed.
+- An **inline region** comprises a paragraph, an ATX heading, or the content of a table cell, including all its inline HTML. Column padding belongs to the table, which Prettier lays out for the cells as printed.
 - A **block region** is the smallest run of sibling blocks around an HTML block, in a single Markdown container, with no raw element crossing its boundary. An element crosses the boundary if one of its tags is inside and the other outside.
 
-The document root, each block quote, and each list item are Markdown containers. Paired tags in different HTML blocks join those blocks and everything between them into a region. Regions can nest, as the `div` nests inside `details` above. Each intervening paragraph, heading, or table cell forms its own inline region.
+The document root, each block quote, and each list item are Markdown containers. Paired tags in different HTML blocks join those blocks and everything between them into a region. Regions can nest, as the `div` nests inside `details` above. Each intervening paragraph, ATX heading, or table cell forms its own inline region.
 
 If an enclosing raw element closes while an inner element is still open, the unclosed tag belongs to that region. An unpaired closing tag belongs to the region containing its HTML block.
 
@@ -244,28 +246,25 @@ Elsewhere, Prettier chooses the breaks. A break must never expose HTML content a
 
 ## Inline HTML
 
-Each inline tag stays with the text on either side of it.
+Each formatted inline tag stays on one physical line, even when it extends past the preferred width.
 
-Prettier fits these attributes on one line and moves the opening tag’s `>` to the next. With the example’s `tabWidth` of 4, the bracket sits four spaces in and stays in the paragraph. At zero to three spaces it would start a block quote. The closing tag stays whole for the same reason.
+The link’s opening tag is long enough that Prettier would normally break it. In this paragraph, the plugin keeps the attributes and closing bracket together.
 
 **Input**
 
 <!-- prettier-ignore -->
 ```md
-See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
+See <a href='https://prettier.io/docs/cli' target="_blank" rel="noreferrer">the CLI reference</a> for details.
 ```
 
 **Output**
 
 <!-- prettier-ignore -->
 ```md
-See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer"
-    >the CLI reference</a> for details.
+See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
 ```
 
-Inline fragments receive no padding. The surrounding text follows the Markdown [line break rules](#line-breaks).
-
-Within those limits, inline tags take Prettier’s HTML layout and the effective fragment options. The available width accounts for the preceding text and container prefixes, plus anything attached to the tag up to Prettier’s next HTML break opportunity. Wrapped attributes start one indent level beyond the paragraph’s printed content edge. The surrounding container’s content edge still determines which Markdown constructs those lines can start.
+Inline fragments receive no padding. A tag stays on one line regardless of width, bracket placement, or the one-attribute-per-line option. If it cannot fit on a single line without changing an attribute value, its region takes plain Prettier’s output. The surrounding text follows the Markdown [line break rules](#line-breaks).
 
 ### Line Breaks
 
@@ -296,9 +295,9 @@ With `proseWrap` set to `always`, plain Prettier wraps before this link. The ima
 </p>
 ```
 
-Prettier chooses soft breaks according to `proseWrap`. The plugin keeps a separator unbreakable only if breaking there would leave a complete tag alone on the paragraph’s first line or put a tag that can interrupt a paragraph at the start of a line. With `preserve`, it removes an existing soft break in the same circumstances.
+Prettier chooses soft breaks according to `proseWrap`. If a break would leave a complete leading tag alone on the paragraph’s first line, the plugin keeps the following space unbreakable. With `preserve`, it can replace an existing soft break there with a space.
 
-Inside a tag, Prettier can break lines independently of `proseWrap`. If a detached bracket or end marker would start a Markdown construct, it rejoins its tag. Any other unsafe break inside the tag puts the whole tag on one physical line.
+If a later tag would start an HTML block at the beginning of a printed line, the whole paragraph takes plain Prettier’s output. A tag that cannot interrupt a paragraph can still begin a continuation line.
 
 HTML layout must never introduce a heading, setext underline, block quote, fence, thematic break, list item, HTML block, or table delimiter row. If no permitted layout avoids that, the region is rejected.
 
@@ -330,7 +329,7 @@ Here `htmlFragmentSingleAttributePerLine` is `true`. The icon in the heading and
 | VS Code | <a href="https://prettier.io/docs/editors" title="Editor integration">Setup guide</a> |
 ```
 
-This constraint takes precedence over width, bracket placement, and one attribute per line, including fragment overrides. Attribute values and significant content stay intact.
+Attribute values and significant content stay intact.
 
 ## Content Preservation
 
@@ -469,7 +468,7 @@ The plugin must reject regions with the input problems defined under [Block Boun
 A rejection caused by the input covers the [smallest region](#document-regions) containing the problem. Exactly three cases extend rejection from that region through the last block of its Markdown container.
 
 - An HTML block leaves an element open, and no later HTML block in that container closes it with its own closing tag or an enclosing element’s closing tag. A closing tag in a paragraph, heading, or table cell does not close an element opened in a block.
-- A paragraph, heading, or table cell leaves a `pre` or [raw text element](#comments-scripts-preformatted-text) open.
+- A paragraph, heading, or table cell leaves a `pre` or [raw text element](#comments-scripts-preformatted-text) open. This also applies to a setext heading, whose own HTML stays as plain Prettier prints it.
 - An HTML block contains an [unfinished tag, comment, CDATA section, declaration, or processing instruction](#reading-tags). In an inline fragment, such a construct rejects only the inline region.
 
 ### Tag Matching
@@ -498,7 +497,7 @@ Run Prettier locally<sup>[install guide](https://prettier.io/docs/install)</sup>
 
 A closing tag pairs with the nearest open element of the same name. Unpaired or crossing raw tags cause rejection. HTML void elements need no closing tag. A self-closing slash on any other HTML element causes rejection. In SVG or MathML, an element can close with `/>` or its matching closing tag.
 
-Within one HTML block, Prettier’s HTML parser determines whether a later tag closes an element, as in the [list example](#normalization). An element still open at the end of that block needs a matching closing tag in a later HTML block of the same Markdown container. Inline tags pair by name within their paragraph, heading, or table cell. Elements generated from Markdown do not participate.
+Within one HTML block, Prettier’s HTML parser determines whether a later tag closes an element, as in the [list example](#normalization). An element still open at the end of that block needs a matching closing tag in a later HTML block of the same Markdown container. Inline tags pair by name within their [inline region](#document-regions). Elements generated from Markdown do not participate.
 
 The `li` below is still open at the blank line ending the first HTML block. With no closing `li` tag in the later block, the entire `ul` region keeps plain Prettier’s layout. The last paragraph formats independently.
 
@@ -725,7 +724,7 @@ The plugin decides what to format from Prettier’s Markdown syntax tree and the
 
 - The [limits on replacement parsers and printers](#supported-syntax) apply throughout, including to the [guarantees for every input and the layout rules](#conformance).
 - For the rendering comparison, Prettier’s Markdown parser and the reference renderer must read the same source text in the input region as raw HTML, in the same inline or block role and in the same Markdown container. First-pass stability is independent of this agreement.
-- Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. The plugin keeps its [inline tags](#line-breaks) from starting HTML blocks, even where plain Prettier would wrap the line.
+- Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. In a formatted paragraph, each [inline tag](#line-breaks) must stay inline where it lands after wrapping.
 - <a id="rejected-regions-on-later-passes"></a>A rejected region takes plain Prettier’s text. On the next pass, the plugin reads that text anew and may accept what it previously rejected.
 - Prettier’s HTML parser and a browser can give the same tags different meanings, including in foreign content. Defects in a successful HTML formatter result pass through. A [formatter failure](#errors) rejects the region.
 - The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). Outside the supported shapes, the plugin makes no rendering or stability promise.

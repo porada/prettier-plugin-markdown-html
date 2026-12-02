@@ -133,6 +133,95 @@ Write \`<kbd class='key'>\` to style a key.
 		);
 	});
 
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					context: 'at the root',
+					input: "#Release   <kbd title='shortcut'>S</kbd>\n=====\n\n# Save <kbd   >S</kbd> ###\n",
+				},
+				{
+					context: 'in a list item',
+					input: "- Release <kbd title='shortcut'>S</kbd>\n  -----\n\n  ## Save <kbd   >S</kbd> ##\n",
+				},
+				{
+					context: 'in a block quote inside a list item',
+					input: "- > Release <kbd title='shortcut'>S</kbd>\n  > =====\n  >\n  > ### Save <kbd   >S</kbd> ###\n",
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'leaves a setext heading to plain Prettier and formats an ATX heading $context with the $parser parser',
+		async ({ input, parser }) => {
+			const options = {
+				...SPEC_EXAMPLE_OPTIONS,
+				htmlFragmentSingleAttributePerLine: true,
+				parser,
+			};
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain.replace('<kbd   >', '<kbd>');
+
+			const result = await formatWithNotices(input, options);
+
+			expect(result).toStrictEqual({
+				notices: [],
+				output: expectedOutput,
+			});
+			await expect(
+				formatWithNotices(result.output, options)
+			).resolves.toStrictEqual(result);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'leaves raw HTML in a source setext heading alone on the first pass when the %s parser would reparse it as a paragraph',
+		async (parser) => {
+			const input = 'Read <kbd   >S</kbd> ~~~foo bar for setup\n===\n';
+			const options = { ...WRAPPING_OPTIONS, parser, printWidth: 23 };
+			const baseline = { ...options, plugins: [] };
+			const plain = await format(input, baseline);
+			const expectedNextOutput = await format(
+				plain.replace('<kbd   >', '<kbd>'),
+				baseline
+			);
+
+			const result = await formatWithNotices(input, options);
+
+			expect(result).toStrictEqual({ notices: [], output: plain });
+			await expect(
+				formatWithNotices(result.output, options)
+			).resolves.toStrictEqual({
+				notices: [],
+				output: expectedNextOutput,
+			});
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			['<svg><title/></svg>', '<textarea>Keep this</textarea>'].map(
+				(markup) => ({ markup, parser })
+			)
+		)
+	)(
+		'formats later HTML when a setext heading contains $markup with the $parser parser',
+		async ({ markup, parser }) => {
+			const input = `Release notes ${markup}\n---\n\n<p   class='note'>Keep   this</p>\n`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain.replace(
+				"<p   class='note'>Keep   this</p>",
+				'<p class="note">Keep this</p>'
+			);
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
 	test('formats raw HTML in a document whose frontmatter Prettier changes', async () => {
 		const input = "---\ntitle: 'foo'\n---\n\n<div   >bar</div>\n";
 		const expectedOutput = '---\ntitle: "foo"\n---\n\n<div>bar</div>\n';
@@ -1076,12 +1165,11 @@ para
 
 describe('Inline HTML', () => {
 	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps an inline tag with the text on either side with the `%s` parser',
+		'formats an inline tag on one physical line with the `%s` parser',
 		async (parser) => {
-			const input = `See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
+			const input = `See <a href='https://prettier.io/docs/cli' target="_blank" rel="noreferrer">the CLI reference</a> for details.
 `;
-			const expectedOutput = `See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer"
-    >the CLI reference</a> for details.
+			const expectedOutput = `See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
 `;
 			const options = {
 				...SPEC_EXAMPLE_OPTIONS,
@@ -1095,32 +1183,12 @@ describe('Inline HTML', () => {
 		}
 	);
 
-	test('keeps closing tags on one line when wrapping would start a block quote', async () => {
-		const input =
-			'foo<span title="bar" data-description="baz" data-label="qux" data-value="quux">corge</span> grault\n';
-		const expectedOutput = `foo<span title="bar" data-description="baz" data-label="qux" data-value="quux"
-    >corge</span> grault
-`;
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
 	test('lays out inline tags from the content edge of their containers', async () => {
 		const input =
 			'> - foo\n>\n>   bar<span   title="baz" data-description="qux" data-label="quux" data-value="corge">grault</span>\n';
 		const expectedOutput = `> - foo
 >
->     bar<span
->         title="baz"
->         data-description="qux"
->         data-label="quux"
->         data-value="corge"
->         >grault</span>
+>     bar<span title="baz" data-description="qux" data-label="quux" data-value="corge">grault</span>
 `;
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
@@ -1130,16 +1198,34 @@ describe('Inline HTML', () => {
 			output
 		);
 	});
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'preserves a paragraph whose inline tag has a significant newline with the `%s` parser',
+		async (parser) => {
+			const paragraph = "See the <span title='one\ntwo'>guide</span>.\n";
+			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(paragraph, { ...options, plugins: [] });
+			const expectedOutput = `Press <kbd>S</kbd>.\n\n${plain}`;
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toMatchObject({ output });
+			expect(notices).toStrictEqual([
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (3:9). The formatted inline tag spans more than one line.',
+				],
+			]);
+		}
+	);
 
 	test('lays out inline tags after task list checkboxes', async () => {
 		const input =
 			'- [ ] foo<span   title="bar" data-description="baz" data-label="qux" data-value="qu">corge</span>\n';
-		const expectedOutput = `- [ ] foo<span
-          title="bar"
-          data-description="baz"
-          data-label="qux"
-          data-value="qu"
-          >corge</span>
+		const expectedOutput = `- [ ] foo<span title="bar" data-description="baz" data-label="qux" data-value="qu">corge</span>
 `;
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
@@ -1148,68 +1234,6 @@ describe('Inline HTML', () => {
 		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 			output
 		);
-	});
-
-	test('measures wide characters before inline tags by their display width', async () => {
-		const input =
-			'日本語日本語日本語 <span   title="foo" data-description="bar" data-label="baz" data-qux="quux">corge</span> grault\n';
-		const expectedOutput = `日本語日本語日本語 <span
-    title="foo"
-    data-description="bar"
-    data-label="baz"
-    data-qux="quux"
-    >corge</span> grault
-`;
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('lays out inline tags with attached text that resembles a tag', async () => {
-		const input =
-			'foo<span   title="bar"   class="baz"><quuxcorgegrault</span>\n';
-		const expectedOutput =
-			'foo<span title="bar" class="baz"\n    ><quuxcorgegrault</span>\n';
-
-		const output = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			printWidth: 40,
-		});
-
-		expect(output).toBe(expectedOutput);
-		await expect(
-			format(output, { ...SPEC_EXAMPLE_OPTIONS, printWidth: 40 })
-		).resolves.toBe(output);
-	});
-
-	test('keeps brackets after multi-line attribute values in their paragraph', async () => {
-		const input = 'foo <span   title="bar\n    baz">qux</span>\n';
-		const expectedOutput =
-			'foo <span\n    title="bar\n    baz"\n    >qux</span>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('counts indentation after task list checkboxes from the list item’s content', async () => {
-		const options = { ...SPEC_EXAMPLE_OPTIONS, tabWidth: 2 };
-		const input =
-			'- [ ] foo<span   title="bar" data-description="baz" data-label="qux" data-v="q">corge</span> grault\n';
-		const expectedOutput =
-			'- [ ] foo<span title="bar" data-description="baz" data-label="qux" data-v="q"\n        >corge</span> grault\n';
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
 	});
 
 	test('lays out leading tags with a break opportunity after them', async () => {
@@ -1295,109 +1319,11 @@ describe('Inline HTML', () => {
 		);
 	});
 
-	test('wraps inline tags in task items whose text starts like a heading', async () => {
-		const input =
-			'- [ ] ## foo <span   title="bar" data-description="baz qux quux corge grault garply waldo fred" data-label="plugh">xyzzy</span> thud\n';
-		const expectedOutput =
-			'- [ ] ## foo <span\n          title="bar"\n          data-description="baz qux quux corge grault garply waldo fred"\n          data-label="plugh"\n          >xyzzy</span> thud\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
 	test('lays out inline tags in paragraphs that continue lazily with equals signs', async () => {
 		const input =
 			'> foo <span   title="bar" data-description="baz" data-label="qux" data-value="quux" id="corge">grault</span> garply\n===\n';
 		const expectedOutput =
-			'> foo <span\n>     title="bar"\n>     data-description="baz"\n>     data-label="qux"\n>     data-value="quux"\n>     id="corge"\n>     >grault</span> garply\n> \\===\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('lays out inline tags with attached private use characters', async () => {
-		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 40 };
-		const input =
-			'foo<span   title="bar" class="baz">\uE000quxquuxcorge</span>\n';
-		const expectedOutput =
-			'foo<span title="bar" class="baz"\n    >\uE000quxquuxcorge</span>\n';
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test('measures tabs before inline tags as indentation levels', async () => {
-		const options = { ...SPEC_EXAMPLE_OPTIONS, useTabs: true };
-		const input =
-			'foo<span   title="bar" data-description="baz" data-label="qux" data-value="vvvvvv">quux</span> <b   title="corge" data-label="xxxxxxxxxxxxxxxxxxxxxxx">grault</b>\n';
-		const expectedOutput =
-			'foo<span title="bar" data-description="baz" data-label="qux" data-value="vvvvvv"\n\t>quux</span> <b title="corge" data-label="xxxxxxxxxxxxxxxxxxxxxxx"\n\t>grault</b>\n';
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test('lays out inline tags with attached elements', async () => {
-		const input =
-			'foo<span   title="bar" data-description="baz" data-label="qux" data-value="quux"><b>corge</b></span> grault\n';
-		const expectedOutput =
-			'foo<span title="bar" data-description="baz" data-label="qux" data-value="quux"\n    ><b>corge</b></span> grault\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('lays out inline tags with attached tags that formatting changes', async () => {
-		const input =
-			'foo<span   title="bar" data-description="baz" data-value="vvvv">qux<br>quux</span> corge\n';
-		const expectedOutput =
-			'foo<span title="bar" data-description="baz" data-value="vvvv"\n    >qux<br />quux</span> corge\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('lays out inline tags before later tags the same way on every pass', async () => {
-		const options = {
-			...SPEC_EXAMPLE_OPTIONS,
-			proseWrap: 'always',
-		} as const;
-		const input =
-			'foo <i   title="vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv">bar<img   src="baz.png" alt=""></i> qux quux\n';
-		const expectedOutput =
-			'foo <i title="vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"\n    >bar<img src="baz.png" alt="" /></i> qux quux\n';
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test('lays out inline tags with attached comments', async () => {
-		const input =
-			'foo<span   title="bar" data-description="baz" data-value="v">qux<!--quux corge-->grault</span> garply\n';
-		const expectedOutput =
-			'foo<span title="bar" data-description="baz" data-value="v"\n    >qux<!--quux corge-->grault</span> garply\n';
+			'> foo <span title="bar" data-description="baz" data-label="qux" data-value="quux" id="corge">grault</span> garply\n> \\===\n';
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
@@ -1411,21 +1337,7 @@ describe('Inline HTML', () => {
 		const input =
 			'<span   title="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">\\\nfoo</span>\n';
 		const expectedOutput =
-			'<span title="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"\n    >\\\nfoo</span>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('lays out chains of inline tags that move one another', async () => {
-		const input =
-			'<a href="https://example.com/p0"><img   src="https://img.shields.io/b/0.svg" alt="0"></a> <a href="https://example.com/p1"><img   src="https://img.shields.io/b/1.svg" alt="1"></a> <a href="https://example.com/p2"><img   src="https://img.shields.io/b/2.svg" alt="2"></a> <a href="https://example.com/p3"><img   src="https://img.shields.io/b/3.svg" alt="3"></a> <a href="https://example.com/p4"><img   src="https://img.shields.io/b/4.svg" alt="4"></a>\n';
-		const expectedOutput =
-			'<a href="https://example.com/p0"><img\n    src="https://img.shields.io/b/0.svg"\n    alt="0"\n/></a> <a href="https://example.com/p1"><img\n    src="https://img.shields.io/b/1.svg"\n    alt="1"\n/></a> <a href="https://example.com/p2"><img\n    src="https://img.shields.io/b/2.svg"\n    alt="2"\n/></a> <a href="https://example.com/p3"><img\n    src="https://img.shields.io/b/3.svg"\n    alt="3"\n/></a> <a href="https://example.com/p4"><img\n    src="https://img.shields.io/b/4.svg"\n    alt="4"\n/></a>\n';
+			'<span title="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">\\\nfoo</span>\n';
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
@@ -1440,20 +1352,6 @@ describe('Inline HTML', () => {
 			'foo<span   title="ttttttttttttttttttttttttttttttttttttttttttttttttttt">bar </span> baz\n';
 		const expectedOutput =
 			'foo<span title="ttttttttttttttttttttttttttttttttttttttttttttttttttt">bar </span> baz\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('wraps brackets of inline tags with whitespace before their closing tags', async () => {
-		const input =
-			'foo<span   title="tttttttttttttttttttttttttttttttttttttttttttttttttttt">bar </span> baz\n';
-		const expectedOutput =
-			'foo<span title="tttttttttttttttttttttttttttttttttttttttttttttttttttt"\n    >bar </span> baz\n';
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
@@ -1503,34 +1401,6 @@ describe('Inline HTML', () => {
 		);
 	});
 
-	test('wraps brackets of inline selects whose attributes break', async () => {
-		const input =
-			'foo <select   name="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"><option>bar</option></select> baz\n';
-		const expectedOutput =
-			'foo <select\n    name="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n    id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n    ><option>bar</option></select> baz\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('wraps brackets of inline lists whose attributes break', async () => {
-		const input =
-			'- foo <ol   start="3" class="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"><li>bar</li></ol>\n';
-		const expectedOutput =
-			'- foo <ol\n      start="3"\n      class="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n      ><li>bar</li></ol>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
 	test('normalizes attributes of inline selects', async () => {
 		const input =
 			'foo <select   NAME="bar" DISABLED><option>baz</option></select> qux\n';
@@ -1544,248 +1414,151 @@ describe('Inline HTML', () => {
 			output
 		);
 	});
-
-	test('lays out `srcset` values of inline images with multi-line attribute values', async () => {
-		const input =
-			'foo <img   srcset="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png 1x, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png 2x" title="bar\nbaz"> qux\n';
-		const expectedOutput =
-			'foo <img\n    srcset="\n        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png 1x,\n        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png 2x\n    "\n    title="bar\nbaz"\n/> qux\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('lays out `srcset` values of inline images with an attribute per line', async () => {
-		const options = {
-			...SPEC_EXAMPLE_OPTIONS,
-			singleAttributePerLine: true,
-		} satisfies Options;
-		const input =
-			'foo <img   srcset="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png 1x, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png 2x" alt="bar"> baz\n';
-		const expectedOutput =
-			'foo <img\n    srcset="\n        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png 1x,\n        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png 2x\n    "\n    alt="bar"\n/> baz\n';
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'leaves a Setext heading to plain Prettier when attributes need separate lines with the `%s` parser',
-		async (parser) => {
-			const heading =
-				"See <a href='docs' title='Guide'>the guide</a>\nfor setup\n---\n";
-			const input = `${heading}\nPress <kbd   >S</kbd> to save.\n`;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				htmlFragmentSingleAttributePerLine: true,
-				parser,
-			} satisfies Options;
-			const expectedHeading = await format(heading, {
-				...options,
-				plugins: [],
-			});
-			const expectedNotices = [
-				[
-					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:5). Couldn’t keep this tag on one line in the underlined heading with the current HTML formatting options.',
-				],
-			];
-			const expectedOutput = `${expectedHeading}\nPress <kbd>S</kbd> to save.\n`;
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(output, options);
-
-			expect(secondOutput).toBe(output);
-
-			expect(notices).toStrictEqual(expectedNotices);
-			expect(secondNotices).toStrictEqual(expectedNotices);
-		}
-	);
-
-	test.each([
-		{
-			input: "See <a href='docs' title='Guide'>Docs-install-quickly</a>\nfor setup\n---\n",
-			position: '1:5',
-			printWidth: 45,
-		},
-		{
-			input: "> Read the guide\n> See <a href='docs' title='Guide'>the guide</a>\n> ---\n",
-			position: '2:7',
-			printWidth: 42,
-		},
-	])(
-		'leaves a Setext heading to plain Prettier when a tag exceeds the available width in %j',
-		async ({ input, position, printWidth }) => {
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				htmlFragmentPrintWidth: printWidth,
-			} satisfies Options;
-			const expectedNotices = [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). Couldn’t keep this tag on one line in the underlined heading with the current HTML formatting options.`,
-				],
-			];
-			const expectedOutput = await format(input, {
-				...options,
-				plugins: [],
-			});
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(output, options);
-
-			expect(secondOutput).toBe(output);
-
-			expect(notices).toStrictEqual(expectedNotices);
-			expect(secondNotices).toStrictEqual(expectedNotices);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'rejects a Setext heading when list continuation indentation lets its tag wrap with the `%s` parser',
-		async (parser) => {
-			const input = `- Intro
-
-   See <a href='docs' title='Guide'>the guide</a>
-   for setup
-   ---
-
-   See <a href='docs' title='Guide'>the guide</a>
-   for setup
-`;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				htmlFragmentPrintWidth: 40,
-				parser,
-				tabWidth: 3,
-			} satisfies Options;
-			const plainOutput = await format(input, {
-				...options,
-				plugins: [],
-			});
-			const expectedHeading = plainOutput.slice(
-				0,
-				plainOutput.lastIndexOf('\n\n')
-			);
-			const expectedNotices = [
-				[
-					'[prettier-plugin-markdown-html] Skipped HTML formatting (3:8). Couldn’t keep this tag on one line in the underlined heading with the current HTML formatting options.',
-				],
-			];
-			const expectedOutput = `${expectedHeading}
-
-   See <a href="docs" title="Guide"
-      >the guide</a>
-   for setup
-`;
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(output, options);
-
-			expect(secondOutput).toBe(output);
-
-			expect(notices).toStrictEqual(expectedNotices);
-			expect(secondNotices).toStrictEqual(expectedNotices);
-		}
-	);
-
-	test.each([
-		{
-			input: "See <a href='docs' title='Guide'>Docs install quickly</a>\nfor setup\n---\n",
-			output: 'See <a href="docs" title="Guide">Docs install quickly</a>\nfor setup\n---\n',
-			printWidth: 45,
-		},
-		{
-			input: "Read the guide\nSee <a href='docs' title='Guide'>the guide</a>\n===\n",
-			output: 'Read the guide\nSee <a href="docs" title="Guide">the guide</a>\n===\n',
-			printWidth: 42,
-		},
-		{
-			input: "Check the instructions\nSee <img src='logo' alt='Guide'>\n---\n",
-			output: 'Check the instructions\nSee <img src="logo" alt="Guide" />\n---\n',
-			printWidth: 34,
-		},
-	])(
-		'formats a fitting tag in a Setext heading at width $printWidth in $input',
-		async ({ input, output: expectedOutput, printWidth }) => {
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				htmlFragmentPrintWidth: printWidth,
-			} satisfies Options;
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(output, options);
-
-			expect(secondOutput).toBe(output);
-
-			expect(notices).toStrictEqual([]);
-			expect(secondNotices).toStrictEqual([]);
-		}
-	);
-
-	test.each([
-		{
-			input: "Read <img src='logo'> ~~~foo bar\nfor setup\n---\n",
-			options: { printWidth: 28, proseWrap: 'always' },
-			position: '1:6',
-		},
-		{
-			input: "See <a title='setup\nand usage'>the guide</a>\nfor setup\n---\n",
-			options: {},
-			position: '1:5',
-		},
-	] satisfies Array<{ input: string; options: Options; position: string }>)(
-		'leaves a Setext heading to plain Prettier when the printed layout is uncertain in %j',
-		async ({ input, options: overrides, position }) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, ...overrides };
-			const expectedNotices = [
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). Couldn’t verify a stable layout for this heading’s inline HTML.`,
-				],
-			];
-			const expectedOutput = await format(input, {
-				...options,
-				plugins: [],
-			});
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(output, options);
-
-			expect(secondOutput).toBe(output);
-
-			expect(notices).toStrictEqual(expectedNotices);
-			expect(secondNotices).toStrictEqual(expectedNotices);
-		}
-	);
 });
 
 describe('Line Breaks', () => {
 	const referenceImage = '![bar <i>baz</i>][r]';
 	const referenceDefinition = '\n\n[r]: /x\n';
+	const equalityParagraph =
+		'JavaScript compares both the type and the value of its operands when you write === <abbr title=StrictEqualityComparisonOperatorForJavaScriptValuesInCode>strict equality</abbr> in code reviews.';
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					context: 'at the root',
+					marker: '===',
+					prefix: '',
+					printWidth: 80,
+				},
+				{
+					context: 'in a list item',
+					marker: '=',
+					prefix: '- ',
+					printWidth: 80,
+				},
+				{
+					context: 'in a block quote',
+					marker: '---',
+					prefix: '> ',
+					printWidth: 82,
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'preserves a paragraph if wrapping would introduce a setext underline $context with the `$parser` parser',
+		async ({ marker, parser, prefix, printWidth }) => {
+			const paragraph = `${prefix}${equalityParagraph.replace('===', marker)}\n`;
+			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}\nPress <kbd   >Q</kbd>.\n`;
+			const options = { ...WRAPPING_OPTIONS, parser, printWidth };
+			const plain = await format(input, { ...options, plugins: [] });
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(plain.replaceAll('<kbd   >', '<kbd>'));
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toMatchObject({ output });
+			expect(notices).toStrictEqual([
+				[
+					`[prettier-plugin-markdown-html] Skipped HTML formatting (3:${prefix.length + 1}). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.`,
+				],
+			]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'preserves a paragraph that would split before a lazy setext underline with the `%s` parser',
+		async (parser) => {
+			const input = `> ${equalityParagraph.replace('===', '=')}\\\n---\\\n===\n`;
+			const options = { ...WRAPPING_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(plain);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toMatchObject({ output });
+			expect(notices).toStrictEqual([
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.',
+				],
+			]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'formats a wrapped paragraph whose first line remains part of it with the `%s` parser',
+		async (parser) => {
+			const input = `${equalityParagraph.replace('===', 'now')}\n`;
+			const options = { ...WRAPPING_OPTIONS, parser };
+			const expectedOutput = await format(
+				input.replace(
+					'title=StrictEqualityComparisonOperatorForJavaScriptValuesInCode',
+					'title="StrictEqualityComparisonOperatorForJavaScriptValuesInCode"'
+				),
+				{ ...options, plugins: [] }
+			);
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{ tag: '<hr class=x>', printWidth: 32 },
+				{ tag: '<source srcset=x>', printWidth: 34 },
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'preserves a paragraph if formatting would wrap $tag into a block with the `$parser` parser',
+		async ({ parser, printWidth, tag }) => {
+			const paragraph = `See illustration ${tag} and [setup](setup.md).\n`;
+			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}\nPress <kbd   >Q</kbd>.\n`;
+			const options = { ...WRAPPING_OPTIONS, parser, printWidth };
+			const plain = await format(paragraph, { ...options, plugins: [] });
+			const expectedOutput = `Press <kbd>S</kbd>.\n\n${plain}\nPress <kbd>Q</kbd>.\n`;
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(plain).toBe(
+				`See illustration ${tag}\nand [setup](setup.md).\n`
+			);
+			expect(output).toBe(expectedOutput);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toMatchObject({ output });
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'formats a tag that can start a continuation line with the `%s` parser',
+		async (parser) => {
+			const input =
+				'See illustration <br class=x> and [setup](setup.md).\n';
+			const expectedOutput =
+				'See illustration\n<br class="x" /> and\n[setup](setup.md).\n';
+			const options = { ...WRAPPING_OPTIONS, parser, printWidth: 32 };
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toStrictEqual({
+				notices: [],
+				output,
+			});
+			expect(notices).toStrictEqual([]);
+		}
+	);
 
 	test.each(MARKDOWN_PARSER_NAMES)(
 		'keeps a link on the line of a leading inline image with the `%s` parser',
@@ -1803,75 +1576,6 @@ describe('Line Breaks', () => {
 
 			expect(output).toBe(expectedOutput);
 			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
-
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'a leading image that fits on one line',
-					input: '<img\n  src="a.png"\n  alt="">\nhello\n',
-					output: '<img src="a.png" alt="" /> hello\n',
-				},
-				{
-					context: 'an inline comment after a corrected image tag',
-					input: 'Some long text with <img src="a" alt=""></img> and <!-- comment --> more text here\n',
-					output: 'Some long text with\n<img src="a" alt="" />\nand <!-- comment --> more text here\n',
-					settings: { printWidth: 40, proseWrap: 'always' } as const,
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'keeps the line together around $context with the `$parser` parser',
-		async ({ input, output: expectedOutput, parser, settings }) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings, parser };
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(warn).not.toHaveBeenCalled();
-		}
-	);
-
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					placement: 'before',
-					input: 'Read _foo_\n    <!-- bar --> (baz), \\*qux\\*.\n',
-					output: 'Read _foo_ <!-- bar --> (baz), \\*qux\\*.\n',
-				},
-				{
-					placement: 'after',
-					input: '<img src="a.png"\n  alt="">\n_foo_ bar\n',
-					output: '<img src="a.png" alt="" /> _foo_ bar\n',
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'keeps emphasis $placement a locked space with the `$parser` parser',
-		async ({ input, output: expectedOutput, parser }) => {
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-				proseWrap: 'preserve',
-			} satisfies Options;
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(warn).not.toHaveBeenCalled();
 		}
 	);
 
@@ -2064,48 +1768,24 @@ describe('Line Breaks', () => {
 	);
 
 	test.each(MARKDOWN_PARSER_NAMES)(
-		'rejects a leading tag when a form feed would start an HTML block in a setext heading with the `%s` parser',
-		async (parser) => {
-			const input = "<img\n  src='a.png'>\f\n===\n";
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const expectedOutput = await format(input, {
-				...options,
-				plugins: [],
-			});
-			const notice =
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Formatting would start an HTML block in this underlined heading.';
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toStrictEqual([[notice]]);
-			expect(warn.mock.calls).toStrictEqual([[notice]]);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'joins a soft break before a search tag that would start a Prettier HTML block with the `%s` parser',
+		'preserves a paragraph if an inline search tag would become a block with the `%s` parser',
 		async (parser) => {
 			const input = 'Intro text\n    <search  id="foo">Site</search>\n';
-			const expectedOutput =
-				'Intro text <search id="foo">Site</search>\n';
 			const options = {
 				...SPEC_EXAMPLE_OPTIONS,
 				parser,
 				proseWrap: 'preserve',
 			} satisfies Options;
 
-			const output = await format(input, options);
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toHaveLength(1);
 		}
 	);
 
@@ -2129,22 +1809,6 @@ describe('Line Breaks', () => {
 		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 			output
 		);
-	});
-
-	test('keeps line breaks after leading tags that stay split', async () => {
-		const input = '<span\n    title="foo"   class="bar">\nbaz</span>\n';
-		const expectedOutput =
-			'<span\n    title="foo"\n    class="bar">\nbaz</span>\n';
-
-		const output = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			printWidth: 20,
-		});
-
-		expect(output).toBe(expectedOutput);
-		await expect(
-			format(output, { ...SPEC_EXAMPLE_OPTIONS, printWidth: 20 })
-		).resolves.toBe(output);
 	});
 
 	test('rejects layouts that leave leading tags alone before hard line breaks', async () => {
@@ -2212,20 +1876,6 @@ describe('Line Breaks', () => {
 		);
 	});
 
-	test('lays out inline tags before HTML kept off line starts', async () => {
-		const input =
-			'foo<span   title="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">bar\n    <!-- c --> baz</span>\n';
-		const expectedOutput =
-			'foo<span title="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">bar <!-- c --> baz</span>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
 	test('lays out inline tags regardless of their line breaks in the source', async () => {
 		const options = {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -2249,38 +1899,19 @@ describe('Line Breaks', () => {
 		expect(splitOutput).toBe(expectedOutput);
 	});
 
-	test('keeps inline comments off line starts when wrapping prose', async () => {
+	test('preserves a paragraph if wrapping would start an HTML comment block', async () => {
 		const options = {
 			...SPEC_EXAMPLE_OPTIONS,
 			proseWrap: 'always',
 		} as const;
 		const input =
 			'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor <!-- foo --> incididunt\n';
-		const expectedOutput =
-			'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod\ntempor <!-- foo --> incididunt\n';
+		const expectedOutput = await format(input, { ...options, plugins: [] });
 
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		expect(notices).toStrictEqual([]);
-	});
-
-	test('keeps inline comments off line starts when wrapping prose around corrected tags', async () => {
-		const options = {
-			...SPEC_EXAMPLE_OPTIONS,
-			proseWrap: 'always',
-		} as const;
-		const input =
-			'Lorem ipsum dolor sit amet, consectetur <img src="a.png"></img> elit, sed do tempor <!-- foo --> incididunt\n';
-		const expectedOutput =
-			'Lorem ipsum dolor sit amet, consectetur <img src="a.png" /> elit, sed do\ntempor <!-- foo --> incididunt\n';
-
-		const { notices, output } = await formatWithNotices(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		expect(notices).toStrictEqual([]);
+		expect(notices).toHaveLength(1);
 	});
 
 	test('keeps content after leading tags when wrapping prose', async () => {
@@ -2307,143 +1938,13 @@ describe('Line Breaks', () => {
 		const input =
 			'<img src="a.png"></img> <span   title="foo bar baz qux quux corge grault garply waldo fred plugh"> **xyzzy** thud</span>\n';
 		const expectedOutput =
-			'<img src="a.png" /> <span\n    title="foo bar baz qux quux corge grault garply waldo fred plugh"> **xyzzy**\nthud</span>\n';
+			'<img src="a.png" /> <span title="foo bar baz qux quux corge grault garply waldo fred plugh">\n**xyzzy** thud</span>\n';
 
 		const output = await format(input, options);
 
 		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);
 	});
-
-	test('keeps content after leading tags and inline comments off line starts when wrapping prose', async () => {
-		const options = {
-			...SPEC_EXAMPLE_OPTIONS,
-			proseWrap: 'always',
-		} as const;
-		const input =
-			'<span   title="foo bar baz qux quux corge grault garply waldo fred plugh"> **xyzzy** lorem ipsum dolor sit amet, consectetur adipiscing elit, sed tempor <!-- foo --> incididunt</span>\n';
-		const expectedOutput =
-			'<span title="foo bar baz qux quux corge grault garply waldo fred plugh"> **xyzzy**\nlorem ipsum dolor sit amet, consectetur adipiscing elit, sed tempor <!-- foo -->\nincididunt</span>\n';
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test('wraps prose around formatted tags as usual when inline HTML stays off line starts', async () => {
-		const options = {
-			...SPEC_EXAMPLE_OPTIONS,
-			printWidth: 40,
-			proseWrap: 'always',
-		} as const;
-		const input =
-			'foo <!-- c --> bar <span class="aaaa bbbb cccc dddd eeee ffff" id="gggg">x</span> baz qux quux corge grault garply waldo\n';
-		const expectedOutput =
-			'foo <!-- c --> bar <span\n    class="aaaa bbbb cccc dddd eeee ffff"\n    id="gggg"\n    >x</span> baz qux quux corge grault\ngarply waldo\n';
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test('keeps inline comments off line starts after CJK characters when wrapping prose', async () => {
-		const options = {
-			...SPEC_EXAMPLE_OPTIONS,
-			printWidth: 40,
-			proseWrap: 'always',
-		} as const;
-		const input =
-			'日本語のテキストです日本語のテキストです日本語のテキスト <!-- c --> 続き\n';
-		const expectedOutput =
-			'日本語のテキストです日本語のテキストです日本語のテキスト <!-- c -->\n続き\n';
-
-		const { notices, output } = await formatWithNotices(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		expect(notices).toStrictEqual([]);
-	});
-
-	test.each([
-		{
-			context: 'after a tag whose layout moves later lines',
-			input: 'Read the <a href="https://prettier.io/docs/options" title="Formatting options">options guide</a> and <kbd   title="key">Enter</kbd> before you change <!-- note --> the configuration of your project, then run the formatter on every file.\n',
-			output: 'Read the <a href="https://prettier.io/docs/options" title="Formatting options"\n    >options guide</a> and <kbd title="key">Enter</kbd> before you\nchange <!-- note --> the configuration of your project, then run the formatter\non every file.\n',
-			printWidth: 80,
-		},
-		{
-			context: 'after a tag that wraps at a narrow width',
-			input: 'A few words before <span   title="something long here" id="intro">here</span> and a couple more words before the <!-- comment --> and a few more words after it.\n',
-			output: 'A few words before <span\n    title="something long here"\n    id="intro"\n    >here</span> and a couple\nmore words before\nthe <!-- comment --> and a few\nmore words after it.\n',
-			printWidth: 32,
-		},
-		{
-			context: 'after a tag that wraps at a narrower width',
-			input: 'A few words before <span   title="something long here" id="intro">here</span> and a couple more words before the <!-- comment --> and a few more words after it.\n',
-			output: 'A few words before <span\n    title="something long here"\n    id="intro"\n    >here</span> and a\ncouple more words before\nthe <!-- comment --> and\na few more words after\nit.\n',
-			printWidth: 25,
-		},
-		{
-			context: 'before a tag that wraps to the next line',
-			input: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor <!-- foo --> incididunt <a   href="https://example.com/a/b/c" title="Example">ut labore</a> et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation.\n',
-			output: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod\ntempor <!-- foo --> incididunt\n<a href="https://example.com/a/b/c" title="Example">ut labore</a> et dolore\nmagna aliqua. Ut enim ad minim veniam, quis nostrud exercitation.\n',
-			printWidth: 80,
-		},
-		{
-			context: 'between CJK and other words',
-			input: '中文 hello human words <!-- c --> and a few more words after it\n',
-			output: '中文 hello\nhuman\nwords <!-- c -->\nand a few\nmore words\nafter it\n',
-			printWidth: 12,
-		},
-		{
-			context: 'after a line that starts with an emoji',
-			input: '😀 hello human words <!-- c --> and a few more words after it\n',
-			output: '😀 hello\nhuman\nwords <!-- c -->\nand a few\nmore words\nafter it\n',
-			printWidth: 12,
-		},
-		{
-			context:
-				'after a line that starts with a supplementary Han character',
-			input: '𠮷 hello human words <!-- c --> and a few more words after it\n',
-			output: '𠮷 hello\nhuman\nwords <!-- c -->\nand a few\nmore words\nafter it\n',
-			printWidth: 12,
-		},
-		{
-			context: 'after a word with an accented letter',
-			input: 'Several words with a region that has hêllo and more words <!-- c --> and a few more words after it in the same paragraph.\n',
-			output: 'Several\nwords with\na region\nthat has\nhêllo and\nmore\nwords <!-- c -->\nand a few\nmore words\nafter it\nin the\nsame\nparagraph.\n',
-			printWidth: 10,
-		},
-		{
-			context: 'after a hard line break and CJK words',
-			input: 'Several words before the HTML  \nMore content <!-- c --> and 中文 hello human words <!-- d --> and more after it in the same paragraph.\n',
-			output: 'Several words before\nthe HTML  \nMore content <!-- c -->\nand 中文 hello human\nwords <!-- d --> and\nmore after it in the\nsame paragraph.\n',
-			printWidth: 21,
-		},
-		{
-			context: 'after a CJK sentence',
-			input: '設定を保存してください。 <!-- note --> 次に <kbd   >Enter</kbd> を押します。\n',
-			output: '設定を保存してください。 <!-- note -->\n次に <kbd>Enter</kbd>\nを押します。\n',
-			printWidth: 30,
-		},
-	])(
-		'keeps the separator before an inline comment from breaking $context',
-		async ({ input, output: expectedOutput, printWidth }) => {
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				printWidth,
-				proseWrap: 'always',
-			} as const;
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([]);
-		}
-	);
 
 	test.each(['pre', 'script', 'style', 'textarea'])(
 		'keeps the line break before a `</%s>` tag in a paragraph',
@@ -2471,18 +1972,6 @@ describe('Line Breaks', () => {
 			expect(secondNotices).toStrictEqual(expectedNotices);
 		}
 	);
-
-	test('rejoins inline comments that start continuation lines', async () => {
-		const input = 'foo\n    <!-- bar --> baz\n';
-		const expectedOutput = 'foo <!-- bar --> baz\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
 
 	test('keeps inline comments after hard line breaks inside links', async () => {
 		const input = '[foo  \n](bar)<!-- baz -->\n';
@@ -2545,7 +2034,7 @@ describe('Line Breaks', () => {
 		expect(output).toBe(input);
 		expect(notices).toStrictEqual([
 			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (2:1). Formatting would put this HTML at the start of a line after the hard line break, where Prettier or GitHub Flavored Markdown would read it as an HTML block.',
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.',
 			],
 		]);
 	});
@@ -3247,6 +2736,40 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 			],
 		]);
 	});
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'leaves later HTML to plain Prettier when a setext heading leaves a textarea open with the %s parser',
+		async (parser) => {
+			const input =
+				"Release notes <textarea>\n---\n\n<p   class='note'>Keep   this</p>\n\n</textarea>\n";
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(plain);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'rejects an enclosing region that closes after a setext heading leaves a pre element open with the %s parser',
+		async (parser) => {
+			const input =
+				"Press <KBD>Enter</KBD>.\n\n<section   >\n\nRelease notes <pre>\n---\n\n<p   class='note'>Keep   this</p>\n\n</pre>\n</section>\n";
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(
+				plain.replace('<KBD>Enter</KBD>', '<kbd>Enter</kbd>')
+			);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toHaveLength(1);
+		}
+	);
 });
 
 describe('Tag Matching', () => {
@@ -4692,11 +4215,11 @@ describe('Effective HTML Options', () => {
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 
-	test('supports `htmlFragmentPrintWidth` for inline tags', async () => {
+	test('keeps inline tags whole past `htmlFragmentPrintWidth`', async () => {
 		const input =
 			'foo <span id="foo" class="bar" title="baz qux">grault</span> garply\n';
 		const expectedOutput =
-			'foo <span\n    id="foo"\n    class="bar"\n    title="baz qux"\n    >grault</span> garply\n';
+			'foo <span id="foo" class="bar" title="baz qux">grault</span> garply\n';
 		const options = { ...SPEC_EXAMPLE_OPTIONS, htmlFragmentPrintWidth: 30 };
 
 		const output = await format(input, options);
@@ -4858,6 +4381,31 @@ describe('Embedded Languages', () => {
 });
 
 describe('Ignore Directives', () => {
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'leaves an open textarea span fully protected by an ignore range with the %s parser',
+		async (parser) => {
+			const input = `<!-- prettier-ignore-start -->
+
+Release notes <textarea>
+---
+
+<p   class='note'>Keep   this</p>
+
+</textarea>
+
+<!-- prettier-ignore-end -->
+`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(plain);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
 	test.each(MARKDOWN_PARSER_NAMES)(
 		'leaves source in an ignored range unchanged with the `%s` parser',
 		async (parser) => {
@@ -5938,13 +5486,13 @@ describe('Baseline', () => {
 			context:
 				'on a paragraph line that formatting turns into a fence opening',
 			input: 'foo\n    ```<span   >bar</span>\n',
-			notice: '(1:1). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.',
+			notice: '(2:8). Formatting would change whether Prettier reads this as inline HTML, an HTML block, or text. Check nearby line breaks, indentation, and code fences.',
 			options: SPEC_EXAMPLE_OPTIONS,
 		},
 		{
 			context: 'that wrapping moves into a fence',
 			input: 'foo\n```bar `baz`\n<span   >qux</span>\n',
-			notice: '(1:1). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.',
+			notice: '(3:1). Formatting would change whether Prettier reads this as inline HTML, an HTML block, or text. Check nearby line breaks, indentation, and code fences.',
 			options: {
 				...SPEC_EXAMPLE_OPTIONS,
 				printWidth: 8,

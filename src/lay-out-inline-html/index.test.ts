@@ -24,7 +24,7 @@ async function parseParagraph(source: string): Promise<{
 
 	return {
 		fragment: createFragment(node.value, { node, parent: paragraph }),
-		layout: { containerEdge: 0, containers: [], contentEdge: 0, paragraph },
+		layout: { paragraph },
 	};
 }
 
@@ -66,31 +66,6 @@ test('formats void and closing tags', async () => {
 
 	expect(voidFragment.node.value).toBe('<img src="foo.png" />');
 	expect(closingFragment.node.value).toBe('</span>');
-});
-
-test.each([
-	{ input: '<img   src="foo.png">', output: '<img src="foo.png" />' },
-	{ input: '<x-foo   id="bar" />', output: '<x-foo id="bar" />' },
-])('lays out $input without a content check', async ({ input, output }) => {
-	const source = `See ${input} now.\n`;
-	const { fragment, layout } = await parseParagraph(source);
-	const parse = vi.spyOn(pluginHTML.parsers.html, 'parse');
-	onTestFinished(() => {
-		parse.mockRestore();
-	});
-
-	await layOutInlineHTML(
-		[fragment],
-		layout,
-		{ ...OPTIONS, originalText: source },
-		new WeakSet()
-	);
-
-	expect(fragment.node.value).toBe(output);
-	expect(parse.mock.calls.map(([text]) => text)).toStrictEqual([
-		input,
-		`${output} x`,
-	]);
 });
 
 test('reuses closing tags with the same case in each inline formatting call', async () => {
@@ -136,100 +111,6 @@ test('keeps other HTML tokens unchanged', async () => {
 	expect(formattedNodes.has(fragment.node)).toBe(false);
 });
 
-test('lays out opening tags at their position in the paragraph', async () => {
-	const source = 'foo bar<span title="baz" data-qux="quux">corge</span>\n';
-	const { fragment, layout } = await parseParagraph(source);
-
-	await layOutInlineHTML(
-		[fragment],
-		layout,
-		{ ...OPTIONS, originalText: source, printWidth: 40 },
-		new WeakSet()
-	);
-
-	expect(fragment.node.value).toBe(
-		'<span title="baz" data-qux="quux"\n    >'
-	);
-});
-
-test('lays out final opening tags without content after them', async () => {
-	const source = '<rt\ntitle="foo" data-bar="baz">\n';
-	const { fragment, layout } = await parseParagraph(source);
-
-	await layOutInlineHTML(
-		[fragment],
-		layout,
-		{ ...OPTIONS, originalText: source, printWidth: 32 },
-		new WeakSet()
-	);
-
-	expect(fragment.node.value).toBe(
-		'<rt\n    title="foo"\n    data-bar="baz">'
-	);
-});
-
-test('rejoins brackets whose lines would start block quotes', async () => {
-	const source = 'foo bar<span title="baz" data-qux="quux">corge</span>\n';
-	const { fragment, layout } = await parseParagraph(source);
-
-	await layOutInlineHTML(
-		[fragment],
-		layout,
-		{ ...OPTIONS, originalText: source, printWidth: 40, tabWidth: 2 },
-		new WeakSet()
-	);
-
-	expect(fragment.node.value).toBe('<span title="baz" data-qux="quux">');
-});
-
-test('keeps one-line forms where attribute lines would start HTML blocks', async () => {
-	const source = 'foo bar <img srcset="<source 1x, baz.png 2x" alt="qux">\n';
-	const { fragment, layout } = await parseParagraph(source);
-
-	await layOutInlineHTML(
-		[fragment],
-		layout,
-		{ ...OPTIONS, originalText: source, tabWidth: 1 },
-		new WeakSet()
-	);
-
-	expect(fragment.node.value).toBe(
-		'<img srcset="<source 1x, baz.png 2x" alt="qux" />'
-	);
-});
-
-test('keeps the HTML formatter’s bracket placement when a tag in an attribute cannot interrupt the paragraph', async () => {
-	const source = 'foo <img title="bar\n<meta baz" alt="qux">\n';
-	const { fragment, layout } = await parseParagraph(source);
-
-	await layOutInlineHTML(
-		[fragment],
-		layout,
-		{ ...OPTIONS, originalText: source, tabWidth: 2 },
-		new WeakSet()
-	);
-
-	expect(fragment.node.value).toBe(
-		'<img\n  title="bar\n<meta baz"\n  alt="qux"\n/>'
-	);
-});
-
-test('keeps the HTML formatter’s bracket placement after a non-breaking space in an attribute', async () => {
-	const source = 'foo <img title="bar\n\u00A0<div baz" alt="qux">\n';
-	const { fragment, layout } = await parseParagraph(source);
-
-	await layOutInlineHTML(
-		[fragment],
-		layout,
-		{ ...OPTIONS, originalText: source, tabWidth: 2 },
-		new WeakSet()
-	);
-
-	expect(fragment.node.value).toBe(
-		'<img\n  title="bar\n\u00A0<div baz"\n  alt="qux"\n/>'
-	);
-});
-
 test.each([
 	{
 		input: 'foo bar baz <abbr  title="qux" lang="quux">corge</abbr> grault garply waldo\n',
@@ -263,23 +144,6 @@ test.each([
 	}
 );
 
-test('measures the spaces inside a multiline code span before an opening tag', async () => {
-	const options = {
-		htmlWhitespaceSensitivity: 'strict' as const,
-		parser: 'markdown',
-		plugins: [pluginMarkdownHTML],
-		printWidth: 32,
-		proseWrap: 'always' as const,
-		tabWidth: 4,
-	};
-	const input = 'Run `git\n      status` <p>ready now</p>\n';
-
-	const output = await format(input, options);
-
-	expect(output).toBe('Run `git       status` <p\n    >ready now</p>\n');
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
 test.each(['div', 'span'])(
 	'keeps a literal list marker after a hard break when laying out a task item’s %s tag',
 	async (tag) => {
@@ -294,7 +158,7 @@ test.each(['div', 'span'])(
 		const output = await format(input, options);
 
 		expect(output).toBe(
-			`- [ ] <${tag}\n          title="A longer title for this link"\n      > read  \n      1. </${tag}>\n`
+			`- [ ] <${tag} title="A longer title for this link"> read  \n      1. </${tag}>\n`
 		);
 		await expect(format(output, options)).resolves.toBe(output);
 	}
@@ -357,124 +221,56 @@ test.each([
 	}
 );
 
-// After a hard line break, Prettier prints a lazy line of equals signs or
-// hyphens as a setext underline. The next pass reads a heading, where Prettier
-// drops a trailing hard line break made of spaces
-test.each([
-	{
-		context: 'of spaces in block quotes',
-		input: "> See <a href='https://prettier.io'>Prettier</a>  \n--\n",
-		nextOutput: '> See <a href="https://prettier.io">Prettier</a>\n> --\n',
-		output: '> See <a href="https://prettier.io">Prettier</a>  \n> --\n',
-	},
-	{
-		context: 'of spaces after a quote attribution',
-		input: "> See <a href='docs'>the guide</a>.  \n-- The editors  \n==\n",
-		nextOutput:
-			'> See <a href="docs">the guide</a>.  \n> -- The editors\n> ==\n',
-		output: '> See <a href="docs">the guide</a>.  \n> -- The editors  \n> ==\n',
-	},
-	{
-		context: 'of spaces before an underline indented four spaces',
-		input: "> See <a href='docs'>docs</a>  \n    --\n",
-		nextOutput: '> See <a href="docs">docs</a>\n> --\n',
-		output: '> See <a href="docs">docs</a>  \n> --\n',
-	},
-	{
-		context: 'of spaces before a tab-indented underline',
-		input: "> See <a href='docs'>docs</a>  \n\t==\n",
-		nextOutput: '> See <a href="docs">docs</a>\n> ==\n',
-		output: '> See <a href="docs">docs</a>  \n> ==\n',
-	},
-	{
-		context: 'of spaces in list items',
-		input: "- See <a href='https://prettier.io'>Prettier</a>  \n==\n",
-		nextOutput: '- See <a href="https://prettier.io">Prettier</a>\n  ==\n',
-		output: '- See <a href="https://prettier.io">Prettier</a>  \n  ==\n',
-	},
-	{
-		context: 'of backslashes in block quotes',
-		input: "> See <a href='https://prettier.io'>Prettier</a>\\\n==\n",
-		nextOutput:
-			'> See <a href="https://prettier.io">Prettier</a>\\\n> ==\n',
-		output: '> See <a href="https://prettier.io">Prettier</a>\\\n> ==\n',
-	},
-	{
-		context: 'of backslashes in list items',
-		input: "- See <a href='https://prettier.io'>Prettier</a>\\\n--\n",
-		nextOutput:
-			'- See <a href="https://prettier.io">Prettier</a>\\\n  --\n',
-		output: '- See <a href="https://prettier.io">Prettier</a>\\\n  --\n',
-	},
-])(
-	'formats inline HTML before lazy underlines after hard line breaks $context',
-	async ({ input, nextOutput, output: expectedOutput }) => {
+test.each(
+	(['markdown', 'remark'] as const).flatMap((parser) =>
+		[
+			{
+				context: 'after a hard break made of spaces in a block quote',
+				input: "> See <a href='docs'>guide</a>  \n--\n",
+			},
+			{
+				context: 'after a hard break made of spaces in a list item',
+				input: "- See <a href='docs'>guide</a>  \n==\n",
+			},
+			{
+				context: 'after a hard break made of a backslash',
+				input: "> See <a href='docs'>guide</a>\\\n==\n",
+			},
+			{
+				context: 'with a tab-indented underline',
+				input: "> See <a href='docs'>guide</a>  \n\t==\n",
+			},
+			{
+				context: 'with one attribute per line enabled',
+				input: "> See <a href='docs' title='Guide'>guide</a>  \n--\n",
+				overrides: { htmlFragmentSingleAttributePerLine: true },
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'leaves a source paragraph to plain Prettier when the trial prints a setext heading $context with the $parser parser',
+	async ({ input, overrides, parser }) => {
 		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 		onTestFinished(() => {
 			warn.mockRestore();
 		});
-		const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+		const baseline = { ...overrides, parser };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const plain = await format(input, baseline);
+		const nextPlain = await format(plain, baseline);
 
 		const output = await format(input, options);
+		const firstNotices = [...warn.mock.calls];
+		warn.mockClear();
 
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(nextOutput);
-		expect(warn).not.toHaveBeenCalled();
-	}
-);
-
-test('keeps a block tag with the preceding word before a lazy underline', async () => {
-	const options = {
-		parser: 'markdown',
-		plugins: [pluginMarkdownHTML],
-		printWidth: 40,
-		proseWrap: 'always' as const,
-	};
-
-	const output = await format(
-		"> Read the guide to learn how to wrap <div id='x'>x</div> in a section.  \n--\n",
-		options
-	);
-
-	expect(output).toBe(
-		'> Read the guide to learn how to\n> wrap <div id="x">x</div> in a\n> section.  \n> --\n'
-	);
-	await expect(format(output, options)).resolves.toBe(
-		'> Read the guide to learn how to wrap <div id="x">x</div>\n> in a section.\n> --\n'
-	);
-});
-
-test.each([
-	{
-		context: 'when a tag exceeds the available width',
-		input: "> See <a href='https://prettier.io/docs/en/options.html' title='Prettier options reference page' class='external-link'>Prettier options</a>  \n--\n",
-		options: {},
-	},
-	{
-		context: 'when attributes need separate lines',
-		input: "> See <a href='docs' title='Guide'>the guide</a>  \n--\n",
-		options: { htmlFragmentSingleAttributePerLine: true },
-	},
-])(
-	'rejects paragraphs that Prettier prints as headings $context',
-	async ({ input, options }) => {
-		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-		onTestFinished(() => {
-			warn.mockRestore();
-		});
-
-		const output = await format(input, {
-			...options,
-			parser: 'markdown',
-			plugins: [pluginMarkdownHTML],
-		});
-
-		expect(output).toBe(await format(input, { parser: 'markdown' }));
-		expect(warn.mock.calls).toStrictEqual([
+		expect(output).toBe(plain);
+		await expect(format(output, options)).resolves.toBe(nextPlain);
+		expect(firstNotices).toStrictEqual([
 			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:7). Wrapping this tag would change its layout when Prettier reads the paragraph as a heading on the next pass.',
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.',
 			],
 		]);
+		expect(warn).not.toHaveBeenCalled();
 	}
 );
 
@@ -517,15 +313,15 @@ test.each([
 test.each([
 	{
 		input: "> See <a href='docs' title='Guide'>the guide</a>.  \n-- The editors\n",
-		output: '> See <a\n>   href="docs"\n>   title="Guide">the guide</a>.  \n> -- The editors\n',
+		output: '> See <a href="docs" title="Guide">the guide</a>.  \n> -- The editors\n',
 	},
 	{
 		input: "> See <a href='docs' title='The document' target='_self'>docs</a>  \n\\--\n",
-		output: '> See <a\n>   href="docs"\n>   title="The document"\n>   target="_self">docs</a>  \n> \\--\n',
+		output: '> See <a href="docs" title="The document" target="_self">docs</a>  \n> \\--\n',
 	},
 	{
 		input: "> See <a href='docs' title='The document' target='_self'>docs</a>  \n&#45;-\n",
-		output: '> See <a\n>   href="docs"\n>   title="The document"\n>   target="_self">docs</a>  \n> &#45;-\n',
+		output: '> See <a href="docs" title="The document" target="_self">docs</a>  \n> &#45;-\n',
 	},
 ])(
 	'lays out tags when hyphens after a hard line break are part of the text in $input',
@@ -556,7 +352,7 @@ test('lays out tags before lazy lines of hyphens after hard line breaks in task 
 	);
 
 	expect(output).toBe(
-		'- [ ] See <a\n          href="https://prettier.io/docs/en/options.html"\n          title="Prettier options reference page"\n          class="external-link"\n          >Prettier</a>  \n      --\n'
+		'- [ ] See <a href="https://prettier.io/docs/en/options.html" title="Prettier options reference page" class="external-link">Prettier</a>  \n      --\n'
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
@@ -575,7 +371,7 @@ test('lays out tags after no-break spaces that end lines Prettier joins', async 
 	);
 
 	expect(output).toBe(
-		'foo  bar <span\n  title="baz qux"\n  lang="qux">quux</span>\n'
+		'foo  bar <span title="baz qux" lang="qux">quux</span>\n'
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
@@ -668,7 +464,7 @@ test.each([
 	}
 );
 
-test('lays out leading tags in paragraphs that can’t be measured on their own', async () => {
+test('keeps a leading tag with a reference image', async () => {
 	const input =
 		'<span  title="foo" data-bar="baz"> ![qux <i>quux</i>][corge]</span>\n\n[corge]: /grault\n';
 	const options = {
@@ -680,7 +476,7 @@ test('lays out leading tags in paragraphs that can’t be measured on their own'
 	const output = await format(input, options);
 
 	expect(output).toBe(
-		'<span\n  title="foo"\n  data-bar="baz"> ![qux <i>quux</i>][corge]</span>\n\n[corge]: /grault\n'
+		'<span title="foo" data-bar="baz"> ![qux <i>quux</i>][corge]</span>\n\n[corge]: /grault\n'
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
@@ -723,12 +519,7 @@ test.each([
 			.map((child) =>
 				createFragment(child.value, { node: child, parent: paragraph })
 			);
-		const layout = {
-			containerEdge: 0,
-			containers: [],
-			contentEdge: 0,
-			paragraph,
-		};
+		const layout = { paragraph };
 
 		delete node.position;
 
@@ -753,9 +544,7 @@ test('lays out leading tags before hard line breaks without positions', async ()
 		new WeakSet()
 	);
 
-	expect(fragment.node.value).toBe(
-		'<img\n    src="foo.png"\n    alt="bar"\n/>'
-	);
+	expect(fragment.node.value).toBe('<img src="foo.png" alt="bar" />');
 });
 
 test('keeps tags on one line without a paragraph layout', async () => {

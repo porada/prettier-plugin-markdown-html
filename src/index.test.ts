@@ -270,9 +270,7 @@ test('formats inline HTML in paragraphs', async () => {
 	const output = await format(input, options);
 
 	expect(output).toMatchInlineSnapshot(`
-		"Before <span
-		  id="foo"
-		  class="bar">baz</span> After
+		"Before <span id="foo" class="bar">baz</span> After
 		"
 	`);
 	await expect(format(output, options)).resolves.toBe(output);
@@ -549,70 +547,6 @@ test('formats block HTML in block quotes and list items', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test.each([
-	{
-		input: 'Before <center id = "foo" class = "bar">baz</center> After\n',
-		output: `Before <center
-  id="foo"
-  class="bar">baz</center>
-After
-`,
-	},
-	{
-		input: 'Before <details id = "foo" class = "bar">baz</details> After\n',
-		output: `Before <details
-  id="foo"
-  class="bar">baz</details>
-After
-`,
-	},
-	{
-		input: 'Before <source id = "foo" class = "bar"> After\n',
-		output: `Before <source
-  id="foo"
-  class="bar"
-/>
-After
-`,
-	},
-])(
-	'keeps inline block HTML stable when wrapping prose',
-	async ({ input, output: expectedOutput }) => {
-		const options = {
-			parser: 'markdown' as const,
-			plugins: [pluginMarkdownHTML],
-			printWidth: 10,
-			proseWrap: 'always' as const,
-		};
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test('keeps closing block HTML stable when wrapping prose', async () => {
-	const input = 'Before <center>foo bar baz qux </center> After\n';
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [pluginMarkdownHTML],
-		printWidth: 10,
-		proseWrap: 'always' as const,
-	};
-
-	const output = await format(input, options);
-
-	expect(output).toMatchInlineSnapshot(`
-		"Before <center>foo
-		bar baz
-		qux </center>
-		After
-		"
-	`);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
 test('keeps inline HTML compact in headings and table cells', async () => {
 	const input = `## Before <span id = "foo" class = "bar">baz</span> After
 
@@ -638,6 +572,86 @@ test('keeps inline HTML compact in headings and table cells', async () => {
 });
 
 test.each(MARKDOWN_PARSER_NAMES)(
+	'leaves malformed HTML and ignore directives in setext headings to plain Prettier in debug mode with the %s parser',
+	async (parser) => {
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const input = `<section   >
+
+Release <span>notes</br>
+=======================
+
+Install <!-- prettier-ignore --> <kbd   >S</kbd>
+------------------------------------------------
+
+<!-- prettier-ignore -->
+
+Tips   <kbd   >Q</kbd>
+======================
+
+# Save <kbd   >S</kbd>
+
+</section>
+`;
+		const baseline = { parser, printWidth: 80, tabWidth: 4 };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const plain = await format(input, baseline);
+		const expectedOutput = plain
+			.replace('<section   >', '<section>')
+			.replace('# Save <kbd   >', '# Save <kbd>');
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(formatWithNotices(output, options)).resolves.toStrictEqual(
+			{
+				notices: [],
+				output,
+			}
+		);
+		expect(notices).toStrictEqual([]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'throws in debug mode when a setext heading leaves a pre element open with the %s parser',
+	async (parser) => {
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const input = 'Release <pre>notes</br>\n======================\n';
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		await expect(format(input, options)).rejects.toThrow(
+			'Close `<pre>` with `</pre>` in the same Markdown region'
+		);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'preserves an ATX heading when formatting its inline tag introduces a newline with the %s parser',
+	async (parser) => {
+		const input =
+			'# See <span onclick="const a = 1; const b = 2;">setup</span>\n';
+		const baseline = { parser };
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+		const plain = await format(input, baseline);
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(plain);
+		expect(notices).toStrictEqual([
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:7). The formatted inline tag spans more than one line.',
+			],
+		]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
 	'preserves a table cell when its inline tag formats across lines with the `%s` parser',
 	async (parserName) => {
 		const input = `| Key | *<span onclick="const a = 1; const b = 2;">B</span>* |
@@ -655,7 +669,7 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		);
 		const expectedNotices = [
 			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:10). The formatted tag spans more than one line in a table cell.',
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:10). The formatted inline tag spans more than one line.',
 			],
 		];
 
@@ -1565,7 +1579,7 @@ test.each([
 );
 
 test('reports a notice for each region that marker characters running out reject', async () => {
-	const input = `\`\`\`\n${MARKER_CHARACTERS.join('')}\n\`\`\`\n\n<div   >foo</div>\n\nbar <b   >baz</b>\n`;
+	const input = `\`\`\`\n\0${MARKER_CHARACTERS.join('')}\n\`\`\`\n\n<div   >foo</div>\n\nbar <b   >baz</b>\n`;
 	const notice = (position: string) => [
 		`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). The plugin can’t check this document’s HTML layout because every character it can use as a marker already appears in the text.`,
 	];
@@ -2348,13 +2362,6 @@ test.each<{
 
 		return [
 			{
-				input: 'Some text\n    <hr>\n    ---\n',
-				notices: [],
-				output: 'Some text <hr />\n\\---\n',
-				parser,
-				secondNotices: [],
-			},
-			{
 				input: '- foo\n \t<pre>\n   a\n    b <x\n  </pre>\n\nafter\n',
 				notices: [unclosedNotice('2:3', 'pre')],
 				output: '- foo\n    <pre>\n   a\n    b <x\n  </pre>\n\nafter\n',
@@ -2365,13 +2372,6 @@ test.each<{
 				input: "- [ ]  <div class='note'>Docs</div>\n",
 				notices: [],
 				output: '- [ ] <div class="note">Docs</div>\n',
-				parser,
-				secondNotices: [],
-			},
-			{
-				input: 'foo <b   >x</b>\n===\n',
-				notices: [],
-				output: 'foo <b>x</b>\n===\n',
 				parser,
 				secondNotices: [],
 			},
@@ -2623,7 +2623,7 @@ test.each(
 					context:
 						'a multiline meta tag at a line break chosen by Prettier',
 					input: 'Before <meta id = "foo" class = "bar"> After\n',
-					output: 'Before\n<meta\n  id="foo"\n  class="bar"\n/> After\n',
+					output: 'Before\n<meta id="foo" class="bar" />\nAfter\n',
 					overrides: {
 						printWidth: 10,
 						proseWrap: 'always',
@@ -2635,13 +2635,6 @@ test.each(
 					input: "A considerably longer introduction <hgroup  id='foo'>bar</hgroup>\n",
 					output: 'A considerably longer introduction\n<hgroup id="foo">bar</hgroup>\n',
 					overrides: { printWidth: 34, proseWrap: 'always' },
-				},
-				{
-					context:
-						'an attribute line starting with a raw text closing tag',
-					input: "foo <img title='bar\n</pre> baz' alt='qux'>\n",
-					output: 'foo <img\n  title="bar\n</pre> baz"\n  alt="qux"\n/>\n',
-					overrides: { tabWidth: 2 },
 				},
 				{
 					context: 'a search tag after a hard break in a task item',
@@ -2672,120 +2665,6 @@ test.each(
 		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);
 		expect(warn.mock.calls).toStrictEqual([]);
-	}
-);
-
-test.each(
-	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-		[
-			{
-				context: 'at the document root',
-				heading:
-					'Read the guide <br> <source> here  \nSecond line\n===\n',
-				position: '1:21',
-				printWidth: 19,
-			},
-			{
-				context: 'in a block quote inside a list item',
-				heading:
-					'- > Read the guide <br> <source> here  \n  > Second line\n  > ===\n',
-				position: '1:25',
-				printWidth: 23,
-			},
-		].map((row) => ({ ...row, parser }))
-	)
-)(
-	'preserves a setext heading when its inline tag would start an HTML block $context with the `$parser` parser',
-	async ({ heading, parser, position, printWidth }) => {
-		const safeHeading = 'A heading  \n<br>  \nSecond line\n===\n';
-		const input = `${heading}\n${safeHeading}`;
-		const baseline = {
-			parser,
-			printWidth,
-			proseWrap: 'always' as const,
-			tabWidth: 2,
-		};
-		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
-		const expectedOutput = await format(
-			`${heading}\n${safeHeading.replace('<br>', '<br />')}`,
-			baseline
-		);
-		const expectedNotices = [
-			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). Formatting would start an HTML block in this underlined heading.`,
-			],
-		];
-
-		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-		onTestFinished(() => {
-			warn.mockRestore();
-		});
-		const output = await format(input, options);
-		const notices = [...warn.mock.calls];
-		warn.mockClear();
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-
-		expect(notices).toStrictEqual(expectedNotices);
-		expect(warn.mock.calls).toStrictEqual(expectedNotices);
-	}
-);
-
-test.each(MARKDOWN_PARSER_NAMES)(
-	'formats inline HTML before consecutive hard breaks and a final setext underline with the `%s` parser',
-	async (parser) => {
-		const input =
-			"> [Read the guide](/guide) <a href='docs'>docs</a>\\\n---\\\n===\n";
-		const baseline = { parser, printWidth: 80, tabWidth: 4 };
-		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
-		const expectedOutput = await format(
-			input.replace("href='docs'", 'href="docs"'),
-			baseline
-		);
-
-		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-		onTestFinished(() => {
-			warn.mockRestore();
-		});
-		const output = await format(input, options);
-		const notices = [...warn.mock.calls];
-		warn.mockClear();
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-
-		expect(notices).toStrictEqual([]);
-		expect(warn.mock.calls).toStrictEqual([]);
-	}
-);
-
-test.each([
-	'[guide]: /guide\n[logo]: ./logo.png\n<img src="logo.png" alt="">\n===\n',
-	'- [logo]: ./logo.png\n  <img src="logo.png" alt="">\n  ===\n',
-])(
-	'formats a setext heading with HTML after a link reference definition that plain Prettier keeps on its line in %j',
-	async (input) => {
-		const options = {
-			parser: 'markdown' as const,
-			plugins: [pluginMarkdownHTML],
-		};
-		const output = input.replace('alt="">', 'alt="" />');
-
-		const { notices, output: formatted } = await formatWithNotices(
-			input,
-			options
-		);
-
-		expect(formatted).toBe(output);
-
-		const { notices: secondNotices, output: secondOutput } =
-			await formatWithNotices(formatted, options);
-
-		expect(secondOutput).toBe(formatted);
-
-		expect(notices).toStrictEqual([]);
-		expect(secondNotices).toStrictEqual([]);
 	}
 );
 
@@ -2894,26 +2773,37 @@ test('keeps plain Prettier’s indentation for a rejected HTML block that stays 
 	]);
 });
 
-test('reads HTML on a lazy continuation line as text of the paragraph it continues', async () => {
-	const input = '  1) bar\n    <p   >x</p>\n';
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [pluginMarkdownHTML],
-	};
-	const expectedOutput = '1. bar <p>x</p>\n';
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				input: 'Some text\n    <hr>\n    ---\n',
+				secondOutput: 'Some text\n<hr />\n\\---\n',
+			},
+			{
+				input: '  1) bar\n    <p   >x</p>\n',
+				secondOutput: '1. bar\n   <p>x</p>\n',
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'preserves a paragraph whose printed continuation becomes an HTML block with the `$parser` parser',
+	async ({ input, parser, secondOutput }) => {
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+		const plain = await format(input, { parser });
 
-	const { notices, output } = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
+		const second = await formatWithNotices(output, options);
 
-	expect(output).toBe(expectedOutput);
-
-	const { notices: secondNotices, output: secondOutput } =
-		await formatWithNotices(output, options);
-
-	expect(secondOutput).toBe(output);
-
-	expect(notices).toStrictEqual([]);
-	expect(secondNotices).toStrictEqual([]);
-});
+		expect(output).toBe(plain);
+		expect(second).toStrictEqual({ notices: [], output: secondOutput });
+		expect(notices).toStrictEqual([
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (2:5). Formatting would change whether Prettier reads this as inline HTML, an HTML block, or text. Check nearby line breaks, indentation, and code fences.',
+			],
+		]);
+	}
+);
 
 test('rejects an unclosed tag on a lazy continuation line only for its tag matching', async () => {
 	const options = {
@@ -3324,80 +3214,25 @@ test('supports `htmlFragmentSingleAttributePerLine`', async () => {
 	).resolves.toBe(outputs.true);
 });
 
-test.each([
-	{
-		behavior: 'respects `singleAttributePerLine`',
-		settings: { singleAttributePerLine: true },
-		wraps: true,
-	},
-	{
-		behavior:
-			'supports `htmlFragmentSingleAttributePerLine` to split attributes',
-		settings: {
-			htmlFragmentSingleAttributePerLine: true,
-			singleAttributePerLine: false,
-		},
-		wraps: true,
-	},
-	{
-		behavior:
-			'supports `htmlFragmentSingleAttributePerLine` to keep attributes together',
-		settings: {
-			htmlFragmentSingleAttributePerLine: false,
-			singleAttributePerLine: true,
-		},
-		wraps: false,
-	},
-])(
-	'$behavior on inline opening tags that Prettier breaks because of the elements’ content',
-	async ({ settings, wraps }) => {
-		const input = `See <select class='foo' id='bar'><option>Pick</option></select> here.
+test('keeps inline tags whole with one attribute per line enabled', async () => {
+	const input = `See <select class='foo' id='bar'><option>Pick</option></select> here.
 
 See <ul class='foo' id='bar'><li>Item</li></ul> here.
-
-See <span class='foo' id='bar'>label</span> here.
 `;
-		const options = {
-			...settings,
-			bracketSameLine: false,
-			parser: 'markdown',
-			plugins: [pluginMarkdownHTML],
-			printWidth: 80,
-			tabWidth: 4,
-		};
-		const expectedOutput = wraps
-			? `See <select
-    class="foo"
-    id="bar"
-    ><option>Pick</option></select> here.
+	const options = {
+		bracketSameLine: false,
+		htmlFragmentSingleAttributePerLine: true,
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+		tabWidth: 4,
+	};
+	const expectedOutput = input.replaceAll("'", '"');
 
-See <ul
-    class="foo"
-    id="bar"
-    ><li>Item</li></ul> here.
+	const output = await format(input, options);
 
-See <span
-    class="foo"
-    id="bar"
-    >label</span> here.
-`
-			: input.replaceAll("'", '"');
-
-		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-		onTestFinished(() => {
-			warn.mockRestore();
-		});
-		const output = await format(input, options);
-		const notices = [...warn.mock.calls];
-		warn.mockClear();
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-
-		expect(notices).toStrictEqual([]);
-		expect(warn.mock.calls).toStrictEqual([]);
-	}
-);
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
 
 test('supports `htmlFragmentWhitespaceSensitivity`', async () => {
 	const options = {
@@ -3413,161 +3248,13 @@ test('supports `htmlFragmentWhitespaceSensitivity`', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test.each([
-	{
-		htmlWhitespaceSensitivity: 'css',
-		markdownOptions: {},
-		mode: 'default sensitivity',
-	},
-	{
-		htmlWhitespaceSensitivity: 'ignore',
-		markdownOptions: {
-			htmlFragmentWhitespaceSensitivity: 'ignore',
-			htmlWhitespaceSensitivity: 'strict',
-		},
-		mode: 'fragment `ignore` over `strict`',
-	},
-	{
-		htmlWhitespaceSensitivity: 'strict',
-		markdownOptions: {
-			htmlFragmentWhitespaceSensitivity: 'strict',
-			htmlWhitespaceSensitivity: 'ignore',
-		},
-		mode: 'fragment `strict` over `ignore`',
-	},
-	{
-		htmlWhitespaceSensitivity: 'ignore',
-		markdownOptions: { htmlWhitespaceSensitivity: 'ignore' },
-		mode: 'inherited `ignore`',
-	},
-] as const)(
-	'lays out inline opening tags with $mode',
-	async ({ htmlWhitespaceSensitivity, markdownOptions }) => {
-		const input = "See <a href='manual' target='_blank'>read</a> now.\n";
-		const sharedOptions = {
-			bracketSameLine: true,
-			printWidth: 40,
-			singleAttributePerLine: true,
-			tabWidth: 4,
-		};
-		const options = {
-			...sharedOptions,
-			...markdownOptions,
-			parser: 'markdown' as const,
-			plugins: [pluginMarkdownHTML],
-		};
-		const html = await format(input, {
-			...sharedOptions,
-			htmlWhitespaceSensitivity,
-			parser: 'html',
-		});
-		const [openingTag] = /<a[^>]*>/.exec(html)!;
-
-		const output = await format(input, options);
-
-		expect(output).toBe(`See ${openingTag}read</a> now.\n`);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test('accounts for preceding prose and the container when wrapping an inline opening tag with whitespace sensitivity set to `ignore`', async () => {
-	const input = "> See <a href='manual' target='_blank'>read</a> now.\n";
-	const options = {
-		bracketSameLine: true,
-		htmlFragmentPrintWidth: 38,
-		htmlWhitespaceSensitivity: 'ignore' as const,
-		parser: 'markdown' as const,
-		plugins: [pluginMarkdownHTML],
-		printWidth: 80,
-		tabWidth: 4,
-	};
-
-	const output = await format(input, options);
-
-	expect(output).toBe(
-		'> See <a\n>     href="manual"\n>     target="_blank">read</a> now.\n'
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test.each([
-	{
-		attribute: 'srcset',
-		input: '<img srcset="thumb.png 1x, preview.png 2x, full.png 3x" alt="Preview" /> text.\n',
-		output: '<img\n    srcset="thumb.png 1x, preview.png 2x, full.png 3x"\n    alt="Preview"\n/> text.\n',
-	},
-	{
-		attribute: 'style',
-		input: '<span style="color: red; background-color: blue; font-weight: bold" title="x">styled</span> text.\n',
-		output: '<span\n    style="color: red; background-color: blue; font-weight: bold"\n    title="x">styled</span> text.\n',
-	},
-])(
-	'uses the full continuation width for `$attribute` with whitespace sensitivity set to `ignore`',
-	async ({ input, output: expectedOutput }) => {
-		const before = 'The quick brown fox jumps over the lazy dog and then ';
-		const options = {
-			htmlWhitespaceSensitivity: 'ignore' as const,
-			parser: 'markdown' as const,
-			plugins: [pluginMarkdownHTML],
-			printWidth: 80,
-			tabWidth: 4,
-		};
-
-		const output = await format(before + input, options);
-
-		expect(output).toBe(before + expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test('rejoins a wrapped inline button’s closing bracket with CSS whitespace sensitivity', async () => {
-	const input =
-		'Click <button type="button" class="btn btn-primary" title="Save">Save changes</button> to continue.\n';
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [pluginMarkdownHTML],
-		printWidth: 50,
-		tabWidth: 4,
-	};
-
-	const output = await format(input, options);
-
-	expect(output).toBe(
-		'Click <button\n    type="button"\n    class="btn btn-primary"\n    title="Save">Save changes</button> to continue.\n'
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test.each([
-	{ output: '<button>Save changes now</button>', tag: 'button' },
-	{ output: '<span\n    >Save changes now</span>', tag: 'span' },
-])(
-	'uses native CSS whitespace sensitivity for a bare `$tag` tag',
-	async ({ output: expectedTag, tag }) => {
-		const before = 'Some text before the long sentence ';
-		const after = ' after text.\n';
-		const input = `${before}<${tag}>Save changes now</${tag}>${after}`;
-		const options = {
-			parser: 'markdown' as const,
-			plugins: [pluginMarkdownHTML],
-			printWidth: 40,
-			tabWidth: 4,
-		};
-
-		const output = await format(input, options);
-
-		expect(output).toBe(before + expectedTag + after);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
 test.each(['parser', 'printer'] as const)(
 	'reports a configured HTML %s failure during inline layout',
 	async (hook) => {
 		const input =
 			'Read the examples and review the basics: <span   class="example" title="Open guide">guide</span> now.\n';
 		const failingHTML =
-			'<span class="example" title="Open guide">xxxxx</span>';
+			'<span   class="example" title="Open guide"></span>';
 		const error = new Error('Cannot lay out the opening tag');
 		const { html: parser } = pluginHTML.parsers;
 		const { html: printer } = pluginHTML.printers;
@@ -3579,7 +3266,7 @@ test.each(['parser', 'printer'] as const)(
 						if (
 							hook === 'parser' &&
 							text === failingHTML &&
-							options.printWidth === 64
+							options.printWidth === Number.POSITIVE_INFINITY
 						) {
 							throw error;
 						}
@@ -3596,7 +3283,7 @@ test.each(['parser', 'printer'] as const)(
 							hook === 'printer' &&
 							path.isRoot &&
 							options.originalText === failingHTML &&
-							options.printWidth === 64
+							options.printWidth === Number.POSITIVE_INFINITY
 						) {
 							throw error;
 						}
@@ -3646,14 +3333,6 @@ test.each(['parser', 'printer'] as const)(
 
 test.each(
 	(['parser', 'printer'] as const).flatMap((hook) => [
-		{
-			column: 5,
-			failingHTML: '<img src="foo.png" />x',
-			hook,
-			input: 'See <img  src="foo.png"> now.\n',
-			occurrence: 1,
-			stage: 'running the content check for an image',
-		},
 		{
 			column: 55,
 			failingHTML: '<a></a>',
@@ -3755,7 +3434,7 @@ test.each([
 		parserName: 'css',
 	},
 ])(
-	'reports a configured embedded parser failure during the content check for an image with `$attribute`',
+	'reports a configured embedded parser failure when formatting an image with `$attribute`',
 	async ({ input, parser, parserName }) => {
 		const error = new Error('Cannot format the embedded attribute');
 		const plugin: Plugin = {
@@ -3763,10 +3442,7 @@ test.each([
 				[parserName]: {
 					...parser,
 					parse(text, options) {
-						if (
-							options.printWidth === Number.POSITIVE_INFINITY &&
-							options.htmlWhitespaceSensitivity === 'strict'
-						) {
+						if (options.printWidth === Number.POSITIVE_INFINITY) {
 							throw error;
 						}
 
