@@ -113,35 +113,12 @@ test('corrects nothing in opaque content', async () => {
 	).resolves.toStrictEqual([]);
 });
 
-test('corrects nothing in SVG and MathML content', async () => {
-	await expect(
-		decideMarkdownCorrections('<svg width="16"><br></br></svg>\n')
-	).resolves.toStrictEqual([]);
-	await expect(
-		decideMarkdownCorrections('<svg width="16"></br></svg>\n')
-	).resolves.toStrictEqual([]);
-	await expect(
-		decideMarkdownCorrections('<svg width="16"><source /></source></svg>\n')
-	).resolves.toStrictEqual([]);
-	await expect(
-		decideMarkdownCorrections('<math><source /></source></math>\n')
-	).resolves.toStrictEqual([]);
-});
-
-test('corrects nothing in SVG and MathML content after a closing tag that pairs with nothing', async () => {
+test('corrects only independent regions when a region contains SVG or MathML tags', async () => {
 	await expect(
 		decideMarkdownCorrections(
-			'<div><svg width="16"></g></br></svg></div>\n'
+			'<div><svg><br></br></svg></br><math></math></div>\n\n<p>foo</br>bar</p>\n'
 		)
-	).resolves.toStrictEqual([]);
-	await expect(
-		decideMarkdownCorrections('<div><math></mi></br>\n')
-	).resolves.toStrictEqual([]);
-	await expect(
-		decideMarkdownCorrections(
-			'<div><svg width="16"><g></g></x></br></svg></br><math></math></div>\n'
-		)
-	).resolves.toStrictEqual(['</br> 1:44 → <br />']);
+	).resolves.toStrictEqual(['</br> 3:7 → <br />']);
 });
 
 test('corrects nothing in source that a Markdown ignore directive protects', async () => {

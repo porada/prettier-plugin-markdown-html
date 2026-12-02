@@ -62,11 +62,6 @@ test('describes each reason a region falls back to plain Prettier', () => {
 			position: POSITION,
 		},
 		{ kind: 'escaped-pipe', position: POSITION },
-		{
-			element: createElement('svg'),
-			kind: 'inline-foreign',
-			position: POSITION,
-		},
 		{ kind: 'moved-block', position: POSITION },
 		{ kind: 'open-block', position: POSITION },
 		{ kind: 'reindented-block', position: POSITION },
@@ -123,7 +118,17 @@ test('describes each reason a region falls back to plain Prettier', () => {
 			position: POSITION,
 		},
 		{
+			construct: 'math',
+			kind: 'unsupported-construct',
+			position: POSITION,
+		},
+		{
 			construct: 'processing-instruction',
+			kind: 'unsupported-construct',
+			position: POSITION,
+		},
+		{
+			construct: 'svg',
 			kind: 'unsupported-construct',
 			position: POSITION,
 		},
@@ -136,7 +141,6 @@ test('describes each reason a region falls back to plain Prettier', () => {
 			'Formatting would change whether Prettier reads this as inline HTML, an HTML block, or text. Check nearby line breaks, indentation, and code fences.',
 			'An ignore directive covers only part of this `<Foo>` element. Keep the whole element inside or outside the ignored source.',
 			'The raw HTML in this table cell contains an escaped pipe (`\\|`).',
-			'To format this inline `<svg>`, put the whole element in one HTML block.',
 			'Prettier’s Markdown layout would change how this HTML block is nested in lists or block quotes.',
 			'Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.',
 			'Prettier’s Markdown layout would change the indentation inside the formatted HTML block.',
@@ -150,7 +154,9 @@ test('describes each reason a region falls back to plain Prettier', () => {
 			'Garply',
 			'This region contains a CDATA section, which the plugin doesn’t support.',
 			'This region contains a markup declaration, which the plugin doesn’t support.',
+			'This region contains a `math` tag, which the plugin doesn’t support.',
 			'This region contains a processing instruction, which the plugin doesn’t support.',
+			'This region contains an `svg` tag, which the plugin doesn’t support.',
 		].map((reason) => [
 			`[prettier-plugin-markdown-html] Skipped HTML formatting (3:2). ${reason}`,
 		])

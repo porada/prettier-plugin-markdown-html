@@ -21,8 +21,6 @@ const CONSTRUCT_DESCRIPTIONS: Readonly<
 	'comment': 'Close this comment with `-->` in the same HTML fragment.',
 	'incomplete-tag':
 		'Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-	'math': 'Close `<math>` with `</math>` in the same HTML block, before any enclosing element closes.',
-	'svg': 'Close `<svg>` with `</svg>` in the same HTML block, before any enclosing element closes.',
 };
 
 // The notices that appear individually before a count of the rest
@@ -40,7 +38,9 @@ const UNSUPPORTED_CONSTRUCT_NAMES: Readonly<
 > = {
 	'cdata': 'a CDATA section',
 	'declaration': 'a markup declaration',
+	'math': 'a `math` tag',
 	'processing-instruction': 'a processing instruction',
+	'svg': 'an `svg` tag',
 };
 
 // A run of the characters that Prettier’s HTML lexer reads as whitespace
@@ -122,12 +122,6 @@ function describeProblem(problem: Notice): {
 			return {
 				position,
 				reason: 'The raw HTML in this table cell contains an escaped pipe (`\\|`).',
-			};
-
-		case 'inline-foreign':
-			return {
-				position,
-				reason: `To format this inline \`<${problem.element.opening.sourceName}>\`, put the whole element in one HTML block.`,
 			};
 
 		case 'moved-block':

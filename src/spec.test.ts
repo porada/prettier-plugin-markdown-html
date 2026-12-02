@@ -197,16 +197,11 @@ Write \`<kbd class='key'>\` to style a key.
 		}
 	);
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			['<svg><title/></svg>', '<textarea>Keep this</textarea>'].map(
-				(markup) => ({ markup, parser })
-			)
-		)
-	)(
-		'formats later HTML when a setext heading contains $markup with the $parser parser',
-		async ({ markup, parser }) => {
-			const input = `Release notes ${markup}\n---\n\n<p   class='note'>Keep   this</p>\n`;
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'formats later HTML when a setext heading closes its textarea with the `%s` parser',
+		async (parser) => {
+			const input =
+				"Release notes <textarea>Keep this</textarea>\n---\n\n<p   class='note'>Keep   this</p>\n";
 			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
 			const plain = await format(input, { ...options, plugins: [] });
 			const expectedOutput = plain.replace(
@@ -2360,20 +2355,6 @@ describe('Normalization', () => {
 		);
 	});
 
-	test('keeps the case of SVG element names', async () => {
-		const input =
-			'<div><svg><clipPath   id="bar"></clipPath></svg></div>\n';
-		const expectedOutput =
-			'<div>\n    <svg><clipPath id="bar"></clipPath></svg>\n</div>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
 	test.each(MARKDOWN_PARSER_NAMES)(
 		'rejects an attribute blank line that would expose Markdown with the `%s` parser',
 		async (parser) => {
@@ -2523,49 +2504,6 @@ describe('Corrections', () => {
 
 			expect(output).toBe(expectedOutput);
 			expect(notices).toStrictEqual(expectedNotices);
-		}
-	);
-
-	test('keeps a paired `</br>` in SVG content as written', async () => {
-		const input = '<div><svg width=16><br></br></svg></div>\n';
-		const expectedOutput =
-			'<div>\n    <svg width="16"><br></br></svg>\n</div>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test.each([
-		{
-			input: '<div><svg width="16"></br></svg></div>\n',
-			notice: '(1:22). No opening `<br>` matches this `</br>` in the same Markdown region.',
-		},
-		{
-			input: '<div><svg width="16"><source /></source></svg></div>\n',
-			notice: '(1:32). No opening `<source>` matches this `</source>` in the same Markdown region.',
-		},
-		{
-			input: '<div><math><source /></source></math></div>\n',
-			notice: '(1:22). No opening `<source>` matches this `</source>` in the same Markdown region.',
-		},
-	])(
-		'rejects an unpaired closing tag in SVG or MathML content in $input',
-		async ({ input, notice }) => {
-			const { notices, output } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(output).toBe(input);
-			expect(notices).toStrictEqual([
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting ${notice}`,
-				],
-			]);
 		}
 	);
 
@@ -2772,7 +2710,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 		{
 			context: 'an `svg` element split across HTML blocks',
 			input: '<svg viewBox="0 0 16 16">\n<path d="M8 0"/>\n\n</svg>\n\nPress <KBD>Enter</KBD>.\n',
-			notice: '(1:1). Close `<svg>` with `</svg>` in the same HTML block, before any enclosing element closes.',
+			notice: '(1:1). This region contains an `svg` tag, which the plugin doesn’t support.',
 			output: '<svg viewBox="0 0 16 16">\n<path d="M8 0"/>\n\n</svg>\n\nPress <kbd>Enter</kbd>.\n',
 		},
 	])(
@@ -2817,6 +2755,22 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 		async (parser) => {
 			const input =
 				"Release notes <textarea>\n---\n\n<p   class='note'>Keep   this</p>\n\n</textarea>\n";
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(plain);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'keeps plain Prettier’s output after a setext heading containing `<svg><title/></svg>` with the `%s` parser',
+		async (parser) => {
+			const input =
+				"Release notes <svg><title/></svg>\n---\n\n<p   class='note'>Keep   this</p>\n";
 			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
 			const plain = await format(input, { ...options, plugins: [] });
 
@@ -3165,32 +3119,6 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 		);
 	});
 
-	test('rejects inline SVG elements that close in a later HTML block', async () => {
-		const input = '- foo <svg><A>\n  <!-- bar --></A></svg>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
-	test('rejects inline SVG elements with void element names that close in a later HTML block', async () => {
-		const input = '- foo <svg><COL>\n  <!-- bar --></COL></svg>\n';
-
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
-
 	test('rejects elements that HTML blocks open and later inline HTML closes', async () => {
 		const input = '- <!-- foo --><span   >\n  bar </span>\n';
 
@@ -3321,32 +3249,22 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 		);
 	});
 
-	test.each([
-		{
-			context: 'an `svg` `title`',
-			input: '<div><svg><title>Network map</ title></svg></div>\n\nPress <KBD>Enter</KBD>.\n',
-			output: '<div>\n    <svg><title>Network map</title></svg>\n</div>\n\nPress <kbd>Enter</kbd>.\n',
-		},
-		{
-			context: 'a `div`',
-			input: '<div>Network map</ div>\n\nPress <KBD>Enter</KBD>.\n',
-			output: '<div>Network map</div>\n\nPress <kbd>Enter</kbd>.\n',
-		},
-	])(
-		'reads a closing tag with whitespace after `</` as Prettier’s HTML parser does for $context',
-		async ({ input, output: expectedOutput }) => {
-			const { notices, output } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
+	test('reads a closing tag with whitespace after `</`', async () => {
+		const input = '<div>Network map</ div>\n\nPress <KBD>Enter</KBD>.\n';
+		const expectedOutput =
+			'<div>Network map</div>\n\nPress <kbd>Enter</kbd>.\n';
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-				output
-			);
-			expect(notices).toStrictEqual([]);
-		}
-	);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
 
 	test.each(MARKDOWN_PARSER_NAMES)(
 		'rejects a closing tag whose name follows a space that Prettier’s HTML lexer reads as part of the name with the `%s` parser',
@@ -3909,11 +3827,11 @@ Press <kbd>Enter</kbd> to run it.
 		]);
 	});
 
-	test('reads the content of an SVG `title` as raw text', async () => {
+	test('reads the content of `title` as raw text', async () => {
 		const input =
-			'<svg viewBox="0 0 4 4">\n<title>Literal <!-- inside title</title>\n<path d="M0 0"/>\n</svg>\n\nPress <KBD>Enter</KBD>.\n';
+			'<title>Literal <!-- inside title</title>\n\nPress <KBD>Enter</KBD>.\n';
 		const expectedOutput =
-			'<svg viewBox="0 0 4 4">\n    <title>Literal <!-- inside title</title>\n    <path d="M0 0" />\n</svg>\n\nPress <kbd>Enter</kbd>.\n';
+			'<title>Literal <!-- inside title</title>\n\nPress <kbd>Enter</kbd>.\n';
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -3950,12 +3868,12 @@ Press <kbd>Enter</kbd> to run it.
 	});
 
 	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps a closing tag after a space that Prettier’s HTML lexer doesn’t read as whitespace in an SVG `title` with the `%s` parser',
+		'keeps a closing tag after a space that Prettier’s HTML lexer doesn’t read as whitespace in a `title` with the `%s` parser',
 		async (parser) => {
 			const input =
-				'<div><svg><title>Network map</ title> <!-- literal</title></svg></div>\n\nPress <KBD>Enter</KBD>.\n';
+				'<title>Network map</ title> <!-- literal</title>\n\nPress <KBD>Enter</KBD>.\n';
 			const expectedOutput =
-				'<div>\n    <svg><title>Network map</ title> <!-- literal</title></svg>\n</div>\n\nPress <kbd>Enter</kbd>.\n';
+				'<title>Network map</ title> <!-- literal</title>\n\nPress <kbd>Enter</kbd>.\n';
 			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
 
 			const { notices, output } = await formatWithNotices(input, options);
@@ -3968,9 +3886,9 @@ Press <kbd>Enter</kbd> to run it.
 
 	test('ends raw text at a closing tag after a control character that Prettier’s HTML lexer reads as whitespace', async () => {
 		const input =
-			'<div><svg><title>Network map</\u001Ftitle></svg></div>\n\nPress <KBD>Enter</KBD>.\n';
+			'<title>Network map</\u001Ftitle>\n\nPress <KBD>Enter</KBD>.\n';
 		const expectedOutput =
-			'<div>\n    <svg><title>Network map</title></svg>\n</div>\n\nPress <kbd>Enter</kbd>.\n';
+			'<title>Network map</title>\n\nPress <kbd>Enter</kbd>.\n';
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -4549,19 +4467,25 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('rejects SVG elements whose opening tags ignore directives protect', async () => {
-		const input =
-			'<!-- prettier-ignore -->\n<div><svg><linearGradient>\n\nfoo\n\n</linearGradient>\n</svg>\n</div>\n';
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'leaves protected SVG and MathML regions without notices with the `%s` parser',
+		async (parser) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const input =
+				'<!-- prettier-ignore -->\n<div><svg width=16 /></br></div>\n\n<p><!-- prettier-ignore --><math><mi   >r</mi></math></br></p>\n\nPress <KBD>Enter</KBD>.\n';
+			const baseline = await format(input, { ...options, plugins: [] });
 
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [],
-		});
+			const { notices, output } = await formatWithNotices(input, options);
 
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-	});
+			expect(output).toBe(
+				baseline.replace('<KBD>Enter</KBD>', '<kbd>Enter</kbd>')
+			);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toStrictEqual({ notices, output });
+			expect(notices).toStrictEqual([]);
+		}
+	);
 
 	test('rejects elements whose closing tags ignore directives protect', async () => {
 		const input = '<DIV>\n\nfoo\n\n<!-- prettier-ignore -->\n</DIV>\n';
@@ -5623,19 +5547,19 @@ describe('Supported Syntax', () => {
 		{
 			construct: 'inline SVG',
 			input: 'Click <svg   width="16" height="16"><use href="#gear"/></svg> to open <b   >Settings</b>.\n',
-			notice: '(1:7). To format this inline `<svg>`, put the whole element in one HTML block.',
+			notice: '(1:7). This region contains an `svg` tag, which the plugin doesn’t support.',
 			output: 'Click <svg   width="16" height="16"><use href="#gear"/></svg> to open <b   >Settings</b>.\n',
 		},
 		{
 			construct: 'inline MathML',
 			input: 'The area is <math   ><mi>r</mi></math> squared.\n',
-			notice: '(1:13). To format this inline `<math>`, put the whole element in one HTML block.',
+			notice: '(1:13). This region contains a `math` tag, which the plugin doesn’t support.',
 			output: 'The area is <math   ><mi>r</mi></math> squared.\n',
 		},
 		{
 			construct: 'a foreign element that extends beyond its HTML block',
 			input: '<svg   viewBox="0 0 16 16">\n<path d="M8 0"/>\n\n</svg>\n',
-			notice: '(1:1). Close `<svg>` with `</svg>` in the same HTML block, before any enclosing element closes.',
+			notice: '(1:1). This region contains an `svg` tag, which the plugin doesn’t support.',
 			output: '<svg   viewBox="0 0 16 16">\n<path d="M8 0"/>\n\n</svg>\n',
 		},
 		{
@@ -5663,6 +5587,145 @@ describe('Supported Syntax', () => {
 			]);
 		}
 	);
+
+	describe.each(MARKDOWN_PARSER_NAMES)('with the `%s` parser', (parser) => {
+		const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+
+		test.each([
+			{
+				shape: 'a paired SVG block',
+				input: '<div><svg><clipPath   id="foo"></clipPath></svg></br></div>\n',
+			},
+			{
+				shape: 'a paired MathML block',
+				input: '<math><mi   >r</mi></math>\n',
+			},
+			{
+				shape: 'a split SVG block including nested HTML',
+				input: '<svg width="16">\n\nPress <KBD>Enter</KBD>.\n\n<div>foo</br>bar</div>\n\n</svg>\n',
+			},
+			{
+				shape: 'a closing MathML tag',
+				input: 'Read </MaTh> and press <KBD>Enter</KBD>.\n',
+			},
+			{
+				shape: 'an explicitly closed title in SVG',
+				input: 'See <svg><foreignObject><title>foo</title></foreignObject></svg>.\n',
+			},
+			{
+				shape: 'an explicitly closed title in MathML',
+				input: 'See <math><mi><title>foo</title></mi></math>.\n',
+			},
+			{
+				shape: 'SVG enclosed by a paired HTML element',
+				input: '<div><svg width=16 /></div>\n',
+			},
+		])(
+			'falls back for $shape and still corrects a following HTML block',
+			async ({ input }) => {
+				const source = `${input}\n<p>foo</br>bar</p>\n`;
+				const baseline = await format(source, {
+					...options,
+					plugins: [],
+				});
+
+				const { notices, output } = await formatWithNotices(
+					source,
+					options
+				);
+
+				expect(output).toBe(
+					baseline.replace(
+						'<p>foo</br>bar</p>',
+						'<p>foo<br />bar</p>'
+					)
+				);
+				await expect(format(output, options)).resolves.toBe(output);
+				expect(notices).toHaveLength(1);
+			}
+		);
+
+		test.each([
+			{
+				shape: 'an inline SVG with an unclosed pre element',
+				input: 'See <svg><g><pre></g></svg>.\n\n<div   >foo\nbar</div>\n',
+			},
+			{
+				shape: 'an inline SVG with an unclosed title',
+				input: "See <svg><foreignObject><title/></foreignObject></svg>.\n\n<p class='a'>foo</br>bar</p>\n",
+			},
+			{
+				shape: 'inline MathML with an unclosed title',
+				input: "See <math><mi><title/></mi></math>.\n\n<p class='a'>foo</br>bar</p>\n",
+			},
+			{
+				shape: 'an SVG root with a slash in an unquoted attribute',
+				input: '<svg attr=/>\n\n<g   id="a">\n</br>\n</g>\n',
+			},
+			{
+				shape: 'a MathML root with a trailing slash in an unquoted attribute',
+				input: '<math attr=1/>\n\n<mrow   id="a">\n</br>\n</mrow>\n',
+			},
+			{
+				shape: 'an unclosed SVG root with significant text in a later block',
+				input: '<svg attr=/>\n\n<g>\n<text style="white-space: pre">north\nsouth</text>\n</g>\n',
+			},
+			{
+				shape: 'a self-closing SVG root with a quoted attribute',
+				input: '<SVG   width="16"/>\n\n<p>foo</br>bar</p>\n',
+			},
+			{
+				shape: 'a self-closing MathML root',
+				input: '<math/>\n\n<p>foo</br>bar</p>\n',
+			},
+		])(
+			'leaves $shape and later blocks to plain Prettier',
+			async ({ input }) => {
+				const plain = await format(input, { ...options, plugins: [] });
+
+				const { notices, output } = await formatWithNotices(
+					input,
+					options
+				);
+
+				expect(output).toBe(plain);
+				await expect(format(output, options)).resolves.toBe(output);
+				expect(notices).toHaveLength(1);
+			}
+		);
+
+		test('formats the enclosing region and independent neighbors of a rejected SVG block', async () => {
+			const input =
+				'<details><summary>Foo</summary>\n\n<div><svg><path/></svg></div>\n\n> Press <KBD>Enter</KBD>.\n\n</details>\n';
+			const expectedOutput =
+				'<details>\n    <summary>Foo</summary>\n\n<div><svg><path/></svg></div>\n\n> Press <kbd>Enter</kbd>.\n\n</details>\n';
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toStrictEqual([
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (3:6). This region contains an `svg` tag, which the plugin doesn’t support.',
+				],
+			]);
+		});
+
+		test('leaves foreign-tag text in code, attribute values, comments, and raw text literal', async () => {
+			const input =
+				'Use `<svg/>` with <SPAN title="</math>">foo</SPAN> and <!-- <math> --> <KBD>Enter</KBD>.\n\n<script>const tag = "<svg>";</script>\n';
+			const expectedOutput =
+				'Use `<svg/>` with <span title="</math>">foo</span> and <!-- <math> --> <kbd>Enter</kbd>.\n\n<script>\n    const tag = "<svg>";\n</script>\n';
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toStrictEqual({ notices, output });
+			expect(notices).toStrictEqual([]);
+		});
+	});
 
 	test('rejects regions whose HTML Prettier fails to parse', async () => {
 		const pluginThrowingHTML = {

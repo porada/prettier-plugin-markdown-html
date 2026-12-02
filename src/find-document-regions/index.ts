@@ -2,11 +2,7 @@ import type { ParserOptions } from 'prettier';
 import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
-import {
-	FOREIGN_TAG_NAMES,
-	isRawTextTag,
-	isVoidTag,
-} from '../html-tags/index.ts';
+import { isRawTextTag, isVoidTag } from '../html-tags/index.ts';
 
 // A custom element added after an HTML block’s content, whose ancestors in
 // Prettier’s parse are the elements still open at the block’s end. The parse
@@ -91,22 +87,17 @@ export async function matchRawTags(
 		for (const token of fragment.tokens) {
 			if (token.kind === 'opening-tag') {
 				const parent = openElements.at(-1) ?? ancestors.at(-1);
-				const isForeign =
-					parent?.isForeign === true ||
-					FOREIGN_TAG_NAMES.has(token.name);
 				const element: Regions.Element = {
 					closing: undefined,
 					end: 'unclosed',
 					endTag: undefined,
-					isForeign,
 					name: token.name,
 					opening: token,
 					parent,
 				};
 				elements.push(element);
 
-				// Self-closing syntax closes only void and foreign elements
-				if (isForeign ? token.isSelfClosing : isVoidTag(token.name)) {
+				if (isVoidTag(token.name)) {
 					element.end = 'opening-tag';
 				} else {
 					unpairedElements.push(element);
@@ -393,18 +384,12 @@ async function findContainerRegions(
 			corrections,
 			findAncestors(inline.index)
 		);
-		const leftOpen = inlineMatching.elements.filter(
-			(element) =>
-				isTextContainer(element) &&
-				element.end !== 'closing-tag' &&
-				element.end !== 'opening-tag'
-		);
+		const leftOpen = inlineMatching.elements.filter(leavesInlineTextOpen);
 
 		inlineMatchings.set(inline, inlineMatching);
 
-		// A browser reads everything after a raw text element or `pre` that its
-		// Markdown block leaves open as the element’s text, so the region runs to
-		// the end of the container
+		// Raw or preformatted text may extend beyond the Markdown block where
+		// it starts. Keep the rest of the container in the rejected region
 		if (leftOpen.length > 0) {
 			spans.push([inline.index, children.length]);
 
@@ -577,48 +562,13 @@ async function findContainerRegions(
 }
 
 /**
- * Checks whether an SVG or MathML element lacks its own closing tag in the HTML
- * block or inline region that opens it, before any enclosing element closes.
+ * Checks whether an inline tag leaves raw or preformatted text open.
  */
-export function isSplitForeignElement(element: Regions.Element): boolean {
-	const { end, endTag, name, opening } = element;
-
-	if (!FOREIGN_TAG_NAMES.has(name) || end === 'opening-tag') {
-		return false;
-	}
-
-	if (end !== 'closing-tag') {
-		return true;
-	}
-
-	if (opening.fragment.isBlock) {
-		return endTag!.fragment !== opening.fragment;
-	}
-
-	// Inline tags pair by name alone, so an enclosing element can close first
-	for (
-		let current: Regions.Element | undefined = element.parent;
-		current;
-		current = current.parent
-	) {
-		if (
-			current.endTag &&
-			current.endTag.position.offset! < endTag!.position.offset!
-		) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-/**
- * Checks whether an element’s content is raw text or preformatted text.
- */
-function isTextContainer(element: Regions.Element): boolean {
+function leavesInlineTextOpen(element: Regions.Element): boolean {
 	return (
-		isRawTextTag(element.name) ||
-		(element.name === 'pre' && !element.isForeign)
+		element.end !== 'closing-tag' &&
+		element.end !== 'opening-tag' &&
+		(element.name === 'pre' || isRawTextTag(element.name))
 	);
 }
 

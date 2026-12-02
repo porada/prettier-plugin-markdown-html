@@ -2,11 +2,8 @@ import type { ParserOptions } from 'prettier';
 import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
-import {
-	findEndFragment,
-	isSplitForeignElement,
-} from '../find-document-regions/index.ts';
-import { isRawTextTag } from '../html-tags/index.ts';
+import { findEndFragment } from '../find-document-regions/index.ts';
+import { findForeignTag, isRawTextTag } from '../html-tags/index.ts';
 import { endsAtEndCondition } from '../markdown-html-blocks/index.ts';
 import {
 	findEmbeddedIgnore,
@@ -41,8 +38,8 @@ export default async function checkRegionAcceptance(
 }
 
 /**
- * Decides whether a region and the regions nested in it qualify for formatting.
- * The verdict reports the region’s first problem in source order.
+ * Decides whether to format a region after checking its children. An embedded
+ * ignore comment or foreign tag rules it out before HTML validation.
  */
 async function decideRegion(
 	region: Regions.Region,
@@ -59,6 +56,20 @@ async function decideRegion(
 		verdicts.set(region, {
 			isAccepted: false,
 			problem: { kind: 'embedded-ignore', position: ignore.position },
+		});
+		return;
+	}
+
+	const foreign = findForeignTag(region);
+
+	if (foreign) {
+		verdicts.set(region, {
+			isAccepted: false,
+			problem: {
+				construct: foreign.name,
+				kind: 'unsupported-construct',
+				position: foreign.position,
+			},
 		});
 		return;
 	}
@@ -87,9 +98,8 @@ async function decideRegion(
  */
 function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	const problems: Regions.Problem[] = [];
-	// An open raw text or `pre` element, or a construct that its HTML block
-	// leaves unfinished, takes in the closing tags of the elements open around
-	// it, so its own problem names the cause
+	// An unfinished construct or open raw text or `pre` element can consume
+	// later closing tags. Skip its unclosed ancestors to report the cause
 	const aroundOpenContent = new Set<Regions.Element>();
 	const unfinishedOffsets = region.fragments
 		.filter(({ isBlock }) => isBlock)
@@ -105,8 +115,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	for (const element of region.elements) {
 		if (
 			element.end === 'unclosed' &&
-			(isRawTextTag(element.name) ||
-				(element.name === 'pre' && !element.isForeign))
+			(element.name === 'pre' || isRawTextTag(element.name))
 		) {
 			for (
 				let current = element.parent;
@@ -149,32 +158,13 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 			problems.push({ element, kind: 'unclosed-element', position });
 		}
 
-		const isPreformatted = element.name === 'pre' && !element.isForeign;
 		const endFragment = findEndFragment(element);
 
 		if (
-			(isPreformatted || isRawTextTag(element.name)) &&
+			(element.name === 'pre' || isRawTextTag(element.name)) &&
 			endFragment !== opening.fragment
 		) {
 			problems.push({ element, kind: 'split-element', position });
-		}
-
-		// SVG and MathML must close in the block or inline region where they
-		// open, before any enclosing element closes
-		if (isSplitForeignElement(element)) {
-			problems.push({
-				construct: element.name as 'math' | 'svg',
-				kind: 'split-construct',
-				position,
-			});
-		}
-
-		if (
-			region.kind === 'inline' &&
-			element.isForeign &&
-			!element.parent?.isForeign
-		) {
-			problems.push({ element, kind: 'inline-foreign', position });
 		}
 
 		if (opening.fragment.protection !== endFragment?.protection) {

@@ -1270,45 +1270,47 @@ test.each([
 	{
 		input: '<div><svg></div>\n\n<p   >foo</p>\n',
 		notices: [
-			'(1:6). Close `<svg>` with `</svg>` in the same HTML block, before any enclosing element closes.',
+			'(1:6). This region contains an `svg` tag, which the plugin doesn’t support.',
 		],
 		output: '<div><svg></div>\n\n<p>foo</p>\n',
 	},
 	{
 		input: '<div><math></div>\n\n<p   >foo</p>\n',
 		notices: [
-			'(1:6). Close `<math>` with `</math>` in the same HTML block, before any enclosing element closes.',
+			'(1:6). This region contains a `math` tag, which the plugin doesn’t support.',
 		],
 		output: '<div><math></div>\n\n<p>foo</p>\n',
 	},
 	{
 		input: '<div><object><svg></div>\n\n<source>\n<circle></circle>\n',
 		notices: [
-			'(1:14). Close `<svg>` with `</svg>` in the same HTML block, before any enclosing element closes.',
+			'(1:14). This region contains an `svg` tag, which the plugin doesn’t support.',
 		],
 		output: '<div><object><svg></div>\n\n<source />\n<circle></circle>\n',
 	},
 	{
 		input: '<svg>\n\n</svg>\n\n<p   >foo</p>\n',
 		notices: [
-			'(1:1). Close `<svg>` with `</svg>` in the same HTML block, before any enclosing element closes.',
+			'(1:1). This region contains an `svg` tag, which the plugin doesn’t support.',
 		],
 		output: '<svg>\n\n</svg>\n\n<p>foo</p>\n',
 	},
 	{
 		input: 'foo <span><svg></span></svg> bar.\n\n<p   >baz</p>\n',
 		notices: [
-			'(1:11). Close `<svg>` with `</svg>` in the same HTML block, before any enclosing element closes.',
+			'(1:11). This region contains an `svg` tag, which the plugin doesn’t support.',
 		],
 		output: 'foo <span><svg></span></svg> bar.\n\n<p>baz</p>\n',
 	},
 	{
 		input: '<div><svg><title>foo</title></svg></div>\n\n<p   >bar</p>\n',
-		notices: [],
-		output: '<div>\n  <svg><title>foo</title></svg>\n</div>\n\n<p>bar</p>\n',
+		notices: [
+			'(1:6). This region contains an `svg` tag, which the plugin doesn’t support.',
+		],
+		output: '<div><svg><title>foo</title></svg></div>\n\n<p>bar</p>\n',
 	},
 ])(
-	'rejects only the region of an SVG or MathML element that its own closing tag doesn’t end where it opens',
+	'leaves the region containing SVG or MathML tags to plain Prettier',
 	async ({ input, notices, output: expectedOutput }) => {
 		const options = {
 			parser: 'markdown' as const,

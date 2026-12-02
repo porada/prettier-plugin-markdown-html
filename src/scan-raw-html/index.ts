@@ -1,7 +1,7 @@
 import type { Regions } from '../types/index.d.ts';
 import { HTML_WHITESPACE } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
-import { FOREIGN_TAG_NAMES, isRawTextTag } from '../html-tags/index.ts';
+import { isRawTextTag } from '../html-tags/index.ts';
 
 type ScannedToken =
 	Regions.ClosingTagToken | Regions.OpaqueToken | Regions.OpeningTagToken;
@@ -14,17 +14,10 @@ type ScanResult = {
 };
 
 // What a fragment leaves for the next one: an opaque construct that continues
-// to the end of the container, the raw text of an element with this name, or
-// open foreign content. The foreign elements are the names of the elements open
-// from the outermost foreign element inward
+// to the end of the container or the raw text of an element with this name
 export type ScanState =
 	| { construct: Regions.OpaqueConstruct; kind: 'opaque' }
-	| { foreignElements: ReadonlyArray<string>; kind: 'foreign' }
-	| {
-			foreignElements?: ReadonlyArray<string>;
-			kind: 'raw-text';
-			name: string;
-	  };
+	| { kind: 'raw-text'; name: string };
 
 // Opaque delimiters in the order Prettier’s HTML parser tries them. The first
 // `>` closes a declaration or processing instruction
@@ -53,8 +46,8 @@ const CLOSING_TAG_END_PATTERN = new RegExp(
 );
 
 /**
- * Scans raw tags and opaque constructs in source order. Passes open foreign
- * elements, raw text, and unfinished opaque constructs to the next fragment.
+ * Scans raw tags and opaque constructs in source order. Passes open raw text
+ * and unfinished opaque constructs to the next fragment.
  */
 export default function scanRawHTML(
 	html: string,
@@ -75,7 +68,6 @@ export default function scanRawHTML(
 	}
 
 	const tokens: ScannedToken[] = [];
-	let foreignElements = state?.foreignElements;
 	let result: ScanResult =
 		state?.kind === 'raw-text'
 			? scanRawText(html, 0, state.name)
@@ -83,65 +75,25 @@ export default function scanRawHTML(
 
 	while (true) {
 		tokens.push(...result.tokens);
-		foreignElements = followForeignContent(foreignElements, result.tokens);
 
 		if (result.end === undefined) {
-			return {
-				state:
-					result.state?.kind === 'raw-text' && foreignElements
-						? { ...result.state, foreignElements }
-						: result.state,
-				tokens,
-			};
+			return { state: result.state, tokens };
 		}
 
 		const index = html.indexOf('<', result.end);
 
 		if (index === -1) {
-			return {
-				state: foreignElements && { foreignElements, kind: 'foreign' },
-				tokens,
-			};
+			return { state: undefined, tokens };
 		}
 
-		result = scanToken(html, index, foreignElements?.[0]);
+		result = scanToken(html, index);
 	}
 }
 
 /**
- * Lists the foreign elements still open after these tokens, outermost first.
- * Unmatched closing tags end foreign content. Returns `undefined` when no
- * foreign elements remain.
+ * Reads a tag or opaque construct at `<` when one is present.
  */
-function followForeignContent(
-	foreignElements: ReadonlyArray<string> | undefined,
-	tokens: ReadonlyArray<ScannedToken>
-): ReadonlyArray<string> | undefined {
-	const open = [...(foreignElements ?? [])];
-
-	for (const token of tokens) {
-		if (token.kind === 'opening-tag' && !token.isSelfClosing) {
-			if (open.length > 0 || FOREIGN_TAG_NAMES.has(token.name)) {
-				open.push(token.name);
-			}
-		} else if (token.kind === 'closing-tag' && open.length > 0) {
-			open.splice(Math.max(open.lastIndexOf(token.name), 0));
-		}
-	}
-
-	return open.length > 0 ? open : undefined;
-}
-
-/**
- * Scans the token that starts with `<` at an offset, inside the outermost
- * foreign element with the given name or outside foreign content. Text that
- * starts no token is skipped.
- */
-function scanToken(
-	html: string,
-	index: number,
-	foreignRoot: string | undefined
-): ScanResult {
+function scanToken(html: string, index: number): ScanResult {
 	const delimiter = OPAQUE_DELIMITERS.find(([start]) =>
 		html.startsWith(start, index)
 	);
@@ -206,9 +158,6 @@ function scanToken(
 			tokens: [
 				{
 					end,
-					...(foreignRoot !== undefined && {
-						isInForeignContent: true as const,
-					}),
 					kind: 'closing-tag',
 					name,
 					sourceName,

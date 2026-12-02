@@ -1,6 +1,4 @@
-// Elements whose content is foreign, where HTML void names can take content and
-// closing tags, and self-closing syntax closes any element
-export const FOREIGN_TAG_NAMES: ReadonlySet<string> = new Set(['math', 'svg']);
+import type { AST, Regions } from '../types/index.d.ts';
 
 const HTML_RAW_TEXT_TAG_NAMES = new Set([
 	'script',
@@ -25,6 +23,30 @@ const HTML_VOID_TAG_NAMES = new Set([
 	'track',
 	'wbr',
 ]);
+
+/**
+ * Checks whether a tag name marks the root of SVG or MathML content.
+ */
+function isForeignTag(name: string): name is 'math' | 'svg' {
+	return name === 'math' || name === 'svg';
+}
+
+/**
+ * Finds the first `svg` or `math` tag in the region’s own fragments.
+ */
+export function findForeignTag(
+	region: Regions.Region
+): { name: 'math' | 'svg'; position: AST.Point } | undefined {
+	for (const { tokens } of region.fragments) {
+		for (const token of tokens) {
+			if (token.kind !== 'opaque' && isForeignTag(token.name)) {
+				return { name: token.name, position: token.position };
+			}
+		}
+	}
+
+	return undefined;
+}
 
 /**
  * Checks whether an element’s contents are parsed as text rather than markup.

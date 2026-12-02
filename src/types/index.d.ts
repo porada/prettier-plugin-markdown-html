@@ -123,9 +123,6 @@ export namespace Regions {
 
 	export type ClosingTagToken = {
 		end: number;
-		// Set for a closing tag inside SVG or MathML content, where a closing
-		// tag that pairs with nothing leaves the end of that content unknown
-		isInForeignContent?: true;
 		kind: 'closing-tag';
 		// The lowercase name that tag matching compares
 		name: string;
@@ -175,11 +172,10 @@ export namespace Regions {
 
 	export type Element = {
 		closing: ClosingTag | undefined;
-		// How the element ends: through its own closing tag, the closing tag of
-		// an enclosing raw element, a later tag in its HTML block that
-		// Prettier’s parser reads as closing it, or its opening tag. Only HTML
-		// void elements and self-closing foreign elements end at their opening
-		// tags. An unclosed element extends to the end of its container
+		// An element can end at its own closing tag, an enclosing element’s
+		// closing tag, or a later tag that Prettier reads as closing it within
+		// the same HTML block. Only void elements end at their opening tag.
+		// Unclosed elements extend to the end of their container
 		end:
 			| 'closing-tag'
 			| 'enclosing'
@@ -188,9 +184,6 @@ export namespace Regions {
 			| 'unclosed';
 		// Closing tag for this element or for the ancestor that closes it
 		endTag: ClosingTag | undefined;
-		// Whether the element is inside SVG or MathML content, where HTML void
-		// names can take closing tags
-		isForeign: boolean;
 		name: string;
 		opening: OpeningTag;
 		parent: Element | undefined;
@@ -289,10 +282,10 @@ export namespace Regions {
 		unpairedClosingTags: ClosingTag[];
 	};
 
-	// Why a region doesn’t qualify for formatting, at the first point in source
-	// order that shows it. When Prettier can’t parse or format the region’s
-	// HTML, the cause is Prettier’s error. Acceptance checks only the parse,
-	// and the formatting of each region decides whether formatting throws
+	// Why a region doesn’t qualify for formatting and where the problem occurs.
+	// When Prettier can’t parse or format the region’s HTML, the cause is
+	// Prettier’s error. Acceptance checks only the parse, and the formatting
+	// of each region decides whether formatting throws
 	export type Problem =
 		| {
 				cause: unknown;
@@ -300,20 +293,24 @@ export namespace Regions {
 				position: AST.Point;
 		  }
 		| {
-				construct: 'cdata' | 'declaration' | 'processing-instruction';
-				kind: 'unsupported-construct';
+				construct: 'comment' | 'incomplete-tag';
+				kind: 'split-construct';
 				position: AST.Point;
 		  }
 		| {
-				construct: 'comment' | 'incomplete-tag' | 'math' | 'svg';
-				kind: 'split-construct';
+				construct:
+					| 'cdata'
+					| 'declaration'
+					| 'math'
+					| 'processing-instruction'
+					| 'svg';
+				kind: 'unsupported-construct';
 				position: AST.Point;
 		  }
 		| {
 				element: Element;
 				kind:
 					| 'crossed-protection'
-					| 'inline-foreign'
 					| 'self-closing'
 					| 'split-element'
 					| 'unclosed-element';

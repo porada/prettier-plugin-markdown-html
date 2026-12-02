@@ -487,15 +487,6 @@ test('leaves formatting failures to the formatting of each region', async () => 
 	).resolves.toStrictEqual(['block 1-1: accepted', 'block 3-3: accepted']);
 });
 
-test('parses nested regions inside the raw elements open around them', async () => {
-	await expect(
-		decideRegions('<svg>\n\n<source>\n</source>\n\n</svg>\n')
-	).resolves.toStrictEqual([
-		'block 1-6: split-construct svg at 1:1',
-		'  block 3-4: accepted',
-	]);
-});
-
 test('rejects self-closing syntax on HTML elements other than void elements', async () => {
 	await expect(
 		decideRegions(
@@ -515,49 +506,6 @@ test('locates parse errors at the start of regions without HTML blocks of their 
 		'block 1-3: unclosed-element script at 1:6',
 		'  block 3-3 in blockquote: unformattable Unexpected character "EOF" (1:14) at 3:3',
 		'    inline 3 in blockquote: unclosed-element textarea at 3:7',
-	]);
-});
-
-test('rejects SVG and MathML elements that span Markdown', async () => {
-	await expect(
-		decideRegions('<svg>\n\nfoo <script/><g>\n\n</svg>\n')
-	).resolves.toStrictEqual([
-		'block 1-5: split-construct svg at 1:1',
-		'  inline 3: unclosed-element g at 3:14',
-	]);
-	await expect(
-		decideRegions('<math>\n\nfoo <title/> bar <b>baz\n\n</math>\n')
-	).resolves.toStrictEqual([
-		'block 1-5: split-construct math at 1:1',
-		'  inline 3: unclosed-element b at 3:18',
-	]);
-	await expect(
-		decideRegions('<svg>\n\n> <title/>\n> <g>\n\n</svg>\n')
-	).resolves.toStrictEqual([
-		'block 1-6: split-construct svg at 1:1',
-		'  block 3-4 in blockquote: unclosed-element g at 4:3',
-	]);
-});
-
-test('rejects only the region of an unpaired closing tag in foreign content', async () => {
-	await expect(
-		decideRegions(
-			'<div>\n<svg><g></rect><rect/></g></svg>\n</div>\n\n<p>foo</p>\n'
-		)
-	).resolves.toStrictEqual([
-		'block 1-3: unpaired-closing-tag rect at 2:9',
-		'block 5-5: accepted',
-	]);
-});
-
-test('rejects only the region of an unpaired closing tag in foreign content before a self-closing title', async () => {
-	await expect(
-		decideRegions(
-			'<div>\n<svg><g></rect><title/><rect/></g></svg>\n</div>\n\n<p>foo</p>\n'
-		)
-	).resolves.toStrictEqual([
-		'block 1-3: unpaired-closing-tag rect at 2:9',
-		'block 5-5: accepted',
 	]);
 });
 
@@ -617,14 +565,27 @@ test.each([
 	}
 );
 
-test('rejects inline SVG and MathML elements', async () => {
+test('rejects SVG and MathML tags in inline and block regions', async () => {
 	await expect(
 		decideRegions(
 			'foo <svg><g></g></svg> bar\n\n<div><svg><g></g></svg></div>\n\nbaz <math><mi>x</mi></math>\n'
 		)
 	).resolves.toStrictEqual([
-		'inline 1: inline-foreign svg at 1:5',
-		'block 3-3: accepted',
-		'inline 5: inline-foreign math at 5:5',
+		'inline 1: unsupported-construct svg at 1:5',
+		'block 3-3: unsupported-construct svg at 3:6',
+		'inline 5: unsupported-construct math at 5:5',
+	]);
+});
+
+test('locates the first foreign tag in each affected region', async () => {
+	await expect(
+		decideRegions(
+			'<details>\n\n<svg>\n\nFoo <b>bar</b>.\n\n</svg>\n\nFoo </MaTh> <svg/>.\n\n</details>\n'
+		)
+	).resolves.toStrictEqual([
+		'block 1-11: accepted',
+		'  block 3-7: unsupported-construct svg at 3:1',
+		'    inline 5: accepted',
+		'  inline 9: unsupported-construct math at 9:5',
 	]);
 });

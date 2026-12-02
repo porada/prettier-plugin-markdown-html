@@ -79,10 +79,9 @@ The [rendering guarantee](#conformance) covers the following shapes, subject to 
 - An element spanning HTML blocks in the same Markdown container, with its tags paired by name around intervening Markdown.
 - Inline HTML in a paragraph, an ATX heading (marked with `#`), or a table cell, with its tags paired within that region.
 - A comment, a `pre` element, or a raw text element that ends in the fragment where it starts.
-- An `svg` or `math` element that opens and closes in one HTML block.
 - Source protected by a [Markdown ignore directive](#ignore-directives), with no raw element crossing its target boundary, or a raw HTML region containing an embedded `prettier-ignore` comment.
 
-The boundaries for comments, preformatted text, foreign content, and protected source apply wherever that content occurs. A region receives HTML formatting only when its tags [match](#tag-matching) and its [syntax](#supported-syntax) is accepted.
+The boundaries for comments, preformatted text, and protected source apply wherever that content occurs. A region receives HTML formatting only when its tags [match](#tag-matching) and its [syntax](#supported-syntax) is accepted.
 
 ### Document Regions
 
@@ -399,7 +398,7 @@ A closing tag supplied by Prettier stays only if another tag in the same HTML bl
 
 ## Corrections
 
-The plugin corrects [closing tags](#reading-tags) in place only outside `svg` and `math` elements, [opaque content](#comments-scripts-preformatted-text), and [ignored source](#ignore-directives). Both corrections allow any letter case in the name and whitespace before `>`. Each eligible `</br>` becomes `<br />`. Any other eligible HTML void closing tag disappears only when it immediately follows its own opening tag with nothing between them. Outside `svg` and `math` elements, an uncorrected HTML void closing tag, including one with whitespace between `</` and its name, stays as written and is unpaired, so the region is rejected.
+The plugin corrects [closing tags](#reading-tags) in place outside [opaque content](#comments-scripts-preformatted-text) and [ignored source](#ignore-directives). [Rejected regions](#rejected-regions) keep plain Prettier’s text. Both corrections allow any letter case in the name and whitespace before `>`. Each eligible `</br>` becomes `<br />`. Any other eligible HTML void closing tag disappears only when it immediately follows its own opening tag with nothing between them. An uncorrected HTML void closing tag, including one with whitespace between `</` and its name, stays as written and is unpaired, so the region is rejected.
 
 A lone `</br>` supplies the line break between these installation steps. The pair `<br></br>` supplies two breaks.
 
@@ -497,7 +496,7 @@ Run Prettier locally<SUP>[install guide](https://prettier.io/docs/install)</SUP>
 Run Prettier locally<sup>[install guide](https://prettier.io/docs/install)</sup>.
 ```
 
-A closing tag pairs with the nearest open element of the same name. Unpaired or crossing raw tags cause rejection. HTML void elements need no closing tag. A self-closing slash on any other HTML element causes rejection. In SVG or MathML, an element can close with `/>` or its matching closing tag.
+A closing tag pairs with the nearest open element of the same name. Unpaired or crossing raw tags cause rejection. HTML void elements need no closing tag. A self-closing slash on any other HTML element causes rejection.
 
 Within one HTML block, Prettier’s HTML parser determines whether a later tag closes an element, as in the [list example](#normalization). An element still open at the end of that block needs a matching closing tag in a later HTML block of the same Markdown container. Inline tags pair by name within their [inline region](#document-regions). Elements generated from Markdown do not participate.
 
@@ -702,7 +701,7 @@ For a partial range, plain Prettier supplies the result. The plugin skips HTML i
 
 ### Supported Syntax
 
-Prettier’s HTML parser determines how to format accepted HTML, including custom elements and foreign content. The plugin rejects declarations, processing instructions, and CDATA sections. It also rejects inline SVG or MathML, a foreign element that extends beyond its HTML block, and a table cell whose raw HTML contains an escaped pipe.
+Prettier’s HTML parser determines how to format accepted HTML, including custom elements. The plugin rejects a region containing a raw `svg` or `math` tag, whether opening or closing. It also rejects declarations, processing instructions, CDATA sections, and a table cell whose raw HTML contains an escaped pipe.
 
 Prettier’s Markdown and HTML parsers give MDX, JSX, and template syntax their usual interpretation in these languages. The plugin adds no dialect or execution semantics, infers no other language, and leaves literal text intact.
 
@@ -712,7 +711,7 @@ The formatting contract applies when Prettier supplies both the Markdown and HTM
 
 #### Reading Tags
 
-For tag matching, closing-tag corrections, and rejection spans, these rules define a fragment’s tags in source order. Tag-like text in [opaque content](#comments-scripts-preformatted-text) is literal. Tag names end at whitespace, NUL, `/`, `<`, `=`, `>`, `'`, or `"`. For these checks, names match if their lowercase forms are identical, including inside `svg` and `math`. Whitespace here is Prettier’s HTML whitespace, U+0009 through U+0020 and U+00A0.
+For tag matching, closing-tag corrections, and rejection spans, these rules define a fragment’s tags in source order. Tag-like text in [opaque content](#comments-scripts-preformatted-text) is literal. Tag names end at whitespace, NUL, `/`, `<`, `=`, `>`, `'`, or `"`. For these checks, names match if their lowercase forms are identical. Whitespace here is Prettier’s HTML whitespace, U+0009 through U+0020 and U+00A0.
 
 - An opening tag starts with `<` followed by an ASCII letter. It runs to the first `>` outside a quoted value, or is unfinished if the fragment ends first. Either `'` or `"` opens a value that runs to the next identical quote.
 - A closing tag consists of `</`, a possibly empty name, and `>`, with optional whitespace on either side of the name. If no `>` follows `</` anywhere in the fragment, the tag is unfinished. Any other `</` is text, so a later `<` can still start a tag.
@@ -728,7 +727,7 @@ The plugin decides what to format from Prettier’s Markdown syntax tree and the
 - For the rendering comparison, Prettier’s Markdown parser and the reference renderer must read the same source text in the input region as raw HTML, in the same inline or block role and in the same Markdown container. First-pass stability is independent of this agreement.
 - Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. In a formatted paragraph, each [inline tag](#line-breaks) must stay inline where it lands after wrapping.
 - <a id="rejected-regions-on-later-passes"></a>A rejected region takes plain Prettier’s text. On the next pass, the plugin reads that text anew and may accept what it previously rejected.
-- Prettier’s HTML parser and a browser can give the same tags different meanings, including in foreign content. Defects in a successful HTML formatter result pass through. A [formatter failure](#errors) rejects the region.
+- Prettier’s HTML parser and a browser can give the same tags different meanings. Defects in a successful HTML formatter result pass through. A [formatter failure](#errors) rejects the region.
 - The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). Outside the supported shapes, the plugin makes no rendering or stability promise.
 
 ### Formatting Decisions

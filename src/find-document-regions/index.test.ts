@@ -3,11 +3,7 @@ import type { AST, Regions } from '../types/index.d.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, test } from 'vite-plus/test';
 import readRawHTML from '../read-raw-html/index.ts';
-import findDocumentRegions, {
-	findEndFragment,
-	isSplitForeignElement,
-	matchRawTags,
-} from './index.ts';
+import findDocumentRegions, { findEndFragment, matchRawTags } from './index.ts';
 
 async function readMarkdown(markdown: string): Promise<Regions.Document> {
 	const root = (await pluginMarkdown.parsers.markdown.parse(markdown, {
@@ -20,7 +16,6 @@ async function readMarkdown(markdown: string): Promise<Regions.Document> {
 function describeElement({
 	end,
 	endTag,
-	isForeign,
 	name,
 	opening,
 	parent,
@@ -30,7 +25,7 @@ function describeElement({
 		? ` in ${parent.name} ${locate(parent.opening)}`
 		: '';
 
-	return `${name} ${locate(opening)} ${end}${ending}${enclosing}${isForeign ? ' foreign' : ''}`;
+	return `${name} ${locate(opening)} ${end}${ending}${enclosing}`;
 }
 
 function locate({ position }: Regions.Token): string {
@@ -57,17 +52,6 @@ async function matchMarkdown(
 			(tag) => `${tag.name} ${locate(tag)}`
 		),
 	};
-}
-
-async function findSplitForeignElements(markdown: string): Promise<string[]> {
-	const document = await readMarkdown(markdown);
-	const { elements } = await matchRawTags(
-		document.root.inlines[0]!.fragments
-	);
-
-	return elements
-		.filter((element) => isSplitForeignElement(element))
-		.map((element) => describeElement(element));
 }
 
 function describeRegions(
@@ -234,7 +218,7 @@ test('stops an element that an enclosing element ends from enclosing later block
 	).resolves.toStrictEqual({
 		elements: [
 			'details 1:1 closing-tag 5:1',
-			'svg 3:1 enclosing 5:1 in details 1:1 foreign',
+			'svg 3:1 enclosing 5:1 in details 1:1',
 			'div 7:1 closing-tag 7:10',
 			'br 7:6 opening-tag in div 7:1',
 		],
@@ -280,10 +264,10 @@ test('pairs a closing tag with an element around the elements that close inside 
 	});
 });
 
-test('closes only void and foreign elements with self-closing syntax', async () => {
+test('ends only void elements at their opening tags', async () => {
 	await expect(
 		matchMarkdown(
-			'foo <img src="bar.png"> <br/> <span/> <x-a/> <svg><path/></svg></br>\n'
+			'foo <img src="bar.png"> <br/> <span/> <x-a/> <svg/> <math/> </br>\n'
 		)
 	).resolves.toStrictEqual({
 		elements: [
@@ -291,10 +275,10 @@ test('closes only void and foreign elements with self-closing syntax', async () 
 			'br 1:25 opening-tag',
 			'span 1:31 unclosed',
 			'x-a 1:39 unclosed in span 1:31',
-			'svg 1:46 closing-tag 1:58 in x-a 1:39 foreign',
-			'path 1:51 opening-tag in svg 1:46 foreign',
+			'svg 1:46 unclosed in x-a 1:39',
+			'math 1:53 unclosed in svg 1:46',
 		],
-		unpairedClosingTags: ['br 1:64'],
+		unpairedClosingTags: ['br 1:61'],
 	});
 });
 
@@ -309,35 +293,6 @@ test('reads tags after a self-closing raw text element as markup', async () => {
 			'script 1:6 closing-tag 5:4 in div 1:1',
 			'div 3:1 closing-tag 5:13 in script 1:6',
 			'p 5:1 implicit in div 3:1',
-		],
-		unpairedClosingTags: [],
-	});
-});
-
-test('closes self-closing raw text elements in foreign content', async () => {
-	await expect(
-		matchMarkdown('<div><svg><title/><rect/></svg></div>\n\n<p>foo</p>\n')
-	).resolves.toStrictEqual({
-		elements: [
-			'div 1:1 closing-tag 1:32',
-			'svg 1:6 closing-tag 1:26 in div 1:1 foreign',
-			'title 1:11 opening-tag in svg 1:6 foreign',
-			'rect 1:19 opening-tag in svg 1:6 foreign',
-			'p 3:1 closing-tag 3:7',
-		],
-		unpairedClosingTags: [],
-	});
-});
-
-test('pairs closing tags of HTML void names in foreign content', async () => {
-	await expect(
-		matchMarkdown('foo <svg><source></source></svg> <math><br></math>\n')
-	).resolves.toStrictEqual({
-		elements: [
-			'svg 1:5 closing-tag 1:27 foreign',
-			'source 1:10 closing-tag 1:18 in svg 1:5 foreign',
-			'math 1:34 closing-tag 1:44 foreign',
-			'br 1:40 enclosing 1:44 in math 1:34 foreign',
 		],
 		unpairedClosingTags: [],
 	});
@@ -359,15 +314,6 @@ test('skips closing tags that a correction removes or rewrites', async () => {
 			),
 		}))
 	).resolves.toStrictEqual({ elements: [], unpairedClosingTags: [] });
-});
-
-test('splits inline SVG and MathML elements that an enclosing element closes first', async () => {
-	await expect(
-		findSplitForeignElements('foo <span><svg></span></svg> bar\n')
-	).resolves.toStrictEqual(['svg 1:11 closing-tag 1:23 in span 1:5 foreign']);
-	await expect(
-		findSplitForeignElements('foo <span><math></math></span> bar\n')
-	).resolves.toStrictEqual([]);
 });
 
 test('finds the fragment where an element ends', async () => {
@@ -547,29 +493,29 @@ test('ends an unclosed element’s region after the last child of its container'
 
 test('carries the raw elements open around a region into its matching', async () => {
 	const { regions } = await findDocumentRegions(
-		await readMarkdown(`<svg>
+		await readMarkdown(`<div>
 
-foo <source></source>
+foo <b></b>
 
-> <source>
-> </source>
+> <b>
+> </b>
 
-</svg>
+</div>
 `)
 	);
 	const [region] = regions;
-	const [svg] = region!.elements;
+	const [div] = region!.elements;
 	const [inline, quote] = region!.regions;
 
 	expect(inline!.ancestors).toHaveLength(1);
-	expect(inline!.ancestors[0]).toBe(svg);
+	expect(inline!.ancestors[0]).toBe(div);
 	expect(
 		inline!.elements.map((element) => describeElement(element))
-	).toStrictEqual(['source 3:5 closing-tag 3:13 in svg 1:1 foreign']);
+	).toStrictEqual(['b 3:5 closing-tag 3:8 in div 1:1']);
 	expect(quote!.ancestors).toHaveLength(1);
-	expect(quote!.ancestors[0]).toBe(svg);
+	expect(quote!.ancestors[0]).toBe(div);
 	expect(
 		quote!.elements.map((element) => describeElement(element))
-	).toStrictEqual(['source 5:3 closing-tag 6:3 in svg 1:1 foreign']);
+	).toStrictEqual(['b 5:3 closing-tag 6:3 in div 1:1']);
 	expect(quote!.unpairedClosingTags).toStrictEqual([]);
 });

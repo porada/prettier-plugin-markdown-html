@@ -1,16 +1,7 @@
 import type { AST, Regions } from '../types/index.d.ts';
 import findDocumentRegions from '../find-document-regions/index.ts';
-import { isVoidTag } from '../html-tags/index.ts';
+import { findForeignTag, isVoidTag } from '../html-tags/index.ts';
 import { findEmbeddedIgnore } from '../markdown-ignore/index.ts';
-
-// Where each region has foreign content, computed once per region
-const foreignContents = new WeakMap<Regions.Region, ForeignContent>();
-
-type ForeignContent = {
-	hasForeignAncestor: boolean;
-	// Source ranges where foreign elements are open, in order and disjoint
-	intervals: Array<[number, number]>;
-};
 
 /**
  * Decides which void closing tags formatting rewrites or drops in place.
@@ -53,10 +44,8 @@ function decideVoidClosingTags(
 		for (const tag of region.unpairedClosingTags) {
 			if (
 				!isVoidTag(tag.name) ||
-				tag.isInForeignContent === true ||
 				!startsWithName(tag) ||
-				tag.fragment.protection !== undefined ||
-				isInForeignContent(tag, region)
+				tag.fragment.protection !== undefined
 			) {
 				continue;
 			}
@@ -111,89 +100,13 @@ function followsOwnOpeningTag(
 }
 
 /**
- * Checks whether a closing tag lies inside an open SVG or MathML element.
- */
-function isInForeignContent(
-	tag: Regions.ClosingTag,
-	region: Regions.Region
-): boolean {
-	const { hasForeignAncestor, intervals } = getForeignContent(region);
-	const offset = tag.position.offset!;
-	let low = 0;
-	let high = intervals.length - 1;
-	let found: [number, number] | undefined;
-
-	// Finds the last interval that starts before the tag
-	while (low <= high) {
-		const middle = Math.floor((low + high) / 2);
-
-		if (intervals[middle]![0] < offset) {
-			found = intervals[middle];
-			low = middle + 1;
-		} else {
-			high = middle - 1;
-		}
-	}
-
-	return hasForeignAncestor || (found !== undefined && found[1] > offset);
-}
-
-/**
- * Lists open foreign element ranges and checks for a foreign ancestor.
- */
-function getForeignContent(region: Regions.Region): ForeignContent {
-	let content = foreignContents.get(region);
-
-	if (!content) {
-		const intervals: Array<[number, number]> = [];
-
-		for (const element of region.elements) {
-			const { end, isForeign, opening } = element;
-
-			if (!isForeign || end === 'opening-tag') {
-				continue;
-			}
-
-			const start = opening.position.offset!;
-			const stop = findOpenEnd(element);
-			const last = intervals.at(-1);
-
-			// Elements are in source order, so each starts after the last start
-			if (last && start <= last[1]) {
-				last[1] = Math.max(last[1], stop);
-			} else {
-				intervals.push([start, stop]);
-			}
-		}
-
-		content = {
-			hasForeignAncestor: region.ancestors.some(
-				({ isForeign }) => isForeign
-			),
-			intervals,
-		};
-		foreignContents.set(region, content);
-	}
-
-	return content;
-}
-
-/**
- * Returns a foreign element’s closing tag offset, or `Infinity` if still open.
- * Prettier never closes foreign elements implicitly.
- */
-function findOpenEnd({ endTag }: Regions.Element): number {
-	return endTag ? endTag.position.offset! : Number.POSITIVE_INFINITY;
-}
-
-/**
- * Lists regions outside the raw HTML regions that an embedded comment skips.
+ * Skips whole regions rejected by an embedded ignore comment or foreign tag.
  */
 function listCorrectableRegions(
 	regions: ReadonlyArray<Regions.Region>
 ): Regions.Region[] {
 	return regions.flatMap((region) =>
-		findEmbeddedIgnore(region)
+		(findEmbeddedIgnore(region) ?? findForeignTag(region))
 			? []
 			: [region, ...listCorrectableRegions(region.regions)]
 	);

@@ -369,7 +369,7 @@ test('reads markup after a self-closing raw text tag', () => {
 	]);
 });
 
-test('closes self-closing raw text tags inside and outside foreign content', () => {
+test('scans ordinary markup after self-closing raw text tags', () => {
 	expect(
 		scanRawHTML('<svg><title/><rect/></svg><title/><b>').tokens
 	).toStrictEqual([
@@ -399,7 +399,6 @@ test('closes self-closing raw text tags inside and outside foreign content', () 
 		},
 		{
 			end: 26,
-			isInForeignContent: true,
 			kind: 'closing-tag',
 			name: 'svg',
 			sourceName: 'svg',
@@ -422,76 +421,6 @@ test('closes self-closing raw text tags inside and outside foreign content', () 
 			start: 34,
 		},
 	]);
-});
-
-test('continues foreign content that the HTML leaves open', () => {
-	const first = scanRawHTML('<svg><g>');
-	const second = scanRawHTML('</g><style/>', first.state);
-	const third = scanRawHTML('<style>foo', second.state);
-	const fourth = scanRawHTML('</style></svg>', third.state);
-
-	expect(first.state).toStrictEqual({
-		foreignElements: ['svg', 'g'],
-		kind: 'foreign',
-	});
-	expect(second.state).toStrictEqual({
-		foreignElements: ['svg'],
-		kind: 'foreign',
-	});
-	expect(third.state).toStrictEqual({
-		foreignElements: ['svg', 'style'],
-		kind: 'raw-text',
-		name: 'style',
-	});
-	expect(fourth.state).toBeUndefined();
-});
-
-test('leaves foreign content where an enclosing element closes', () => {
-	expect(scanRawHTML('<div><svg></div><title/><b>')).toStrictEqual({
-		state: undefined,
-		tokens: [
-			{
-				end: 5,
-				isSelfClosing: false,
-				kind: 'opening-tag',
-				name: 'div',
-				sourceName: 'div',
-				start: 0,
-			},
-			{
-				end: 10,
-				isSelfClosing: false,
-				kind: 'opening-tag',
-				name: 'svg',
-				sourceName: 'svg',
-				start: 5,
-			},
-			{
-				end: 16,
-				isInForeignContent: true,
-				kind: 'closing-tag',
-				name: 'div',
-				sourceName: 'div',
-				start: 10,
-			},
-			{
-				end: 24,
-				isSelfClosing: true,
-				kind: 'opening-tag',
-				name: 'title',
-				sourceName: 'title',
-				start: 16,
-			},
-			{
-				end: 27,
-				isSelfClosing: false,
-				kind: 'opening-tag',
-				name: 'b',
-				sourceName: 'b',
-				start: 24,
-			},
-		],
-	});
 });
 
 test('reads the content of SVG titles as raw text', () => {
@@ -524,7 +453,6 @@ test('reads the content of SVG titles as raw text', () => {
 		},
 		{
 			end: 36,
-			isInForeignContent: true,
 			kind: 'closing-tag',
 			name: 'svg',
 			sourceName: 'svg',
