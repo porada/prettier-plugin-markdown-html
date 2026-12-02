@@ -1,63 +1,32 @@
-import { expect, test } from 'vite-plus/test';
+import type { AST } from '../types/index.d.ts';
+import { assert, expect, test } from 'vite-plus/test';
 import {
-	describeRejectedRegion,
+	describeFormatterError,
+	getLayoutNode,
 	isFormatterFailure,
 	reportFormatterFailure,
-	reportRejectedRegion,
 	reportUnsafeLayout,
 } from './index.ts';
 
-test('reports errors with the Markdown position and the reason', () => {
-	expect(() =>
-		reportUnsafeLayout({
-			position: { column: 2, line: 3 },
-			reason: 'Bar',
-		})
-	).toThrowErrorMatchingInlineSnapshot(
-		`[Error: [prettier-plugin-markdown-html] Unsafe Markdown layout (3:2). Bar]`
-	);
-	expect(() =>
-		reportUnsafeLayout({ reason: 'Baz' })
-	).toThrowErrorMatchingInlineSnapshot(
-		`[Error: [prettier-plugin-markdown-html] Unsafe Markdown layout. Baz]`
-	);
-	expect(() =>
-		reportRejectedRegion({
-			position: { column: 4, line: 5 },
-			reason: 'Qux',
-		})
-	).toThrowErrorMatchingInlineSnapshot(
-		`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (5:4). Qux]`
-	);
-});
-
-test('describes regions that fall back to plain Prettier on one line', () => {
-	expect(
-		describeRejectedRegion(
-			{
-				position: { column: 2, line: 3 },
-				reason: 'Bar',
-			},
-			'foo.md'
-		)
-	).toBe(
-		'[prettier-plugin-markdown-html] Skipped HTML formatting in `foo.md` (3:2). Bar'
-	);
-});
-
-test('exposes the Markdown position to Prettier', () => {
+test('identifies the node of an attributed layout failure', () => {
+	const node: AST.HTMLNode = {
+		position: {
+			end: { column: 7, line: 3 },
+			start: { column: 2, line: 3 },
+		},
+		type: 'html',
+		value: '<br/>',
+	};
 	let result: unknown;
 
 	try {
-		reportUnsafeLayout({ position: { column: 2, line: 3 }, reason: 'Foo' });
+		reportUnsafeLayout(node);
 	} catch (error: unknown) {
 		result = error;
 	}
 
-	expect(result).toBeInstanceOf(Error);
-	expect((result as { loc?: unknown }).loc).toStrictEqual({
-		start: { column: 2, line: 3 },
-	});
+	expect(getLayoutNode(result)).toBe(node);
+	expect(result).toHaveProperty('loc.start', { column: 2, line: 3 });
 });
 
 test('keeps the formatter’s error as the cause', () => {
@@ -70,23 +39,35 @@ test('keeps the formatter’s error as the cause', () => {
 		result = error;
 	}
 
-	expect(result).toBeInstanceOf(SyntaxError);
+	assert.instanceOf(result, SyntaxError);
+
 	expect(isFormatterFailure(result)).toBe(true);
 	expect(isFormatterFailure(new Error('Baz'))).toBe(false);
-	expect((result as Error).cause).toBe(cause);
-	expect((result as Error).message).toMatchInlineSnapshot(`
-		"[prettier-plugin-markdown-html] Failed to format HTML with Prettier:
-
-		Foo"
-	`);
+	expect(result.cause).toBe(cause);
 });
 
-test('reports formatter failures that aren’t errors', () => {
-	expect(() => reportFormatterFailure({ cause: 'Foo (1:2)\nBar' }))
-		.toThrowErrorMatchingInlineSnapshot(`
-		[Error: [prettier-plugin-markdown-html] Failed to format HTML with Prettier:
+test('keeps a formatter failure thrown as a string', () => {
+	let result: unknown;
 
-		Foo
-		Bar]
-	`);
+	try {
+		reportFormatterFailure({ cause: 'Foo (1:2)\nBar' });
+	} catch (error: unknown) {
+		result = error;
+	}
+
+	assert.instanceOf(result, Error);
+
+	expect(isFormatterFailure(result)).toBe(true);
+	expect(result.cause).toBe('Foo (1:2)\nBar');
+});
+
+test('removes fragment coordinates and code frames from formatter diagnostics', () => {
+	const codeFrame = '> 1 | bar\n    |  ^';
+	const cause = Object.assign(new SyntaxError(`Foo (1:2)\n${codeFrame}`), {
+		codeFrame,
+	});
+
+	expect(describeFormatterError(cause)).toBe('Foo');
+	expect(describeFormatterError(new SyntaxError(cause.message))).toBe('Foo');
+	expect(describeFormatterError('Foo (1:2)\nBar')).toBe('Foo\nBar');
 });

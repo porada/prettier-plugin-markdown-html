@@ -1,4 +1,7 @@
-import type { RegionDecisions, Rejection } from '../../decide-regions/index.ts';
+import type {
+	LayoutProblem,
+	RegionDecisions,
+} from '../../decide-regions/index.ts';
 import type { AST, Regions } from '../../types/index.d.ts';
 import {
 	findFragmentRegion,
@@ -184,9 +187,9 @@ export function findChangedRoles(
 		ReturnType<typeof locateRoleSentinels>,
 		'offsets' | 'paragraphStarts' | 'text'
 	>
-): Array<{ problem: Rejection; region: Regions.Region }> {
+): Array<{ problem: LayoutProblem; region: Regions.Region }> {
 	const inlineStarts = indexInlineHTML(formattedRoot);
-	const changes = new Map<Regions.Region, Rejection>();
+	const changes = new Map<Regions.Region, LayoutProblem>();
 
 	for (const fragment of listCheckedFragments(decisions)) {
 		const region = findFragmentRegion(decisions, fragment);
@@ -208,7 +211,7 @@ export function findChangedRoles(
 					inline.tag.value !== fragment.node.value))
 		) {
 			changes.set(region, {
-				kind: 'changed-role',
+				kind: 'unsafe-layout',
 				/* v8 ignore start -- @preserve */
 				position:
 					locateFragment(decisions, fragment) ?? region.position,
@@ -224,7 +227,7 @@ export function findChangedRoles(
 			)
 		) {
 			changes.set(region, {
-				kind: 'paragraph-block',
+				kind: 'unsafe-layout',
 				position: region.position,
 			});
 		}
@@ -359,13 +362,13 @@ export function findChangedBlocks(
 	decisions: RegionDecisions,
 	formattedRoot: AST.Node,
 	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
-): Array<{ problem: Rejection; region: Regions.Region }> {
+): Array<{ problem: LayoutProblem; region: Regions.Region }> {
 	const blocks = listPrintedBlocks(formattedRoot);
 	const fragments = listCheckedFragments(decisions).filter(
 		({ isBlock }) => isBlock
 	);
 	const absorbedAfter = new Map<AST.Node, number>();
-	const problems = new Map<Regions.Region, Rejection>();
+	const problems = new Map<Regions.Region, LayoutProblem>();
 
 	for (const fragment of fragments) {
 		const region = findFragmentRegion(decisions, fragment);
@@ -378,7 +381,7 @@ export function findChangedBlocks(
 
 		if (offset === undefined) {
 			if (!hasProblem) {
-				problems.set(region, { kind: 'changed-role', position });
+				problems.set(region, { kind: 'unsafe-layout', position });
 			}
 			continue;
 		}
@@ -435,24 +438,24 @@ export function findChangedBlocks(
 		}
 
 		if (!first || !last) {
-			problems.set(region, { kind: 'changed-role', position });
+			problems.set(region, { kind: 'unsafe-layout', position });
 			continue;
 		}
 
 		if (first !== last) {
-			problems.set(region, { kind: 'split-block', position });
+			problems.set(region, { kind: 'unsafe-layout', position });
 			continue;
 		}
 
 		if (first.containers !== listSourceContainers(fragment.container)) {
-			problems.set(region, { kind: 'moved-block', position });
+			problems.set(region, { kind: 'unsafe-layout', position });
 			continue;
 		}
 
 		const firstLine = text.slice(0, offset).split('\n').length;
 
 		if (first.node.position!.start.line !== firstLine) {
-			problems.set(region, { kind: 'changed-role', position });
+			problems.set(region, { kind: 'unsafe-layout', position });
 			continue;
 		}
 
@@ -464,7 +467,7 @@ export function findChangedBlocks(
 					parsedLines[index]?.trimEnd() !== line.trimEnd()
 			)
 		) {
-			problems.set(region, { kind: 'reindented-block', position });
+			problems.set(region, { kind: 'unsafe-layout', position });
 			continue;
 		}
 
@@ -476,7 +479,7 @@ export function findChangedBlocks(
 				following?.position?.start.line ===
 					first.node.position!.end.line + 1)
 		) {
-			problems.set(region, { kind: 'open-block', position });
+			problems.set(region, { kind: 'unsafe-layout', position });
 		}
 	}
 
@@ -551,15 +554,15 @@ function listSourceContainers(container: Regions.Container): string {
  */
 export function listUnmarkableRegions(
 	decisions: RegionDecisions
-): Array<{ problem: Rejection; region: Regions.Region }> {
-	const problems = new Map<Regions.Region, Rejection>();
+): Array<{ problem: LayoutProblem; region: Regions.Region }> {
+	const problems = new Map<Regions.Region, LayoutProblem>();
 
 	for (const fragment of listCheckedFragments(decisions)) {
 		const region = findFragmentRegion(decisions, fragment);
 
 		if (!problems.has(region)) {
 			problems.set(region, {
-				kind: 'unmarkable',
+				kind: 'unsafe-layout',
 				/* v8 ignore start -- @preserve */
 				position:
 					locateFragment(decisions, fragment) ?? region.position,

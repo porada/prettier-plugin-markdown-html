@@ -1,5 +1,8 @@
 import type { ParserOptions } from 'prettier';
-import type { RegionDecisions, Rejection } from '../decide-regions/index.ts';
+import type {
+	LayoutProblem,
+	RegionDecisions,
+} from '../decide-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import type { RoleSentinels } from './printed-fragments/index.ts';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
@@ -24,7 +27,7 @@ export default async function checkPrintedRegions(
 	decisions: RegionDecisions,
 	options: ParserOptions,
 	print: TrialPrinter
-): Promise<Array<{ problem: Rejection; region: Regions.Region }>> {
+): Promise<Array<{ problem: LayoutProblem; region: Regions.Region }>> {
 	// Characters that something other than a sentinel printed
 	const excluded = new Set<string>();
 	let printed: ReturnType<typeof locateRoleSentinels>;

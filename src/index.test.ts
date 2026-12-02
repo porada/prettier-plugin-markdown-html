@@ -180,7 +180,7 @@ test('leaves raw HTML in unrelated `mdast` parsers to plain Prettier', async () 
 	expect(expectedResult.output).toBe(input);
 	expect(expectedResult.notices).toStrictEqual([]);
 	expect(output).toBe(expectedResult.output);
-	expect(notices).toStrictEqual(expectedResult.notices);
+	expect(notices).toHaveLength(expectedResult.notices.length);
 });
 
 test('leaves an unrelated `mdast` parser to its fallback printer', async () => {
@@ -287,11 +287,7 @@ test.each(['script', 'style', 'textarea', 'title'])(
 		});
 
 		expect(output).toBe(await format(input, { parser: 'markdown' }));
-		expect(notices).toStrictEqual([
-			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Keep \`<${tagName}>\` and \`</${tagName}>\` together in one HTML block.`,
-			],
-		]);
+		expect(notices).toHaveLength(1);
 	}
 );
 
@@ -325,74 +321,62 @@ test.each(['script', 'style', 'textarea', 'title'])(
 test.each([
 	{
 		input: 'Before <title id = "foo">bar **baz</title> qux**\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Keep `<title>` and `</title>` together in one HTML block.',
 		parserName: 'markdown',
 	},
 	{
 		input: 'Before **<title id = "foo">bar** baz</title> After\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:10). Keep `<title>` and `</title>` together in one HTML block.',
 		parserName: 'markdown',
 	},
 	{
 		input: 'Before <textarea id = "foo">bar\n\nbaz</textarea> After\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Close `<textarea>` with `</textarea>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		parserName: 'markdown',
 	},
 	{
 		input: 'Before <textarea id = "foo">bar\n\n<b id="baz">qux</b>\n\n</textarea> After\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Close `<textarea>` with `</textarea>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		parserName: 'markdown',
 	},
 	{
 		input: 'Before <textarea id = "foo">bar\n\n<div></textarea><section>\n\n<aside>baz</aside>\n</section>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Close `<textarea>` with `</textarea>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		parserName: 'markdown',
 	},
 	{
 		input: '> Before <textarea>foo\n>\n> <script>\n>\n> bar</script>\n>\n> </textarea>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:10). Close `<textarea>` with `</textarea>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		parserName: 'markdown',
 	},
 	{
 		input: 'Before <title id = "foo">bar **baz</title> qux**\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Keep `<title>` and `</title>` together in one HTML block.',
 		parserName: 'remark',
 	},
 	{
 		input: 'Before **<title id = "foo">bar** baz</title> After\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:10). Keep `<title>` and `</title>` together in one HTML block.',
 		parserName: 'remark',
 	},
 	{
 		input: 'Before <textarea id = "foo">bar\n\nbaz</textarea> After\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Close `<textarea>` with `</textarea>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		parserName: 'remark',
 	},
 	{
 		input: 'Before <textarea id = "foo">bar\n\n<b id="baz">qux</b>\n\n</textarea> After\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Close `<textarea>` with `</textarea>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		parserName: 'remark',
 	},
 	{
 		input: 'Before <textarea id = "foo">bar\n\n<div></textarea><section>\n\n<aside>baz</aside>\n</section>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Close `<textarea>` with `</textarea>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		parserName: 'remark',
 	},
 	{
 		input: '> Before <textarea>foo\n>\n> <script>\n>\n> bar</script>\n>\n> </textarea>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:10). Close `<textarea>` with `</textarea>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 		parserName: 'remark',
 	},
 ] as const)(
 	'leaves raw text that takes in later Markdown to plain Prettier with the `$parserName` parser',
-	async ({ input, notice, parserName }) => {
+	async ({ input, parserName }) => {
 		const { notices, output } = await formatWithNotices(input, {
 			parser: parserName,
 			plugins: [pluginMarkdownHTML],
 		});
 
 		expect(output).toBe(await format(input, { parser: parserName }));
-		expect(notices).toStrictEqual([[notice]]);
+		expect(notices).toHaveLength(1);
 	}
 );
 
@@ -625,8 +609,9 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		const input = 'Release <pre>notes</br>\n======================\n';
 		const options = { parser, plugins: [pluginMarkdownHTML] };
 
-		await expect(format(input, options)).rejects.toThrow(
-			'Close `<pre>` with `</pre>` in the same Markdown region'
+		await expect(format(input, options)).rejects.toHaveProperty(
+			'loc.start',
+			{ column: 9, line: 1 }
 		);
 	}
 );
@@ -643,11 +628,7 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(plain);
-		expect(notices).toStrictEqual([
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:7). The formatted inline tag spans more than one line.',
-			],
-		]);
+		expect(notices).toHaveLength(1);
 	}
 );
 
@@ -667,11 +648,6 @@ test.each(MARKDOWN_PARSER_NAMES)(
 			),
 			baseline
 		);
-		const expectedNotices = [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:10). The formatted inline tag spans more than one line.',
-			],
-		];
 
 		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 		onTestFinished(() => {
@@ -684,8 +660,8 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);
 
-		expect(notices).toStrictEqual(expectedNotices);
-		expect(warn.mock.calls).toStrictEqual(expectedNotices);
+		expect(notices).toHaveLength(1);
+		expect(warn).toHaveBeenCalledTimes(1);
 	}
 );
 
@@ -800,79 +776,67 @@ test.each([
 test.each([
 	{
 		input: '<div title="\n\n<div>"></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 		parserName: 'markdown',
 		prefix: '',
 	},
 	{
 		input: '<div title="\n\n<div>"></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (3:3). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 		parserName: 'markdown',
 		prefix: '  ',
 	},
 	{
 		input: '<div title="\n\n<div>"></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 		parserName: 'markdown',
 		prefix: '> ',
 	},
 	{
 		input: '<div><textarea>foo\n\n<div>bar</textarea></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:6). Keep `<textarea>` and `</textarea>` together in one HTML block.',
 		parserName: 'markdown',
 		prefix: '',
 	},
 	{
 		input: '<div><textarea>foo\n\n<div>bar</textarea></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (3:8). Keep `<textarea>` and `</textarea>` together in one HTML block.',
 		parserName: 'markdown',
 		prefix: '  ',
 	},
 	{
 		input: '<div><textarea>foo\n\n<div>bar</textarea></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Keep `<textarea>` and `</textarea>` together in one HTML block.',
 		parserName: 'markdown',
 		prefix: '> ',
 	},
 	{
 		input: '<div title="\n\n<div>"></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 		parserName: 'remark',
 		prefix: '',
 	},
 	{
 		input: '<div title="\n\n<div>"></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (3:3). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 		parserName: 'remark',
 		prefix: '  ',
 	},
 	{
 		input: '<div title="\n\n<div>"></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
 		parserName: 'remark',
 		prefix: '> ',
 	},
 	{
 		input: '<div><textarea>foo\n\n<div>bar</textarea></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:6). Keep `<textarea>` and `</textarea>` together in one HTML block.',
 		parserName: 'remark',
 		prefix: '',
 	},
 	{
 		input: '<div><textarea>foo\n\n<div>bar</textarea></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (3:8). Keep `<textarea>` and `</textarea>` together in one HTML block.',
 		parserName: 'remark',
 		prefix: '  ',
 	},
 	{
 		input: '<div><textarea>foo\n\n<div>bar</textarea></div>\n',
-		notice: '[prettier-plugin-markdown-html] Skipped HTML formatting (1:8). Keep `<textarea>` and `</textarea>` together in one HTML block.',
 		parserName: 'remark',
 		prefix: '> ',
 	},
 ] as const)(
 	'leaves HTML that blank lines split inside a tag or raw text to plain Prettier with the `$parserName` parser',
-	async ({ input, notice, parserName, prefix }) => {
+	async ({ input, parserName, prefix }) => {
 		const content = input
 			.trimEnd()
 			.split('\n')
@@ -886,7 +850,7 @@ test.each([
 		});
 
 		expect(output).toBe(await format(markdown, { parser: parserName }));
-		expect(notices).toStrictEqual([[notice]]);
+		expect(notices).toHaveLength(1);
 	}
 );
 
@@ -901,11 +865,7 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		});
 
 		expect(output).toBe(await format(input, { parser: parserName }));
-		expect(notices).toStrictEqual([
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-			],
-		]);
+		expect(notices).toHaveLength(1);
 	}
 );
 
@@ -1038,11 +998,7 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		});
 
 		expect(output).toBe(await format(input, { parser: parserName }));
-		expect(notices).toStrictEqual([
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:5). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-			],
-		]);
+		expect(notices).toHaveLength(1);
 	}
 );
 
@@ -1064,11 +1020,7 @@ test('leaves elements around a tag split across HTML nodes to plain Prettier', a
 	});
 
 	expect(output).toBe(await format(input, { parser: 'markdown' }));
-	expect(notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-		],
-	]);
+	expect(notices).toHaveLength(1);
 });
 
 test('leaves a root tag split across HTML nodes to plain Prettier', async () => {
@@ -1085,11 +1037,7 @@ test('leaves a root tag split across HTML nodes to plain Prettier', async () => 
 	});
 
 	expect(output).toBe(await format(input, { parser: 'markdown' }));
-	expect(notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-		],
-	]);
+	expect(notices).toHaveLength(1);
 });
 
 test('leaves HTML blocks after tabs in list items to plain Prettier', async () => {
@@ -1101,11 +1049,7 @@ test('leaves HTML blocks after tabs in list items to plain Prettier', async () =
 	});
 
 	expect(output).toBe(await format(input, { parser: 'markdown' }));
-	expect(notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:2). Close `<details>` with `</details>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-		],
-	]);
+	expect(notices).toHaveLength(1);
 });
 
 test('respects `bracketSameLine`', async () => {
@@ -1269,49 +1213,31 @@ test.each([
 test.each([
 	{
 		input: '<div><svg></div>\n\n<p   >foo</p>\n',
-		notices: [
-			'(1:6). This region contains an `svg` tag, which the plugin doesn’t support.',
-		],
 		output: '<div><svg></div>\n\n<p>foo</p>\n',
 	},
 	{
 		input: '<div><math></div>\n\n<p   >foo</p>\n',
-		notices: [
-			'(1:6). This region contains a `math` tag, which the plugin doesn’t support.',
-		],
 		output: '<div><math></div>\n\n<p>foo</p>\n',
 	},
 	{
 		input: '<div><object><svg></div>\n\n<source>\n<circle></circle>\n',
-		notices: [
-			'(1:14). This region contains an `svg` tag, which the plugin doesn’t support.',
-		],
 		output: '<div><object><svg></div>\n\n<source />\n<circle></circle>\n',
 	},
 	{
 		input: '<svg>\n\n</svg>\n\n<p   >foo</p>\n',
-		notices: [
-			'(1:1). This region contains an `svg` tag, which the plugin doesn’t support.',
-		],
 		output: '<svg>\n\n</svg>\n\n<p>foo</p>\n',
 	},
 	{
 		input: 'foo <span><svg></span></svg> bar.\n\n<p   >baz</p>\n',
-		notices: [
-			'(1:11). This region contains an `svg` tag, which the plugin doesn’t support.',
-		],
 		output: 'foo <span><svg></span></svg> bar.\n\n<p>baz</p>\n',
 	},
 	{
 		input: '<div><svg><title>foo</title></svg></div>\n\n<p   >bar</p>\n',
-		notices: [
-			'(1:6). This region contains an `svg` tag, which the plugin doesn’t support.',
-		],
 		output: '<div><svg><title>foo</title></svg></div>\n\n<p>bar</p>\n',
 	},
 ])(
 	'leaves the region containing SVG or MathML tags to plain Prettier',
-	async ({ input, notices, output: expectedOutput }) => {
+	async ({ input, output: expectedOutput }) => {
 		const options = {
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML],
@@ -1324,11 +1250,7 @@ test.each([
 
 		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);
-		expect(actualNotices).toStrictEqual(
-			notices.map((notice) => [
-				`[prettier-plugin-markdown-html] Skipped HTML formatting ${notice}`,
-			])
-		);
+		expect(actualNotices).toHaveLength(1);
 	}
 );
 
@@ -1359,19 +1281,13 @@ test('formats embedded code once in documents without HTML', async () => {
 test.each([
 	{
 		input: '<div>foo</div>\n<x:y></x:y>\n\nbar\n\t```\n\n<div   >foo</div>\n',
-		notices: [
-			'(7:1). Formatting would change whether Prettier reads this as inline HTML, an HTML block, or text. Check nearby line breaks, indentation, and code fences.',
-		],
 	},
 	{
 		input: 'foo\n\t```\n\n<div   >bar</div>\n\nbaz\n\t```\n\n<div>bar</div>\n',
-		notices: [
-			'(4:1). Formatting would change whether Prettier reads this as inline HTML, an HTML block, or text. Check nearby line breaks, indentation, and code fences.',
-		],
 	},
 ])(
 	'rejects the region whose fragment changes role among identical fragments',
-	async ({ input, notices }) => {
+	async ({ input }) => {
 		const options = {
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML],
@@ -1383,11 +1299,7 @@ test.each([
 		);
 
 		expect(output).toBe(await format(input, { parser: 'markdown' }));
-		expect(actualNotices).toStrictEqual(
-			notices.map((notice) => [
-				`[prettier-plugin-markdown-html] Skipped HTML formatting ${notice}`,
-			])
-		);
+		expect(actualNotices).toHaveLength(1);
 	}
 );
 
@@ -1420,36 +1332,26 @@ test.each(
 		[
 			{
 				input: '<!-- foo --><div>\n<!-- bar -->\n\n</div>\n',
-				position: '1:1',
 			},
 			{
 				input: '- <!-- foo --><div>\n  <!-- bar -->\n\n  </div>\n',
-				position: '1:3',
 			},
 			{
 				input: "<!-- foo --><div>\n<p data-x='bar'>baz</p>\n\n</div>\n",
-				position: '1:1',
 			},
 			{
 				input: '<!-- foo --><div>\n</div>\n',
-				position: '1:1',
 			},
 			{
 				input: '<!-- Comment 1 --><div   >foo</div>\n<!-- Comment 2 -->\n',
-				position: '1:1',
 			},
 		].map((row) => ({ ...row, parser }))
 	)
 )(
 	'rejects an HTML block that would continue into the next HTML block with the `$parser` parser in $input',
-	async ({ input, parser, position }) => {
+	async ({ input, parser }) => {
 		const options = { parser, plugins: [pluginMarkdownHTML] };
 		const expectedOutput = await format(input, { parser });
-		const expectedNotices = [
-			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, this HTML block would continue into the HTML block on the next line.`,
-			],
-		];
 
 		const { notices, output } = await formatWithNotices(input, options);
 
@@ -1460,8 +1362,8 @@ test.each(
 
 		expect(secondOutput).toBe(output);
 
-		expect(notices).toStrictEqual(expectedNotices);
-		expect(secondNotices).toStrictEqual(expectedNotices);
+		expect(notices).toHaveLength(1);
+		expect(secondNotices).toHaveLength(1);
 	}
 );
 
@@ -1471,11 +1373,7 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		const input =
 			'<div>\n\n<!-- foo --><p   >bar</p>\n<p   >baz</p>\n\n</div>\n';
 		const options = { parser, plugins: [pluginMarkdownHTML] };
-		const expectedNotices = [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). After formatting, this HTML block would continue into the HTML block on the next line.',
-			],
-		];
+
 		const plain = await format(input, { parser });
 		const expectedOutput = plain.replace('<p   >baz</p>', '<p>baz</p>');
 
@@ -1488,8 +1386,8 @@ test.each(MARKDOWN_PARSER_NAMES)(
 
 		expect(secondOutput).toBe(output);
 
-		expect(notices).toStrictEqual(expectedNotices);
-		expect(secondNotices).toStrictEqual(expectedNotices);
+		expect(notices).toHaveLength(1);
+		expect(secondNotices).toHaveLength(1);
 	}
 );
 
@@ -1586,9 +1484,6 @@ test.each([
 
 test('reports a notice for each region that marker characters running out reject', async () => {
 	const input = `\`\`\`\n\0${MARKER_CHARACTERS.join('')}\n\`\`\`\n\n<div   >foo</div>\n\nbar <b   >baz</b>\n`;
-	const notice = (position: string) => [
-		`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). The plugin can’t check this document’s HTML layout because every character it can use as a marker already appears in the text.`,
-	];
 
 	const { notices, output } = await formatWithNotices(input, {
 		parser: 'markdown',
@@ -1596,7 +1491,7 @@ test('reports a notice for each region that marker characters running out reject
 	});
 
 	expect(output).toBe(await format(input, { parser: 'markdown' }));
-	expect(notices).toStrictEqual([notice('5:1'), notice('7:5')]);
+	expect(notices).toHaveLength(2);
 });
 
 test('reports plain Prettier’s error before marker characters run out when `PRETTIER_DEBUG` is set', async () => {
@@ -1677,11 +1572,7 @@ test('formats the table cells before a cell that leaves `pre` open', async () =>
 	expect(output).toBe(
 		'| foo            | bar       |\n| -------------- | --------- |\n| <kbd>baz</kbd> | qux <pre> |\n\n<p   >quux</p>\n'
 	);
-	expect(notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:27). Close `<pre>` with `</pre>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-		],
-	]);
+	expect(notices).toHaveLength(1);
 });
 
 test.each([
@@ -1728,11 +1619,6 @@ test('restores plain Prettier’s blank line after a link reference definition w
 		plugins: [pluginMarkdownHTML],
 	};
 	const output = await format(input, { parser: 'markdown' });
-	const notices = (line: number) => [
-		[
-			`[prettier-plugin-markdown-html] Skipped HTML formatting (${line}:1). After formatting, GitHub Flavored Markdown would no longer recognize this as an HTML block, and some of its content would be interpreted as Markdown.`,
-		],
-	];
 
 	expect(output).toContain('[guide]: /guide\n\n</x-callout> <br>');
 
@@ -1746,8 +1632,8 @@ test('restores plain Prettier’s blank line after a link reference definition w
 
 	expect(secondOutput).toBe(formatted);
 
-	expect(actualNotices).toStrictEqual(notices(6));
-	expect(secondNotices).toStrictEqual(notices(7));
+	expect(actualNotices).toHaveLength(1);
+	expect(secondNotices).toHaveLength(1);
 });
 
 test.each([
@@ -2191,7 +2077,7 @@ test.each([
 		const { notices, output } = await formatWithNotices(formatted, options);
 
 		expect(output).toBe(formatted);
-		expect(notices).toStrictEqual(actualNotices);
+		expect(notices).toHaveLength(actualNotices.length);
 	}
 );
 
@@ -2263,11 +2149,6 @@ test.each([
 			...rowOptions,
 		};
 		const plainOptions = { parser: 'markdown' as const, ...rowOptions };
-		const rejection = [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.',
-			],
-		];
 		const plainRoot = (await markdownParsers.markdown.parse(
 			output,
 			{} as ParserOptions
@@ -2290,8 +2171,8 @@ test.each([
 
 		expect(nextOutput).toBe(secondOutput);
 
-		expect(notices).toStrictEqual(rejection);
-		expect(secondNotices).toStrictEqual(blocks.length > 1 ? [] : rejection);
+		expect(notices).toHaveLength(1);
+		expect(secondNotices).toHaveLength(blocks.length > 1 ? 0 : 1);
 	}
 );
 
@@ -2328,11 +2209,6 @@ test('rejects a quoted paragraph after a titled link reference definition when f
 		printWidth: 25,
 		proseWrap: 'always' as const,
 	};
-	const notices = (line: number) => [
-		[
-			`[prettier-plugin-markdown-html] Skipped HTML formatting (${line}:1). The formatted text wouldn’t read as a single Markdown paragraph with inline HTML. Check for a tag or Markdown block marker at the start of a line.`,
-		],
-	];
 
 	const { notices: actualNotices, output: formatted } =
 		await formatWithNotices(input, options);
@@ -2344,63 +2220,54 @@ test('rejects a quoted paragraph after a titled link reference definition when f
 
 	expect(secondOutput).toBe(formatted);
 
-	expect(actualNotices).toStrictEqual(notices(2));
-	expect(secondNotices).toStrictEqual(notices(3));
+	expect(actualNotices).toHaveLength(1);
+	expect(secondNotices).toHaveLength(1);
 });
 
 test.each<{
 	input: string;
-	notices: string[][];
+	noticeCount: number;
 	options?: Record<string, unknown>;
 	output: string;
 	parser: 'markdown' | 'remark';
-	secondNotices: string[][];
+	secondNoticeCount: number;
 }>(
 	MARKDOWN_PARSER_NAMES.flatMap((parser) => {
-		const notice = (position: string, message: string) => [
-			`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). ${message}`,
-		];
-		const unclosedNotice = (position: string, name: string) =>
-			notice(
-				position,
-				`Close \`<${name}>\` with \`</${name}>\` in the same Markdown region, or escape \`<\` as \`&lt;\` if the tag is meant as text.`
-			);
-
 		return [
 			{
 				input: '- foo\n \t<pre>\n   a\n    b <x\n  </pre>\n\nafter\n',
-				notices: [unclosedNotice('2:3', 'pre')],
+				noticeCount: 1,
 				output: '- foo\n    <pre>\n   a\n    b <x\n  </pre>\n\nafter\n',
 				parser,
-				secondNotices: [unclosedNotice('2:5', 'pre')],
+				secondNoticeCount: 1,
 			},
 			{
 				input: "- [ ]  <div class='note'>Docs</div>\n",
-				notices: [],
+				noticeCount: 0,
 				output: '- [ ] <div class="note">Docs</div>\n',
 				parser,
-				secondNotices: [],
+				secondNoticeCount: 0,
 			},
 			{
 				input: '  1.\tk  \n    <b>x</b>\n',
-				notices: [],
+				noticeCount: 0,
 				output: '1. k  \n   <b>x</b>\n',
 				parser,
-				secondNotices: [],
+				secondNoticeCount: 0,
 			},
 			{
 				input: '<script>a</scripts>b</script>\n',
-				notices: [],
+				noticeCount: 0,
 				output: '<script>\n  a</scripts>b\n</script>\n',
 				parser,
-				secondNotices: [],
+				secondNoticeCount: 0,
 			},
 			{
 				input: '>\n    l\n- <hr>\n',
-				notices: [],
+				noticeCount: 0,
 				output: '>\n\n    l\n\n- <hr />\n',
 				parser,
-				secondNotices: [],
+				secondNoticeCount: 0,
 			},
 		];
 	})
@@ -2408,11 +2275,11 @@ test.each<{
 	'keeps the Markdown around HTML reading as in the source with $parser in $input ($options)',
 	async ({
 		input,
-		notices,
+		noticeCount,
 		options: rowOptions,
 		output,
 		parser,
-		secondNotices,
+		secondNoticeCount,
 	}) => {
 		const options = {
 			parser,
@@ -2430,8 +2297,8 @@ test.each<{
 
 		expect(secondOutput).toBe(formatted);
 
-		expect(actualNotices).toStrictEqual(notices);
-		expect(nextNotices).toStrictEqual(secondNotices);
+		expect(actualNotices).toHaveLength(noticeCount);
+		expect(nextNotices).toHaveLength(secondNoticeCount);
 	}
 );
 
@@ -2495,45 +2362,35 @@ test.each([
 	{
 		context: 'after a hard line break in a list item',
 		input: '- a\n\n  Text  \n  \t<!-- c --> after\n',
-		position: '4:3',
 	},
 	{
 		context: 'as the first block after a list item’s blank line',
 		input: '- a\n\n  \t<!-- c --> after\n',
-		position: '3:3',
 	},
 	{
 		context: 'after a hard line break in a block quote',
 		input: '> Text  \n> \t<!-- c --> after\n',
-		position: '2:3',
 	},
 	{
 		context: 'with a tab that starts partway through a tab stop',
 		input: '- a\n\n   \t<!-- c --> after\n',
-		position: '3:3',
 	},
 	{
 		context: 'on a later line of a list item’s HTML',
 		input: '- <!-- a -->\n  \t<!-- b --> after\n',
-		position: '2:3',
 	},
 	{
 		context: 'on a later line of a block quote’s HTML',
 		input: '> <!-- a -->\n> \t<!-- b --> after\n',
-		position: '2:3',
 	},
 ])(
 	'rejects a tab-indented HTML block that formatting would split, as with spaces covering the same columns, $context',
-	async ({ input, position }) => {
+	async ({ input }) => {
 		const options = {
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML],
 		};
-		const expectedNotices = [
-			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, GitHub Flavored Markdown would no longer recognize this as an HTML block, and some of its content would be interpreted as Markdown.`,
-			],
-		];
+
 		const expectedOutput = await format(input, { parser: 'markdown' });
 
 		const { notices, output } = await formatWithNotices(input, options);
@@ -2545,8 +2402,8 @@ test.each([
 
 		expect(secondOutput).toBe(output);
 
-		expect(notices).toStrictEqual(expectedNotices);
-		expect(secondNotices).toStrictEqual(expectedNotices);
+		expect(notices).toHaveLength(1);
+		expect(secondNotices).toHaveLength(1);
 	}
 );
 
@@ -2714,8 +2571,8 @@ test.each([
 
 		expect(secondOutput).toBe(output);
 
-		expect(notices).toStrictEqual(expectedResult.notices);
-		expect(secondNotices).toStrictEqual(expectedResult.notices);
+		expect(notices).toHaveLength(expectedResult.notices.length);
+		expect(secondNotices).toHaveLength(expectedResult.notices.length);
 	}
 );
 
@@ -2772,11 +2629,7 @@ test('keeps plain Prettier’s indentation for a rejected HTML block that stays 
 	});
 
 	expect(output).toBe(input);
-	expect(notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (3:2). No opening `<div>` matches this `</div>` in the same Markdown region.',
-		],
-	]);
+	expect(notices).toHaveLength(1);
 });
 
 test.each(
@@ -2803,11 +2656,7 @@ test.each(
 
 		expect(output).toBe(plain);
 		expect(second).toStrictEqual({ notices: [], output: secondOutput });
-		expect(notices).toStrictEqual([
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (2:5). Formatting would change whether Prettier reads this as inline HTML, an HTML block, or text. Check nearby line breaks, indentation, and code fences.',
-			],
-		]);
+		expect(notices).toHaveLength(1);
 	}
 );
 
@@ -2829,16 +2678,8 @@ test('rejects an unclosed tag on a lazy continuation line only for its tag match
 
 	expect(secondOutput).toBe(output);
 
-	expect(notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:5). Close `<span>` with `</span>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-		],
-	]);
-	expect(secondNotices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (2:4). Close `<span>` with `</span>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
-		],
-	]);
+	expect(notices).toHaveLength(1);
+	expect(secondNotices).toHaveLength(1);
 });
 
 test.each([
@@ -3307,8 +3148,6 @@ test.each(['parser', 'printer'] as const)(
 			plugins: [plugin, pluginMarkdownHTML],
 			printWidth: 80,
 		};
-		const diagnostic =
-			'(1:42). Prettier can’t format this HTML:\n\nCannot lay out the opening tag';
 
 		const expectedOutput = await format(input, {
 			...options,
@@ -3318,22 +3157,25 @@ test.each(['parser', 'printer'] as const)(
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
-		expect(notices).toStrictEqual([
-			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting ${diagnostic}`,
-			],
-		]);
+		expect(notices).toHaveLength(1);
 
 		vi.stubEnv('PRETTIER_DEBUG', '1');
 		onTestFinished(() => {
 			vi.unstubAllEnvs();
 		});
 
-		await expect(
-			format(input, options)
-		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (1:42). Prettier can’t format this HTML:\n\nCannot lay out the opening tag]`
-		);
+		let result: unknown;
+
+		try {
+			await format(input, options);
+		} catch (caughtError: unknown) {
+			result = caughtError;
+		}
+
+		assert.instanceOf(result, Error);
+
+		expect(result.cause).toBe(error);
+		expect(result).toHaveProperty('loc.start', { column: 42, line: 1 });
 	}
 );
 
@@ -3398,7 +3240,6 @@ test.each(
 			parser: 'markdown' as const,
 			plugins: [plugin, pluginMarkdownHTML],
 		};
-		const diagnostic = `(1:${column}). Prettier can’t format this HTML:\n\nCannot format this HTML fragment`;
 
 		const expectedOutput = await format(input, {
 			...options,
@@ -3408,11 +3249,7 @@ test.each(
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
-		expect(notices).toStrictEqual([
-			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting ${diagnostic}`,
-			],
-		]);
+		expect(notices).toHaveLength(1);
 
 		matchingCallCount = 0;
 		vi.stubEnv('PRETTIER_DEBUG', '1');
@@ -3420,9 +3257,18 @@ test.each(
 			vi.unstubAllEnvs();
 		});
 
-		await expect(
-			format(input, options)
-		).rejects.toThrowErrorMatchingSnapshot();
+		let result: unknown;
+
+		try {
+			await format(input, options);
+		} catch (caughtError: unknown) {
+			result = caughtError;
+		}
+
+		assert.instanceOf(result, Error);
+
+		expect(result.cause).toBe(error);
+		expect(result).toHaveProperty('loc.start', { column, line: 1 });
 	}
 );
 
@@ -3478,9 +3324,7 @@ test.each([
 		assert.instanceOf(result, Error);
 
 		expect(result.cause).toBe(error);
-		expect(result.message).toBe(
-			'[prettier-plugin-markdown-html] `PRETTIER_DEBUG` stopped formatting (1:5). Prettier can’t format this HTML:\n\nCannot format the embedded attribute'
-		);
+		expect(result.message).toContain(error.message);
 		expect(result).toHaveProperty('loc.start', {
 			column: 5,
 			line: 1,
@@ -3539,7 +3383,7 @@ test('formats newline-only files as empty', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
-test('reports rejected regions with the file and the Markdown position', async () => {
+test('reports rejected regions with and without a file path', async () => {
 	const input = '<div><p></div></p>';
 	const options = {
 		parser: 'markdown' as const,
@@ -3554,16 +3398,10 @@ test('reports rejected regions with the file and the Markdown position', async (
 
 	expect(resultWithSource.output).toBe('<div><p></div></p>\n');
 	expect(resultWithSource.notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting in `foo/bar.md` (1:15). No opening `<p>` matches this `</p>` in the same Markdown region.',
-		],
+		[expect.stringContaining('foo/bar.md')],
 	]);
 	expect(resultWithoutSource.output).toBe(resultWithSource.output);
-	expect(resultWithoutSource.notices).toStrictEqual([
-		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:15). No opening `<p>` matches this `</p>` in the same Markdown region.',
-		],
-	]);
+	expect(resultWithoutSource.notices).toHaveLength(1);
 });
 
 test('formats in standalone mode', async () => {

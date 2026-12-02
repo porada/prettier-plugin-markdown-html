@@ -33,10 +33,9 @@ type SkeletonPiece = FragmentPiece | MarkerPiece;
 
 type MarkupToken = {
 	end: number;
+	kind: 'comment' | 'markup' | 'preserved' | 'tag';
 	start: number;
-} & (
-	{ kind: 'comment' | 'markup' | 'tag' } | { kind: 'preserved'; name: string }
-);
+};
 
 type Skeleton = {
 	pieces: SkeletonPiece[];
@@ -106,9 +105,7 @@ async function formatSkeleton(
 				: markers[markerIndex]?.start;
 
 			if (end === undefined) {
-				reportMisplacedMarkdown(
-					followedByFragment ? piece.node : undefined
-				);
+				reportUnsafeLayout(followedByFragment ? piece.node : undefined);
 			}
 
 			values.set(
@@ -125,7 +122,7 @@ async function formatSkeleton(
 		const match = markers[markerIndex];
 
 		if (match?.id !== piece.id) {
-			reportMisplacedMarkdown();
+			reportUnsafeLayout();
 		}
 
 		offset = match.end;
@@ -461,10 +458,7 @@ function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
 			);
 
 			if (token && token.kind !== 'preserved' && token.kind !== 'tag') {
-				reportUnsafeLayout({
-					position: node.position?.start,
-					reason: 'Removing the blank line that Prettier’s HTML formatter adds would change a comment or other markup.',
-				});
+				reportUnsafeLayout(node);
 			}
 
 			return token ? blankLines : /* v8 ignore next -- @preserve */ '\n';
@@ -473,14 +467,14 @@ function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
 }
 
 /**
- * Finds a raw text or preformatted element that crosses a Markdown block
+ * Checks whether a raw text or preformatted element crosses a Markdown block
  * boundary through its preserved content or closing tag.
  */
-export function findSplitPreservedElement(html: string): string | undefined {
+export function hasSplitPreservedElement(html: string): boolean {
 	const boundaries = new Set(findBlockBoundaryLines(html));
 
 	if (boundaries.size === 0) {
-		return undefined;
+		return false;
 	}
 
 	const preserved = scanMarkup(html).filter(
@@ -491,19 +485,20 @@ export function findSplitPreservedElement(html: string): string | undefined {
 	for (const [index, line] of html.split('\n').entries()) {
 		if (boundaries.has(index)) {
 			const lineOffset = offset;
-			const token = preserved.find(
-				({ end, start }) => start <= lineOffset && lineOffset <= end
-			);
 
-			if (token) {
-				return token.name;
+			if (
+				preserved.some(
+					({ end, start }) => start <= lineOffset && lineOffset <= end
+				)
+			) {
+				return true;
 			}
 		}
 
 		offset += line.length + 1;
 	}
 
-	return undefined;
+	return false;
 }
 
 /**
@@ -560,7 +555,7 @@ function scanMarkup(html: string): MarkupToken[] {
 			const end = closingTagPattern.exec(html)?.index ?? html.length;
 			/* v8 ignore stop -- @preserve */
 
-			tokens.push({ end, kind: 'preserved', name, start: next });
+			tokens.push({ end, kind: 'preserved', start: next });
 			next = end;
 		}
 
@@ -577,18 +572,6 @@ function isHTMLAttributeIgnoreDirective(comment: string): boolean {
 	const value = comment.slice(4, -3).trim();
 
 	return /^prettier-ignore-attribute(?:\s+.+)?$/s.test(value);
-}
-
-/**
- * Reports a missing or misplaced comment or Markdown marker in printed HTML.
- */
-function reportMisplacedMarkdown(comment?: AST.HTMLNode): never {
-	reportUnsafeLayout({
-		position: comment?.position?.start,
-		reason: comment
-			? 'The plugin can’t match this HTML comment to its expected place in Prettier’s output.'
-			: 'The plugin can’t restore the Markdown between these HTML blocks to its original place after Prettier formats the HTML.',
-	});
 }
 
 /**

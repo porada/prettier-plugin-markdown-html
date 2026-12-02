@@ -1,50 +1,12 @@
-import type { ParserOptions } from 'prettier';
 import type { Notice } from '../decide-regions/index.ts';
-import type { Regions } from '../types/index.d.ts';
-import {
-	HTML_WHITESPACE,
-	PARAGRAPH_LAYOUT_REASON,
-} from '../constants/index.ts';
 import {
 	describeFormatterError,
 	describeRejectedRegion,
-	getLayoutReason,
 	reportRejectedRegion,
 } from '../report-error/index.ts';
 
-const CONSTRUCT_DESCRIPTIONS: Readonly<
-	Record<
-		Extract<Regions.Problem, { kind: 'split-construct' }>['construct'],
-		string
-	>
-> = {
-	'comment': 'Close this comment with `-->` in the same HTML fragment.',
-	'incomplete-tag':
-		'Complete this tag, including any quoted attribute values, in the same HTML fragment.',
-};
-
 // The notices that appear individually before a count of the rest
 const MAX_LISTED_NOTICES = 5;
-
-// The syntax that the plugin rejects wherever it occurs
-const UNSUPPORTED_CONSTRUCT_NAMES: Readonly<
-	Record<
-		Extract<
-			Regions.Problem,
-			{ kind: 'unsupported-construct' }
-		>['construct'],
-		string
-	>
-> = {
-	'cdata': 'a CDATA section',
-	'declaration': 'a markup declaration',
-	'math': 'a `math` tag',
-	'processing-instruction': 'a processing instruction',
-	'svg': 'an `svg` tag',
-};
-
-// A run of the characters that Prettier’s HTML lexer reads as whitespace
-const WHITESPACE_PATTERN = new RegExp(String.raw`[${HTML_WHITESPACE}]+`, 'g');
 
 /**
  * Reports the regions that fall back to plain Prettier on standard error, in
@@ -53,15 +15,13 @@ const WHITESPACE_PATTERN = new RegExp(String.raw`[${HTML_WHITESPACE}]+`, 'g');
  */
 export default function reportNotices(
 	notices: ReadonlyArray<{ problem: Notice }>,
-	options: Pick<ParserOptions, 'filepath'>
+	{ filepath }: { filepath?: string }
 ): void {
 	const [first] = notices;
 
 	if (!first) {
 		return;
 	}
-
-	const { filepath } = options;
 
 	if (
 		(globalThis as { process?: { env?: Record<string, unknown> } }).process
@@ -94,144 +54,37 @@ export default function reportNotices(
 }
 
 /**
- * Gives the details of a rejection: where it starts in the original Markdown,
- * why the region falls back to plain Prettier, and any underlying error.
+ * Describes why a region falls back to plain Prettier and where the problem
+ * occurred in the Markdown source.
  */
 function describeProblem(problem: Notice): {
 	cause?: unknown;
 	position: Notice['position'];
-	reason?: string;
+	reason: string;
 	vendorMessage?: string;
 } {
 	const { position } = problem;
 
 	switch (problem.kind) {
-		case 'changed-role':
+		case 'input':
 			return {
 				position,
-				reason: 'Formatting would change whether Prettier reads this as inline HTML, an HTML block, or text. Check nearby line breaks, indentation, and code fences.',
+				reason: 'The plugin can’t format this markup in its Markdown context.',
 			};
-
-		case 'crossed-protection':
-			return {
-				position,
-				reason: `An ignore directive covers only part of this \`<${problem.element.opening.sourceName}>\` element. Keep the whole element inside or outside the ignored source.`,
-			};
-
-		case 'escaped-pipe':
-			return {
-				position,
-				reason: 'The raw HTML in this table cell contains an escaped pipe (`\\|`).',
-			};
-
-		case 'moved-block':
-			return {
-				position,
-				reason: 'Prettier’s Markdown layout would change how this HTML block is nested in lists or block quotes.',
-			};
-
-		case 'misplaced-ignore-comment':
-			return {
-				position,
-				reason: 'Formatting could change where the Markdown ignore range starts or ends. Put the range comment in its own HTML block with no extra indentation or trailing whitespace. Keep any list or block quote prefix and leave a blank line after the preceding element.',
-			};
-
-		case 'open-block':
-			return {
-				position,
-				reason: 'Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.',
-			};
-
-		case 'paragraph-block':
-			return { position, reason: PARAGRAPH_LAYOUT_REASON };
-
-		case 'reindented-block':
-			return {
-				position,
-				reason: 'Prettier’s Markdown layout would change the indentation inside the formatted HTML block.',
-			};
-
-		case 'self-closing':
-			return {
-				position,
-				reason: `HTML doesn’t support self-closing syntax for \`<${problem.element.opening.sourceName}>\`. Use an explicit closing tag \`</${problem.element.opening.sourceName}>\`.`,
-			};
-
-		case 'split-block':
-			return {
-				position,
-				reason: 'Markdown would treat a blank line in the formatted HTML as a separator between HTML blocks.',
-			};
-
-		case 'split-element':
-			return {
-				position,
-				reason: `Keep \`<${problem.element.opening.sourceName}>\` and \`</${problem.element.opening.sourceName}>\` together in one HTML block.`,
-			};
-
-		case 'split-construct':
-			return {
-				position,
-				reason: CONSTRUCT_DESCRIPTIONS[problem.construct],
-			};
-
-		case 'unclosed-element':
-			return {
-				position,
-				reason: `Close \`<${problem.element.opening.sourceName}>\` with \`</${problem.element.opening.sourceName}>\` in the same Markdown region, or escape \`<\` as \`&lt;\` if the tag is meant as text.`,
-			};
-
-		case 'unmarkable':
-			return {
-				position,
-				reason: 'The plugin can’t check this document’s HTML layout because every character it can use as a marker already appears in the text.',
-			};
-
-		case 'unpaired-closing-tag': {
-			const { end, fragment, sourceName, start } = problem.tag;
-
-			if (sourceName === '') {
-				return {
-					position,
-					reason: 'This closing tag has no element name.',
-				};
-			}
-
-			const tag = fragment.source
-				.slice(start, end)
-				.replaceAll(WHITESPACE_PATTERN, ' ');
-
-			return {
-				position,
-				reason: `No opening \`<${sourceName}>\` matches this \`${tag}\` in the same Markdown region.`,
-			};
-		}
-
-		case 'unsupported-construct':
-			return {
-				position,
-				reason: `This region contains ${UNSUPPORTED_CONSTRUCT_NAMES[problem.construct]}, which the plugin doesn’t support.`,
-			};
-
-		case 'unsafe-layout': {
-			const { cause } = problem;
-			const reason = getLayoutReason(cause);
-
-			if (reason !== undefined) {
-				return { cause, position, reason };
-			}
-
-			const vendorMessage =
-				cause instanceof Error ? cause.message : String(cause);
-			return { cause, position, vendorMessage };
-		}
 
 		case 'unformattable':
 			return {
 				cause: problem.cause,
 				position,
-				reason: 'Prettier can’t format this HTML',
+				reason: 'Prettier couldn’t format the HTML',
 				vendorMessage: describeFormatterError(problem.cause),
+			};
+
+		case 'unsafe-layout':
+			return {
+				cause: problem.cause,
+				position,
+				reason: 'The plugin couldn’t verify the formatted Markdown layout.',
 			};
 	}
 }

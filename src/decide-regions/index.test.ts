@@ -3,7 +3,6 @@ import type { AST } from '../types/index.d.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, test } from 'vite-plus/test';
 import decideRegions, {
-	findRegionAt,
 	isRejected,
 	listContainerAncestors,
 	listNotices,
@@ -52,21 +51,14 @@ test('gives no notices for rejected regions that ignore directives protect', asy
 	expect(listNotices(decisions)).toStrictEqual([]);
 });
 
-test('finds the innermost region around a point', async () => {
+test('lists visible rejections in document order', async () => {
 	const decisions = await decideMarkdown(
-		'<div>\n\nfoo <b>bar</b>\n\n</div>\n'
+		'<details>\n\nIn <directory>, run it.\n\n</details>\n\n<div></em></div>\n'
 	);
-	const [outer, inline] = listRegions(decisions);
 
 	expect(
-		findRegionAt(decisions.documentRegions.regions, { column: 5, line: 3 })
-	).toBe(inline);
-	expect(
-		findRegionAt(decisions.documentRegions.regions, { column: 1, line: 1 })
-	).toBe(outer);
-	expect(
-		findRegionAt(decisions.documentRegions.regions, { column: 1, line: 7 })
-	).toBeUndefined();
+		listNotices(decisions).map(({ region }) => region.position.line)
+	).toStrictEqual([3, 7]);
 });
 
 test('names the raw elements open around a Markdown container', async () => {

@@ -58,7 +58,7 @@ test('finds inline fragments that the formatted document no longer reads in thei
 		[
 			5,
 			{
-				kind: 'changed-role',
+				kind: 'unsafe-layout',
 				position: { column: 5, line: 5, offset: 32 },
 			},
 		],
@@ -70,7 +70,7 @@ test('finds inline fragments that the formatted document no longer reads in thei
 
 	expect(
 		withoutOpeningMarker.map(({ problem }) => problem.kind)
-	).toStrictEqual(['changed-role']);
+	).toStrictEqual(['unsafe-layout']);
 });
 
 test('reports runs of sentinel characters that no sentinel explains as ambiguous', async () => {
@@ -128,7 +128,7 @@ test.each([
 		);
 
 		expect(changes.map(({ problem }) => problem.kind)).toStrictEqual([
-			'changed-role',
+			'unsafe-layout',
 		]);
 	}
 );
@@ -178,7 +178,7 @@ test.each([
 	);
 
 	expect(changes.map(({ problem }) => problem.kind)).toStrictEqual([
-		'paragraph-block',
+		'unsafe-layout',
 	]);
 });
 
@@ -247,7 +247,7 @@ test('distinguishes a terminating line feed from Markdown absorbed by an HTML bl
 
 	expect(endChanges).toStrictEqual([]);
 	expect(textChanges.map(({ problem }) => problem)).toStrictEqual([
-		{ kind: 'open-block', position: { column: 1, line: 1, offset: 0 } },
+		{ kind: 'unsafe-layout', position: { column: 1, line: 1, offset: 0 } },
 	]);
 });
 
@@ -265,7 +265,7 @@ test('rejects a fragment printed as consecutive HTML blocks', async () => {
 	);
 
 	expect(changes.map(({ problem }) => problem)).toStrictEqual([
-		{ kind: 'split-block', position: { column: 1, line: 1, offset: 0 } },
+		{ kind: 'unsafe-layout', position: { column: 1, line: 1, offset: 0 } },
 	]);
 });
 
@@ -296,7 +296,7 @@ test('defers a following fragment when an HTML block absorbs it', async () => {
 			adjacent
 		).map(({ problem }) => problem)
 	).toStrictEqual([
-		{ kind: 'open-block', position: { column: 1, line: 1, offset: 0 } },
+		{ kind: 'unsafe-layout', position: { column: 1, line: 1, offset: 0 } },
 	]);
 });
 
@@ -322,24 +322,24 @@ test('finds HTML blocks that the formatted document no longer reads with the sam
 	).resolves.toStrictEqual([]);
 	await expect(
 		findChanges(`- foo\n\n${div}<div>bar</div>\n\n- ${p}<p>baz</p>\n`)
-	).resolves.toStrictEqual([[3, 'moved-block']]);
+	).resolves.toStrictEqual([[3, 'unsafe-layout']]);
 	await expect(
 		findChanges(
 			`- foo\n\n  ${div}<div>\n      bar</div>\n\n- ${p}<p>baz</p>\n`
 		)
-	).resolves.toStrictEqual([[3, 'reindented-block']]);
+	).resolves.toStrictEqual([[3, 'unsafe-layout']]);
 	await expect(
 		findChanges(
 			`- foo\n\n  ${div}<div>bar</div>\n  qux\n- ${p}<p>baz</p>\n`
 		)
-	).resolves.toStrictEqual([[3, 'open-block']]);
+	).resolves.toStrictEqual([[3, 'unsafe-layout']]);
 	await expect(
 		findChanges(
 			`- foo\n\n  ${div}<div>bar</div>\n  qux\n\n${p}<p>baz</p>\n`
 		)
 	).resolves.toStrictEqual([
-		[3, 'open-block'],
-		[5, 'moved-block'],
+		[3, 'unsafe-layout'],
+		[5, 'unsafe-layout'],
 	]);
 	await expect(
 		findChanges(`- foo\n\n  ${div}<div>bar</div>\n- ${p}<p>baz</p>\n`)
@@ -362,11 +362,11 @@ test('reports the first HTML block of a region that the formatted document no lo
 	};
 
 	await expect(findChanges(printed)).resolves.toStrictEqual([
-		[1, 'reindented-block'],
+		[1, 'unsafe-layout'],
 	]);
 	await expect(
 		findChanges(printed.replace(closing!, ''))
-	).resolves.toStrictEqual([[1, 'reindented-block']]);
+	).resolves.toStrictEqual([[1, 'unsafe-layout']]);
 });
 
 test('defers a block absorbed by a split fragment and reports independently moved blocks', async () => {
@@ -388,7 +388,7 @@ test('defers a block absorbed by a split fragment and reports independently move
 	);
 
 	expect(changes.map(({ problem }) => problem)).toStrictEqual([
-		{ kind: 'split-block', position: { column: 3, line: 1, offset: 2 } },
-		{ kind: 'moved-block', position: { column: 3, line: 4, offset: 48 } },
+		{ kind: 'unsafe-layout', position: { column: 3, line: 1, offset: 2 } },
+		{ kind: 'unsafe-layout', position: { column: 3, line: 4, offset: 48 } },
 	]);
 });

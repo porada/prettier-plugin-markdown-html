@@ -625,7 +625,7 @@ Nesting and container prefixes reduce the width available for layout. Preserving
 
 Inside raw HTML, Prettier chooses and formats the embedded languages it recognizes, including supported `script` and `style` content. The effective embedded language setting governs that formatting. The plugin infers no additional languages.
 
-With embedded formatting set to `off`, Prettier skips embedded language formatting and still applies its HTML layout. For embedded languages Prettier does not recognize, the plugin uses the HTML formatter’s result. If formatting an embedded language fails, the plugin preserves whatever Prettier preserves. If the HTML formatter throws while formatting the region, as it can in debug mode, the plugin [rejects the region](#rejected-regions). Embedded content follows the same rules for acceptance, [content preservation](#content-preservation), and stability.
+With embedded formatting set to `off`, Prettier skips embedded language formatting and still applies its HTML layout. For embedded languages Prettier does not recognize, the plugin uses the HTML formatter’s result. If formatting an embedded language fails, the plugin preserves whatever Prettier preserves. If the HTML formatter itself throws, as it can in debug mode, the [container fallback](#errors) applies. Embedded content follows the same rules for acceptance, [content preservation](#content-preservation), and stability.
 
 ### Ignore Directives
 
@@ -727,7 +727,7 @@ The plugin decides what to format from Prettier’s Markdown syntax tree and the
 - For the rendering comparison, Prettier’s Markdown parser and the reference renderer must read the same source text in the input region as raw HTML, in the same inline or block role and in the same Markdown container. First-pass stability is independent of this agreement.
 - Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. In a formatted paragraph, each [inline tag](#line-breaks) must stay inline where it lands after wrapping.
 - <a id="rejected-regions-on-later-passes"></a>A rejected region takes plain Prettier’s text. On the next pass, the plugin reads that text anew and may accept what it previously rejected.
-- Prettier’s HTML parser and a browser can give the same tags different meanings. Defects in a successful HTML formatter result pass through. A [formatter failure](#errors) rejects the region.
+- Prettier’s HTML parser and a browser can give the same tags different meanings. Defects in a successful HTML formatter result pass through. A [formatter failure during layout](#errors) affects the whole Markdown container.
 - The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). Outside the supported shapes, the plugin makes no rendering or stability promise.
 
 ### Formatting Decisions
@@ -757,7 +757,7 @@ HTML and the Markdown around it use the document line endings and final newline 
 
 An error that plain Prettier raises for the same input and options takes precedence and reaches the caller unchanged. For example, an error parsing Markdown or formatting a JavaScript fence under `PRETTIER_DEBUG` reaches the caller even if the plugin would also report a rejected region.
 
-When the plugin can attribute an HTML failure to one region, it rejects that region, even when its own work caused the failure. Otherwise it rejects every region the failure may involve. The set of regions affected by such a failure is unspecified. In either case, the plugin reports rejections as described in [Notices](#notices).
+If the HTML formatter throws during layout, every accepted region in the affected [Markdown container](#document-regions) takes plain Prettier’s text, including regions in nested containers. The same fallback applies when the plugin cannot identify which region violated a layout rule. A failure at the document root therefore skips HTML formatting for the whole document. If an [acceptance or layout check](#rejected-regions) identifies both the violation and its region, that rule determines the rejection span. Rejections follow the usual [notice rules](#notices).
 
 Within the [supported configuration](#supported-syntax), the plugin raises its own error only when debug mode turns a notice into an error. The error identifies the plugin and retains any underlying error as its cause.
 

@@ -71,25 +71,6 @@ export async function checkFormattedHTML(
 }
 
 /**
- * Finds where the configured HTML parser rejects a fragment, with the options
- * that formatting uses. Returns `undefined` if the fragment parses, as when
- * formatting fails in the printer or an embedded language.
- */
-export async function findParseErrorLocation(
-	text: string,
-	options?: Options | ParserOptions
-): Promise<{ column: number; line: number } | undefined> {
-	try {
-		await parseHTML(text, options);
-	} catch (error: unknown) {
-		return (error as { loc?: { start?: { column: number; line: number } } })
-			.loc?.start;
-	}
-
-	return undefined;
-}
-
-/**
  * Parses HTML with the configured parser and the options that formatting uses.
  */
 async function parseHTML(

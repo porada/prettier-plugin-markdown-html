@@ -50,12 +50,10 @@ async function decideRegion(
 		await decideRegion(nested, documentRegions, verdicts);
 	}
 
-	const ignore = findEmbeddedIgnore(region);
-
-	if (ignore) {
+	if (findEmbeddedIgnore(region)) {
 		verdicts.set(region, {
 			isAccepted: false,
-			problem: { kind: 'embedded-ignore', position: ignore.position },
+			problem: { kind: 'embedded-ignore' },
 		});
 		return;
 	}
@@ -66,8 +64,7 @@ async function decideRegion(
 		verdicts.set(region, {
 			isAccepted: false,
 			problem: {
-				construct: foreign.name,
-				kind: 'unsupported-construct',
+				kind: 'input',
 				position: foreign.position,
 			},
 		});
@@ -143,7 +140,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 		// Self-closing syntax leaves an HTML element open where Prettier closes
 		// it, so the two can pair a later closing tag differently
 		if (opening.isSelfClosing && end !== 'opening-tag') {
-			problems.push({ element, kind: 'self-closing', position });
+			problems.push({ kind: 'input', position });
 		}
 
 		// An element left open at the end of its HTML block needs its own
@@ -155,7 +152,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 				(region.kind === 'inline' ||
 					endTag!.fragment !== opening.fragment))
 		) {
-			problems.push({ element, kind: 'unclosed-element', position });
+			problems.push({ kind: 'input', position });
 		}
 
 		const endFragment = findEndFragment(element);
@@ -164,20 +161,16 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 			(element.name === 'pre' || isRawTextTag(element.name)) &&
 			endFragment !== opening.fragment
 		) {
-			problems.push({ element, kind: 'split-element', position });
+			problems.push({ kind: 'input', position });
 		}
 
 		if (opening.fragment.protection !== endFragment?.protection) {
-			problems.push({ element, kind: 'crossed-protection', position });
+			problems.push({ kind: 'input', position });
 		}
 	}
 
 	for (const tag of region.unpairedClosingTags) {
-		problems.push({
-			kind: 'unpaired-closing-tag',
-			position: tag.position,
-			tag,
-		});
+		problems.push({ kind: 'input', position: tag.position });
 	}
 
 	for (const fragment of region.fragments) {
@@ -186,7 +179,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 			fragment.node.value.includes(String.raw`\|`)
 		) {
 			problems.push({
-				kind: 'escaped-pipe',
+				kind: 'input',
 				position:
 					fragment.tokens[0]?.position ??
 					fragment.node.position?.start ??
@@ -202,23 +195,12 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 			if (
 				token.construct === 'cdata' ||
 				token.construct === 'declaration' ||
-				token.construct === 'processing-instruction'
+				token.construct === 'processing-instruction' ||
+				(token.end === undefined &&
+					(token.construct === 'comment' ||
+						token.construct === 'incomplete-tag'))
 			) {
-				problems.push({
-					construct: token.construct,
-					kind: 'unsupported-construct',
-					position: token.position,
-				});
-			} else if (
-				token.end === undefined &&
-				(token.construct === 'comment' ||
-					token.construct === 'incomplete-tag')
-			) {
-				problems.push({
-					construct: token.construct,
-					kind: 'split-construct',
-					position: token.position,
-				});
+				problems.push({ kind: 'input', position: token.position });
 			}
 		}
 	}
@@ -273,7 +255,7 @@ function findRangeCommentProblems(
 						endsAtEndCondition(readHTMLBlockText(fragment.node)))
 				) {
 					problems.push({
-						kind: 'misplaced-ignore-comment',
+						kind: 'input',
 						position: locateFragmentOffset(
 							document,
 							fragment,

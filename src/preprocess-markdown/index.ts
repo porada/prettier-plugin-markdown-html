@@ -1,12 +1,14 @@
 import type { ParserOptions } from 'prettier';
 import type { TrialPrinter } from '../check-printed-regions/index.ts';
-import type { RegionDecisions, Rejection } from '../decide-regions/index.ts';
+import type {
+	LayoutRejection,
+	RegionDecisions,
+} from '../decide-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import checkPrintedRegions from '../check-printed-regions/index.ts';
 import decideRegions, {
 	describeLayoutFailure,
-	diagnoseFormatting,
-	findRegionAt,
+	findFragmentRegion,
 	isRejected,
 	listContainerAncestors,
 	listNotices,
@@ -14,13 +16,11 @@ import decideRegions, {
 	listRejectedNodes,
 } from '../decide-regions/index.ts';
 import indexParents from '../index-parents/index.ts';
-import layOutHTMLBlocks, {
-	getScopeOptions,
-} from '../lay-out-html-blocks/index.ts';
+import layOutHTMLBlocks from '../lay-out-html-blocks/index.ts';
 import layOutInlineHTML from '../lay-out-inline-html/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import removeHTMLNode from '../remove-html-node/index.ts';
-import { isFormatterFailure } from '../report-error/index.ts';
+import { getLayoutNode } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
 type ScopeLayout = Pick<
@@ -37,8 +37,6 @@ type ScopeState = {
 	blockFragments: Set<AST.HTMLNode>;
 	decisions: RegionDecisions;
 	formattedNodes: WeakSet<AST.Node>;
-	// HTML of accepted regions
-	fragments: Set<AST.HTMLNode>;
 	ignoredNodes: Set<AST.Node>;
 	options: ParserOptions;
 };
@@ -63,17 +61,11 @@ export const formattedHTMLNodesByRoot = new WeakMap<
  */
 class RegionLayoutError extends Error {
 	readonly rejections: ReadonlyArray<{
-		problem: Rejection;
+		problem: LayoutRejection;
 		region: Regions.Region;
 	}>;
 
-	constructor(
-		cause: unknown,
-		rejections: ReadonlyArray<{
-			problem: Rejection;
-			region: Regions.Region;
-		}>
-	) {
+	constructor(cause: unknown, rejections: RegionLayoutError['rejections']) {
 		super(
 			'Formatting would change how Prettier reads the Markdown around this HTML.',
 			{ cause }
@@ -193,7 +185,6 @@ async function layOutDocument(
 		),
 		decisions,
 		formattedNodes,
-		fragments: new Set(accepted.map(({ node }) => node)),
 		ignoredNodes,
 		options,
 	};
@@ -233,9 +224,7 @@ async function layOutDocument(
 		try {
 			await layOutInlineHTML(fragments, layout, options, formattedNodes);
 		} catch (error: unknown) {
-			throw new RegionLayoutError(error, [
-				{ region, problem: describeLayoutFailure(error, region) },
-			]);
+			throw createLayoutError(error, container.node, decisions, region);
 		}
 	}
 }
@@ -296,9 +285,7 @@ function replaceClosingTags(
 }
 
 /**
- * Formats HTML blocks in this container and its descendants. A failure rejects
- * the responsible region if it can be identified. Otherwise it rejects all
- * accepted regions in the affected scope.
+ * Formats HTML blocks together within each Markdown container.
  */
 async function formatScopes(
 	container: AST.ParentNode,
@@ -368,61 +355,58 @@ async function formatScopes(
 			options
 		);
 	} catch (error: unknown) {
-		throw new RegionLayoutError(
-			error,
-			await attributeFailure(
-				error,
-				container,
-				state,
-				getScopeOptions(blockLayout, options)
-			)
-		);
+		throw createLayoutError(error, container, state.decisions);
 	}
 }
 
 /**
- * Locates the accepted region responsible for a layout failure. Falls back to
- * the scope’s outermost accepted regions when the failure cannot be located.
+ * Builds a layout error for the known node’s region. Without a specific node,
+ * the error covers accepted regions in the container and its descendants.
  */
-async function attributeFailure(
+function createLayoutError(
 	error: unknown,
 	scope: AST.Node,
-	state: ScopeState,
-	options: ParserOptions = state.options
-): Promise<Array<{ problem: Rejection; region: Regions.Region }>> {
-	const { decisions } = state;
-	const regions = listRegions(decisions).filter(
-		(region) => isWithin(region, scope) && !isRejected(decisions, region)
-	);
-	const outerRegions = regions.filter(
-		({ parent }) => !parent || !regions.includes(parent)
-	);
+	decisions: RegionDecisions,
+	inlineRegion?: Regions.InlineRegion
+): RegionLayoutError {
+	const node = getLayoutNode(error);
 
-	if (isFormatterFailure(error)) {
-		const diagnosis = await diagnoseFormatting(regions, decisions, options);
-
-		if (diagnosis) {
-			return [diagnosis];
-		}
-	} else {
-		const location = (error as { loc?: { start?: AST.Point } }).loc?.start;
-		const region = location && findRegionAt(outerRegions, location);
-
-		if (region) {
-			return [{ region, problem: describeLayoutFailure(error, region) }];
-		}
+	if (node) {
+		const fragment = decisions.documentRegions.document.fragments.find(
+			(candidate) => candidate.node === node
+		)!;
+		const region = findFragmentRegion(decisions, fragment);
+		const position = node.position?.start ?? region.position;
+		return new RegionLayoutError(error, [
+			{ region, problem: describeLayoutFailure(error, position) },
+		]);
 	}
 
-	// A failure that names no accepted region rejects them all, so the next
-	// attempt doesn’t fail the same way
-	return outerRegions.map((region) => ({
-		region,
-		problem: describeLayoutFailure(error, region),
-	}));
+	const regions = new Set(
+		listRegions(decisions).filter(
+			(region) =>
+				isWithin(region, scope) && !isRejected(decisions, region)
+		)
+	);
+
+	// An outer region’s rejection already applies to the regions it encloses
+	return new RegionLayoutError(
+		error,
+		[...regions]
+			.filter(({ parent }) => !parent || !regions.has(parent))
+			.map((region) => ({
+				region,
+				problem: describeLayoutFailure(
+					error,
+					region.position,
+					region === inlineRegion
+				),
+			}))
+	);
 }
 
 /**
- * Checks whether a region lies in a container or list, at any depth.
+ * Checks whether a region lies in a Markdown container or one nested in it.
  */
 function isWithin(region: Regions.Region, scope: AST.Node): boolean {
 	for (
@@ -430,10 +414,7 @@ function isWithin(region: Regions.Region, scope: AST.Node): boolean {
 		container;
 		container = container.parent
 	) {
-		if (
-			container.node === scope ||
-			scope.children?.includes(container.node)
-		) {
+		if (container.node === scope) {
 			return true;
 		}
 	}

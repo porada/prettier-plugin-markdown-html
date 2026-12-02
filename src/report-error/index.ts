@@ -12,25 +12,29 @@ const PLUGIN_PREFIX = '[prettier-plugin-markdown-html]';
 // Errors that report a failure of Prettier’s HTML formatter
 const formatterFailures = new WeakSet<Error>();
 
-// The plugin’s explanation of a rejected layout, without its location
-const layoutReasons = new WeakMap<Error, string>();
+// Layout rule violations may identify a specific HTML node
+const layoutNodes = new WeakMap<Error, AST.HTMLNode>();
 
 /**
  * Reports a layout error when formatting would change how the Markdown reads.
  */
-export function reportUnsafeLayout(
-	details: ErrorDetails & { reason: string }
-): never {
-	const error = createError(Error, 'Unsafe Markdown layout', details);
-	layoutReasons.set(error, details.reason);
+export function reportUnsafeLayout(node?: AST.HTMLNode): never {
+	const error = createError(Error, 'Unsafe Markdown layout', {
+		position: node?.position?.start,
+	});
+
+	if (node) {
+		layoutNodes.set(error, node);
+	}
+
 	throw error;
 }
 
 /**
- * Returns the plugin’s explanation when a layout error rejects a region.
+ * Returns the HTML node identified by a layout rule violation.
  */
-export function getLayoutReason(error: unknown): string | undefined {
-	return error instanceof Error ? layoutReasons.get(error) : undefined;
+export function getLayoutNode(error: unknown): AST.HTMLNode | undefined {
+	return error instanceof Error ? layoutNodes.get(error) : undefined;
 }
 
 /**
@@ -71,7 +75,9 @@ export function reportFormatterFailure(
 /**
  * Checks whether an error reports a failure of Prettier’s HTML formatter.
  */
-export function isFormatterFailure(error: unknown): error is Error {
+export function isFormatterFailure(
+	error: unknown
+): error is Error & { loc?: { start: AST.Point } } {
 	return error instanceof Error && formatterFailures.has(error);
 }
 

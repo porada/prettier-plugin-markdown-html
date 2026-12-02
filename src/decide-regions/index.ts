@@ -3,49 +3,17 @@ import type { AST, Regions } from '../types/index.d.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
 import decideCorrections from '../decide-corrections/index.ts';
 import findDocumentRegions from '../find-document-regions/index.ts';
-import formatHTML, { findParseErrorLocation } from '../format-html/index.ts';
 import readRawHTML from '../read-raw-html/index.ts';
-import renderRegionHTML, {
-	locateHTMLOffset,
-} from '../render-region-html/index.ts';
 import { isFormatterFailure } from '../report-error/index.ts';
 
-// Why the plugin can’t preserve or verify a region’s layout in Markdown
-type LayoutProblem =
-	| {
-			// The plugin’s layout error
-			cause: unknown;
-			kind: 'unsafe-layout';
-			position: AST.Point;
-	  }
-	| {
-			kind: 'changed-role';
-			position: AST.Point;
-	  }
-	| {
-			kind: 'moved-block';
-			position: AST.Point;
-	  }
-	| {
-			kind: 'open-block';
-			position: AST.Point;
-	  }
-	| {
-			kind: 'paragraph-block';
-			position: AST.Point;
-	  }
-	| {
-			kind: 'reindented-block';
-			position: AST.Point;
-	  }
-	| {
-			kind: 'split-block';
-			position: AST.Point;
-	  }
-	| {
-			kind: 'unmarkable';
-			position: AST.Point;
-	  };
+export type LayoutProblem = {
+	cause?: unknown;
+	kind: 'unsafe-layout';
+	position: AST.Point;
+};
+
+export type LayoutRejection =
+	Extract<Regions.Problem, { kind: 'unformattable' }> | LayoutProblem;
 
 export type RegionDecisions = {
 	documentRegions: Regions.DocumentRegions;
@@ -56,9 +24,9 @@ export type RegionDecisions = {
 	removedNodes: Set<AST.Node>;
 };
 
-export type Rejection = LayoutProblem | Regions.Problem;
+export type Rejection = Notice | Regions.Suppression;
 
-export type Notice = Exclude<Rejection, { kind: 'embedded-ignore' }>;
+export type Notice = LayoutProblem | Regions.Problem;
 
 // The innermost region that owns each fragment of a document’s regions
 const fragmentOwners = new WeakMap<
@@ -190,117 +158,23 @@ export function listContainerAncestors(
 }
 
 /**
- * Finds the innermost region whose source contains a point, among the given
- * regions and the regions nested in them.
- */
-export function findRegionAt(
-	regions: ReadonlyArray<Regions.Region>,
-	point: Pick<AST.Point, 'column' | 'line'>
-): Regions.Region | undefined {
-	for (const region of regions) {
-		const nodes = region.kind === 'block' ? region.nodes : [region.node];
-		const start = nodes[0]!.position?.start;
-		const end = nodes.at(-1)!.position?.end;
-
-		if (
-			start &&
-			end &&
-			comparePoints(start, point) <= 0 &&
-			comparePoints(point, end) <= 0
-		) {
-			return findRegionAt(region.regions, point) ?? region;
-		}
-	}
-
-	return undefined;
-}
-
-/**
- * Describes why a region’s formatting or layout failed. The error’s own
- * location in the original Markdown applies when it lies in the region.
+ * Records a layout failure and its cause. For formatter errors in the affected
+ * inline region, uses the tag’s original Markdown position when available.
  */
 export function describeLayoutFailure(
 	error: unknown,
-	region: Regions.Region
-): Rejection {
-	const location = (error as { loc?: { start?: AST.Point } }).loc?.start;
-	const position =
-		location && findRegionAt([region], location)
-			? { column: location.column, line: location.line }
-			: region.position;
-
+	position: AST.Point,
+	useFormatterPosition = false
+): LayoutRejection {
 	return isFormatterFailure(error)
-		? { cause: error.cause, kind: 'unformattable', position }
-		: { cause: error, kind: 'unsafe-layout', position };
-}
-
-/**
- * Finds the first formatting failure, checking nested regions before their
- * parents. Uses the parser’s error location or the region’s start.
- */
-export async function diagnoseFormatting(
-	regions: ReadonlyArray<Regions.Region>,
-	decisions: RegionDecisions,
-	options: ParserOptions
-): Promise<{ problem: Rejection; region: Regions.Region } | undefined> {
-	const diagnose = async (
-		region: Regions.Region
-	): Promise<{ problem: Rejection; region: Regions.Region } | undefined> => {
-		for (const nested of region.regions.filter((candidate) =>
-			regions.includes(candidate)
-		)) {
-			const diagnosis = await diagnose(nested);
-
-			if (diagnosis) {
-				return diagnosis;
+		? {
+				cause: error.cause,
+				kind: 'unformattable',
+				position:
+					(useFormatterPosition ? error.loc?.start : undefined) ??
+					position,
 			}
-		}
-
-		const regionHTML = renderRegionHTML(
-			region,
-			decisions.documentRegions.corrections,
-			(nested) => !decisions.problems.has(nested)
-		);
-
-		try {
-			await formatHTML(regionHTML.html, options);
-		} catch (error: unknown) {
-			const location = await findParseErrorLocation(
-				regionHTML.html,
-				options
-			);
-
-			return {
-				region,
-				problem: {
-					cause: (error as Error).cause,
-					kind: 'unformattable',
-					position:
-						(location &&
-							locateHTMLOffset(
-								regionHTML,
-								location,
-								decisions.documentRegions.document
-							)) ??
-						region.position,
-				},
-			};
-		}
-
-		return undefined;
-	};
-
-	for (const region of regions.filter(
-		({ parent }) => !parent || !regions.includes(parent)
-	)) {
-		const diagnosis = await diagnose(region);
-
-		if (diagnosis) {
-			return diagnosis;
-		}
-	}
-
-	return undefined;
+		: { cause: error, kind: 'unsafe-layout', position };
 }
 
 /**
@@ -360,14 +234,4 @@ export function findFragmentRegion(
 	}
 
 	return owners.get(fragment)!;
-}
-
-/**
- * Compares two points in source order.
- */
-function comparePoints(
-	a: Pick<AST.Point, 'column' | 'line'>,
-	b: Pick<AST.Point, 'column' | 'line'>
-): number {
-	return a.line - b.line || a.column - b.column;
 }

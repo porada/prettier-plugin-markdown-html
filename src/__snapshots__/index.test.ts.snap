@@ -52,18 +52,6 @@ Comes without any additional dependencies.
 "
 `;
 
-exports[`reports a configured HTML parser failure while formatting a repeated closing tag 1`] = `
-[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (1:55). Prettier can’t format this HTML:
-
-Cannot format this HTML fragment]
-`;
-
-exports[`reports a configured HTML printer failure while formatting a repeated closing tag 1`] = `
-[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (1:55). Prettier can’t format this HTML:
-
-Cannot format this HTML fragment]
-`;
-
 exports[`respects \`htmlWhitespaceSensitivity\` 1`] = `
 "<p align="center">
   <a href="#">

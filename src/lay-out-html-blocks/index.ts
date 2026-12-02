@@ -15,20 +15,10 @@ import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 import createSkeletonFormatter, {
-	findSplitPreservedElement,
+	hasSplitPreservedElement,
 	isFragment,
 	isHTMLNode,
 } from './format-skeleton.ts';
-
-const TAKEN_IN_CONSEQUENCES: Record<TakenInContent, string> = {
-	'html': 'end partway through an HTML block that follows',
-	'ignore-comment':
-		'include the Prettier ignore comment that follows. Add a blank line before the comment. Keep any `>` quote markers on that line',
-	'markdown': 'include the Markdown that follows',
-};
-
-// Content after a fragment that a block left open would change
-type TakenInContent = 'html' | 'ignore-comment' | 'markdown';
 
 /**
  * Formats the HTML blocks of one Markdown container together, so each
@@ -117,13 +107,13 @@ function checkBlockEnd(
 	node: AST.HTMLNode,
 	values: ReadonlyMap<AST.HTMLNode, string>
 ): void {
-	const takenIn = findTakenInContent(scope, node, values);
-
-	if (takenIn) {
-		reportUnsafeLayout({
-			position: node.position?.start,
-			reason: `After formatting, this HTML block would remain open in GitHub Flavored Markdown and ${TAKEN_IN_CONSEQUENCES[takenIn]}.`,
-		});
+	// If the source block already continues, it can’t absorb a new sibling here
+	if (
+		endsInContinuingBlock(values.get(node)!) &&
+		!endsInContinuingBlock(readHTMLBlockText(node)) &&
+		wouldAbsorbSiblings(scope, node, values)
+	) {
+		reportUnsafeLayout(node);
 	}
 }
 
@@ -131,7 +121,7 @@ function checkBlockEnd(
  * Narrows the formatting width by the Markdown container prefixes that precede
  * each line of the scope.
  */
-export function getScopeOptions(
+function getScopeOptions(
 	scope: Pick<AST.BlockScope, 'prefixWidth'>,
 	options: ParserOptions
 ): ParserOptions {
@@ -182,47 +172,25 @@ function isAdjacent(node: AST.Node, next: AST.Node): boolean {
 }
 
 /**
- * Identifies content that would change meaning if the formatted fragment’s HTML
- * block absorbed it. Distinguishes Markdown, ignore comments, and HTML split
- * across blocks. Returns `undefined` when their reading is preserved.
+ * Checks whether an open HTML block would change how later siblings are read.
  */
-function findTakenInContent(
+function wouldAbsorbSiblings(
 	scope: AST.BlockScope,
 	node: AST.HTMLNode,
 	values: ReadonlyMap<AST.HTMLNode, string>
-): TakenInContent | undefined {
-	// If the source block already continues, it can’t absorb a new sibling here
-	if (
-		!endsInContinuingBlock(values.get(node)!) ||
-		endsInContinuingBlock(readHTMLBlockText(node))
-	) {
-		return undefined;
-	}
-
-	return findTakenInSiblings(scope, node, values);
-}
-
-/**
- * Identifies the kind of content an open HTML block would absorb incorrectly.
- */
-function findTakenInSiblings(
-	scope: AST.BlockScope,
-	node: AST.HTMLNode,
-	values: ReadonlyMap<AST.HTMLNode, string>
-): TakenInContent | undefined {
+): boolean {
 	let previous = node;
 
 	for (const next of scope.children.slice(scope.children.indexOf(node) + 1)) {
 		if (!isPrintedOnNextLine(scope, previous, next)) {
-			return undefined;
+			return false;
 		}
 
-		if (!isFragment(scope, next)) {
-			return 'markdown';
-		}
-
-		if (IGNORE_COMMENT_PATTERN.test(next.value)) {
-			return 'ignore-comment';
+		if (
+			!isFragment(scope, next) ||
+			IGNORE_COMMENT_PATTERN.test(next.value)
+		) {
+			return true;
 		}
 
 		const reading = readTakenInHTML(
@@ -231,13 +199,13 @@ function findTakenInSiblings(
 		);
 
 		if (reading !== 'continues') {
-			return reading === 'splits' ? 'html' : undefined;
+			return reading === 'splits';
 		}
 
 		previous = next;
 	}
 
-	return undefined;
+	return false;
 }
 
 /**
@@ -249,18 +217,17 @@ async function finishFragment(
 	options: ParserOptions
 ): Promise<string> {
 	const joined = await joinFirstTag(formatted, options);
-	const aligned = alignBlockStarts(rejoinBrackets(joined));
-	const splitElement = findSplitPreservedElement(aligned);
+	const value = rejoinBrackets(joined);
 
 	// Let the block check report fragments that still contain ordinary Markdown
-	if (splitElement !== undefined && findNonBlockLine(aligned) === undefined) {
-		reportUnsafeLayout({
-			position: node.position?.start,
-			reason: `After formatting, the \`<${splitElement}>\` element would extend beyond its HTML block.`,
-		});
+	if (
+		hasSplitPreservedElement(value) &&
+		findNonBlockLine(value) === undefined
+	) {
+		reportUnsafeLayout(node);
 	}
 
-	return aligned;
+	return value;
 }
 
 /**
@@ -289,17 +256,11 @@ function checkBlockBoundaries(
 			endsInContinuingBlock(value) &&
 			isPrintedOnNextLine(scope, node, next)
 		) {
-			reportUnsafeLayout({
-				position: node.position?.start,
-				reason: 'After formatting, this HTML block would continue into the HTML block on the next line.',
-			});
+			reportUnsafeLayout(node);
 		}
 
 		if (findBlockStartLines(value).length > 1) {
-			reportUnsafeLayout({
-				position: node.position?.start,
-				reason: 'After formatting, Markdown would read this fragment as more than one HTML block.',
-			});
+			reportUnsafeLayout(node);
 		}
 	}
 }
@@ -317,36 +278,6 @@ function isPrintedOnNextLine(
 	return (
 		scope.isPrintedTight || (next.type === 'html' && isAdjacent(node, next))
 	);
-}
-
-/**
- * Moves the later lines that start HTML blocks within a fragment to the content
- * edge, as for the first line of a fragment. A comment or similar token can end
- * its block on its first line, so the next line starts another block.
- */
-function alignBlockStarts(value: string): string {
-	const lines = value.split('\n');
-	let index = findNonBlockLine(value);
-
-	// Four columns of indentation would make this line a code block
-	while (index !== undefined && index > 0) {
-		const line = lines[index]!.trimStart();
-
-		if (line === lines[index]) {
-			break;
-		}
-
-		lines[index] = line;
-		index = findNonBlockLine(lines.join('\n'));
-	}
-
-	for (const start of findBlockStartLines(lines.join('\n'))) {
-		if (start > 0) {
-			lines[start] = lines[start]!.trimStart();
-		}
-	}
-
-	return lines.join('\n');
 }
 
 /**
@@ -453,10 +384,7 @@ function checkHTMLBlocks(
 	// Prettier’s parser reads some HTML as a block that GitHub Flavored
 	// Markdown reads as paragraph text
 	if (!isHTMLBlockSequence(source, source)) {
-		reportUnsafeLayout({
-			position: node.position?.start,
-			reason: 'GitHub Flavored Markdown reads this HTML as paragraph text. To start a block, put the first tag on its own line, separated from any preceding paragraph by a blank line.',
-		});
+		reportUnsafeLayout(node);
 	}
 
 	// At the end of the document or block quote, an open HTML block has no more
@@ -469,12 +397,6 @@ function checkHTMLBlocks(
 		!(isOnlyLeftOpen && canStayOpen)
 		/* v8 ignore stop -- @preserve */
 	) {
-		reportUnsafeLayout({
-			position: node.position?.start,
-			// A block still forms, but its end condition has changed
-			reason: isOnlyLeftOpen
-				? /* v8 ignore next -- @preserve */ 'After formatting, this HTML block would remain open in GitHub Flavored Markdown.'
-				: 'After formatting, GitHub Flavored Markdown would no longer recognize this as an HTML block, and some of its content would be interpreted as Markdown.',
-		});
+		reportUnsafeLayout(node);
 	}
 }

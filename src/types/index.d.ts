@@ -282,50 +282,16 @@ export namespace Regions {
 		unpairedClosingTags: ClosingTag[];
 	};
 
-	// Why a region doesn’t qualify for formatting and where the problem occurs.
-	// When Prettier can’t parse or format the region’s HTML, the cause is
-	// Prettier’s error. Acceptance checks only the parse, and the formatting
-	// of each region decides whether formatting throws
+	// Input problems and HTML parser failures found during acceptance
 	export type Problem =
 		| {
 				cause: unknown;
 				kind: 'unformattable';
 				position: AST.Point;
 		  }
-		| {
-				construct: 'comment' | 'incomplete-tag';
-				kind: 'split-construct';
-				position: AST.Point;
-		  }
-		| {
-				construct:
-					| 'cdata'
-					| 'declaration'
-					| 'math'
-					| 'processing-instruction'
-					| 'svg';
-				kind: 'unsupported-construct';
-				position: AST.Point;
-		  }
-		| {
-				element: Element;
-				kind:
-					| 'crossed-protection'
-					| 'self-closing'
-					| 'split-element'
-					| 'unclosed-element';
-				position: AST.Point;
-		  }
-		| { kind: 'embedded-ignore'; position: AST.Point }
-		| {
-				kind: 'escaped-pipe' | 'misplaced-ignore-comment';
-				position: AST.Point;
-		  }
-		| {
-				kind: 'unpaired-closing-tag';
-				position: AST.Point;
-				tag: ClosingTag;
-		  };
+		| { kind: 'input'; position: AST.Point };
+
+	export type Suppression = { kind: 'embedded-ignore' };
 
 	// Sibling nodes that an ignore directive protects: the next node for
 	// `prettier-ignore`, or the nodes within an ignored range
@@ -337,5 +303,6 @@ export namespace Regions {
 	export type Token = ClosingTag | OpaqueSource | OpeningTag;
 
 	export type Verdict =
-		{ isAccepted: false; problem: Problem } | { isAccepted: true };
+		| { isAccepted: false; problem: Problem | Suppression }
+		| { isAccepted: true };
 }

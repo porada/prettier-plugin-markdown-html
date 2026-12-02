@@ -37,10 +37,7 @@ export default async function layOutInlineHTML(
 					blockType === 'tableCell') &&
 				formatted.includes('\n')
 			) {
-				reportUnsafeLayout({
-					position: node.position?.start,
-					reason: 'The formatted inline tag spans more than one line.',
-				});
+				reportUnsafeLayout(node);
 			}
 
 			node.value = formatted;
@@ -170,10 +167,7 @@ function keepLeadingTagInParagraph(
 		return;
 	}
 
-	reportUnsafeLayout({
-		position: fragment.node.position?.start,
-		reason: 'Formatting would leave this tag alone on the paragraph’s first line, where Prettier or GitHub Flavored Markdown would read it as an HTML block.',
-	});
+	reportUnsafeLayout(fragment.node);
 }
 
 /**

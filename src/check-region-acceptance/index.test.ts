@@ -52,39 +52,14 @@ function describeVerdict(verdict: Regions.Verdict): string {
 	}
 
 	const { problem } = verdict;
-	const { column, line } = problem.position;
-	let subject: string;
 
-	switch (problem.kind) {
-		case 'escaped-pipe':
-			subject = '\\|';
-			break;
-
-		case 'embedded-ignore':
-
-		case 'misplaced-ignore-comment':
-			subject = 'comment';
-			break;
-
-		case 'split-construct':
-
-		case 'unsupported-construct':
-			subject = problem.construct;
-			break;
-
-		case 'unpaired-closing-tag':
-			subject = problem.tag.name;
-			break;
-
-		case 'unformattable':
-			subject = (problem.cause as Error).message.split(/\.\s|\n/)[0]!;
-			break;
-
-		default:
-			subject = problem.element.name;
+	if (problem.kind === 'embedded-ignore') {
+		return problem.kind;
 	}
 
-	return `${problem.kind} ${subject} at ${line}:${column}`;
+	const { column, line } = problem.position;
+
+	return `${problem.kind} at ${line}:${column}`;
 }
 
 function selectClosingTags(
@@ -130,7 +105,7 @@ Try the options in the <A href='https://prettier.io/playground'>playground</A>.
 `,
 		output: [
 			'block 1-7: accepted',
-			'  inline 3: unclosed-element project-directory at 3:4',
+			'  inline 3: input at 3:4',
 			'  block 5-5: accepted',
 			'inline 9: accepted',
 		],
@@ -236,9 +211,9 @@ Paste a snippet to compare the source with the formatted code.
 </section>
 `,
 		output: [
-			'inline 1: unpaired-closing-tag br at 1:25',
-			'block 3-7: unclosed-element div at 3:1',
-			'  block 7-7: unpaired-closing-tag section at 7:1',
+			'inline 1: input at 1:25',
+			'block 3-7: input at 3:1',
+			'  block 7-7: input at 7:1',
 		],
 	},
 	{
@@ -247,10 +222,7 @@ Paste a snippet to compare the source with the formatted code.
 
 Read the <a href='CONTRIBUTING.md'>contributing guide</a> before opening a pull request.
 `,
-		output: [
-			'inline 1: unclosed-element year at 1:13',
-			'inline 3: accepted',
-		],
+		output: ['inline 1: input at 1:13', 'inline 3: accepted'],
 	},
 	{
 		example: 'Tag Matching',
@@ -271,7 +243,7 @@ Enable **format on save** for this project.
 
 On macOS, press <KBD>⌘</KBD>+<KBD>S</KBD> to save the file.
 `,
-		output: ['block 1-6: unclosed-element li at 2:1', 'inline 8: accepted'],
+		output: ['block 1-6: input at 2:1', 'inline 8: accepted'],
 	},
 	{
 		example: 'Comments, Scripts, Preformatted Text',
@@ -289,7 +261,7 @@ npm install --save-dev --save-exact prettier
 
 Press <KBD>Enter</KBD> to run it.
 `,
-		output: ['block 1-11: split-element pre at 4:1', 'inline 13: accepted'],
+		output: ['block 1-11: input at 4:1', 'inline 13: accepted'],
 	},
 	{
 		example: 'Ignore Directives',
@@ -332,8 +304,8 @@ test('rejects unpaired closing tags', async () => {
 	await expect(
 		decideRegions('<div>foo</div></span>\n\nbar</b>\n')
 	).resolves.toStrictEqual([
-		'block 1-1: unpaired-closing-tag span at 1:15',
-		'inline 3: unpaired-closing-tag b at 3:4',
+		'block 1-1: input at 1:15',
+		'inline 3: input at 3:4',
 	]);
 });
 
@@ -341,8 +313,8 @@ test('rejects elements that no closing tag pairs within their boundaries', async
 	await expect(
 		decideRegions('foo <a><b>bar</a> baz\n\n<span>\n\nqux\n')
 	).resolves.toStrictEqual([
-		'inline 1: unclosed-element b at 1:8',
-		'block 3-5: unclosed-element span at 3:1',
+		'inline 1: input at 1:8',
+		'block 3-5: input at 3:1',
 	]);
 });
 
@@ -358,8 +330,8 @@ test('rejects raw HTML that Prettier can’t parse, where Prettier fails', async
 			'foo <KBD>bar</kbd> <b>baz\n\n<p>\n\n<div>qux</div>\n\n</p>\n'
 		)
 	).resolves.toStrictEqual([
-		'inline 1: unformattable Unexpected closing tag "kbd" at 1:13',
-		'block 3-7: unformattable Unexpected closing tag "p" at 7:1',
+		'inline 1: unformattable at 1:13',
+		'block 3-7: unformattable at 7:1',
 		'  block 5-5: accepted',
 	]);
 });
@@ -369,7 +341,7 @@ test('leaves nested regions that fail out of the HTML that Prettier parses', asy
 		decideRegions('<details>\n\n<div></span></div>\n\n</details>\n')
 	).resolves.toStrictEqual([
 		'block 1-5: accepted',
-		'  block 3-3: unpaired-closing-tag span at 3:6',
+		'  block 3-3: input at 3:6',
 	]);
 });
 
@@ -379,7 +351,7 @@ test('rejects opaque constructs and `pre` elements that continue past their frag
 
 bar -->
 `)
-	).resolves.toStrictEqual(['block 1-3: split-construct comment at 1:12']);
+	).resolves.toStrictEqual(['block 1-3: input at 1:12']);
 	await expect(
 		decideRegions(`<div><style>
 
@@ -387,12 +359,12 @@ foo
 
 <p></style></div>
 `)
-	).resolves.toStrictEqual(['block 1-5: split-element style at 1:6']);
+	).resolves.toStrictEqual(['block 1-5: input at 1:6']);
 	await expect(
 		decideRegions('foo <script>bar</script> <pre>baz</pre>\n')
-	).resolves.toStrictEqual(['inline 1: split-element script at 1:5']);
+	).resolves.toStrictEqual(['inline 1: input at 1:5']);
 	await expect(decideRegions('foo <pre>bar</pre>\n')).resolves.toStrictEqual([
-		'inline 1: split-element pre at 1:5',
+		'inline 1: input at 1:5',
 	]);
 });
 
@@ -400,8 +372,8 @@ test('rejects a tag that its HTML block ends before completing', async () => {
 	await expect(
 		decideRegions('<div title="foo\n\nbar">baz</div>\n')
 	).resolves.toStrictEqual([
-		'block 1-3: split-construct incomplete-tag at 1:1',
-		'  inline 3: unpaired-closing-tag div at 3:9',
+		'block 1-3: input at 1:1',
+		'  inline 3: input at 3:9',
 	]);
 });
 
@@ -424,26 +396,22 @@ test('skips the innermost region containing an embedded ignore comment', async (
 		decideRegions('<div>\n\n<!-- prettier-ignore --><p>foo</p>\n\n</div>\n')
 	).resolves.toStrictEqual([
 		'block 1-5: accepted',
-		'  block 3-3: embedded-ignore comment at 3:1',
+		'  block 3-3: embedded-ignore',
 	]);
 	await expect(
 		decideRegions('foo <!-- prettier-ignore --><b>bar</b> baz\n')
-	).resolves.toStrictEqual(['inline 1: embedded-ignore comment at 1:5']);
+	).resolves.toStrictEqual(['inline 1: embedded-ignore']);
 });
 
 test('rejects mixed range comments outside blank-line-delimited elements', async () => {
 	await expect(
 		decideRegions('<!-- prettier-ignore-end -->foo\n')
-	).resolves.toStrictEqual([
-		'block 1-1: misplaced-ignore-comment comment at 1:1',
-	]);
+	).resolves.toStrictEqual(['block 1-1: input at 1:1']);
 	await expect(
 		decideRegions(
 			'<!-- foo --><div><!-- prettier-ignore-start --><p>bar</p><!-- prettier-ignore-end --></div>\n'
 		)
-	).resolves.toStrictEqual([
-		'block 1-1: misplaced-ignore-comment comment at 1:18',
-	]);
+	).resolves.toStrictEqual(['block 1-1: input at 1:18']);
 });
 
 test('rejects elements that cross the boundary of protected source', async () => {
@@ -457,7 +425,7 @@ bar
 `)
 	).resolves.toStrictEqual([
 		'block 1-1: accepted',
-		'block 2-6: crossed-protection div at 2:8',
+		'block 2-6: input at 2:8',
 	]);
 	await expect(
 		decideRegions(`<div>
@@ -468,7 +436,7 @@ foo
 </div>
 `)
 	).resolves.toStrictEqual([
-		'block 1-6: crossed-protection div at 1:1',
+		'block 1-6: input at 1:1',
 		'  block 5-5: accepted',
 	]);
 });
@@ -493,9 +461,9 @@ test('rejects self-closing syntax on HTML elements other than void elements', as
 			'<div><pre/></div>\n\nfoo <x-a/> bar\n\n<div><div   />foo</div></div>\n'
 		)
 	).resolves.toStrictEqual([
-		'block 1-1: self-closing pre at 1:6',
-		'inline 3: self-closing x-a at 3:5',
-		'block 5-5: self-closing div at 5:6',
+		'block 1-1: input at 1:6',
+		'inline 3: input at 3:5',
+		'block 5-5: input at 5:6',
 	]);
 });
 
@@ -503,9 +471,9 @@ test('locates parse errors at the start of regions without HTML blocks of their 
 	await expect(
 		decideRegions('<div><script>\n\n> foo <textarea>\n')
 	).resolves.toStrictEqual([
-		'block 1-3: unclosed-element script at 1:6',
-		'  block 3-3 in blockquote: unformattable Unexpected character "EOF" (1:14) at 3:3',
-		'    inline 3 in blockquote: unclosed-element textarea at 3:7',
+		'block 1-3: input at 1:6',
+		'  block 3-3 in blockquote: unformattable at 3:3',
+		'    inline 3 in blockquote: input at 3:7',
 	]);
 });
 
@@ -515,14 +483,14 @@ test('rejects declarations, processing instructions, and CDATA sections', async 
 			'<!DOCTYPE html>\n\n<?xml version="1.0"?>\n\nfoo <![CDATA[bar]]> baz\n'
 		)
 	).resolves.toStrictEqual([
-		'block 1-1: unsupported-construct declaration at 1:1',
-		'block 3-3: unsupported-construct processing-instruction at 3:1',
-		'inline 5: unsupported-construct cdata at 5:5',
+		'block 1-1: input at 1:1',
+		'block 3-3: input at 3:1',
+		'inline 5: input at 5:5',
 	]);
 	await expect(
 		decideRegions('<?report data="a>b"\n\n?>\n\n<p>foo</p>\n')
 	).resolves.toStrictEqual([
-		'block 1-3: unsupported-construct processing-instruction at 1:1',
+		'block 1-3: input at 1:1',
 		'block 5-5: accepted',
 	]);
 });
@@ -530,7 +498,7 @@ test('rejects declarations, processing instructions, and CDATA sections', async 
 test('rejects table cells whose raw HTML contains an escaped pipe', async () => {
 	await expect(
 		decideRegions('| foo |\n| - |\n| <b title="bar\\|baz">qux</b> |\n')
-	).resolves.toStrictEqual(['inline 3: escaped-pipe \\| at 3:3']);
+	).resolves.toStrictEqual(['inline 3: input at 3:3']);
 });
 
 test.each([
@@ -561,7 +529,7 @@ test.each([
 
 		expect(
 			describeRegions(documentRegions.regions, verdicts)
-		).toStrictEqual([`inline 3: escaped-pipe \\| at 3:${column}`]);
+		).toStrictEqual([`inline 3: input at 3:${column}`]);
 	}
 );
 
@@ -571,9 +539,9 @@ test('rejects SVG and MathML tags in inline and block regions', async () => {
 			'foo <svg><g></g></svg> bar\n\n<div><svg><g></g></svg></div>\n\nbaz <math><mi>x</mi></math>\n'
 		)
 	).resolves.toStrictEqual([
-		'inline 1: unsupported-construct svg at 1:5',
-		'block 3-3: unsupported-construct svg at 3:6',
-		'inline 5: unsupported-construct math at 5:5',
+		'inline 1: input at 1:5',
+		'block 3-3: input at 3:6',
+		'inline 5: input at 5:5',
 	]);
 });
 
@@ -584,8 +552,8 @@ test('locates the first foreign tag in each affected region', async () => {
 		)
 	).resolves.toStrictEqual([
 		'block 1-11: accepted',
-		'  block 3-7: unsupported-construct svg at 3:1',
+		'  block 3-7: input at 3:1',
 		'    inline 5: accepted',
-		'  inline 9: unsupported-construct math at 9:5',
+		'  inline 9: input at 9:5',
 	]);
 });
