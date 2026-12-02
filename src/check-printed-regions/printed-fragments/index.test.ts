@@ -251,6 +251,55 @@ test('distinguishes a terminating line feed from Markdown absorbed by an HTML bl
 	]);
 });
 
+test('rejects a fragment printed as consecutive HTML blocks', async () => {
+	const decisions = await decideMarkdown('<!-- foo --><div>bar</div>\n');
+	const sentinels = createRoleSentinels(decisions);
+	const [node, marker] = [...sentinels.markers][0]!;
+	node.value = '<!-- foo -->\n<div>bar</div>';
+	const printed = locateRoleSentinels(`${marker}${node.value}\n`, sentinels);
+
+	const changes = findChangedBlocks(
+		decisions,
+		await parseMarkdown(printed.text),
+		printed
+	);
+
+	expect(changes.map(({ problem }) => problem)).toStrictEqual([
+		{ kind: 'split-block', position: { column: 1, line: 1, offset: 0 } },
+	]);
+});
+
+test('defers a following fragment when an HTML block absorbs it', async () => {
+	const decisions = await decideMarkdown('<div>foo</div>\n\n<p>bar</p>\n');
+	const sentinels = createRoleSentinels(decisions);
+	const [div, p] = [...sentinels.markers.values()];
+	const separated = locateRoleSentinels(
+		`${div}<div>foo</div>\n\n${p}<p>bar</p>\n`,
+		sentinels
+	);
+	const adjacent = locateRoleSentinels(
+		`${div}<div>foo</div>\n${p}<p>bar</p>\n`,
+		sentinels
+	);
+
+	expect(
+		findChangedBlocks(
+			decisions,
+			await parseMarkdown(separated.text),
+			separated
+		)
+	).toStrictEqual([]);
+	expect(
+		findChangedBlocks(
+			decisions,
+			await parseMarkdown(adjacent.text),
+			adjacent
+		).map(({ problem }) => problem)
+	).toStrictEqual([
+		{ kind: 'open-block', position: { column: 1, line: 1, offset: 0 } },
+	]);
+});
+
 test('finds HTML blocks that the formatted document no longer reads with the same lines in the same container', async () => {
 	const decisions = await decideMarkdown(
 		'- foo\n\n  <div>bar</div>\n\n- <p>baz</p>\n'

@@ -16,16 +16,9 @@ import { reportUnsafeLayout } from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 import createSkeletonFormatter, {
 	findSplitPreservedElement,
-	getBlockSource,
 	isFragment,
-	isHTMLAttributeIgnoreDirective,
 	isHTMLNode,
-	listComments,
 } from './format-skeleton.ts';
-
-// Prettier can print omitted closing tags together on a line of their own
-const CLOSING_TAGS_LINE_PATTERN =
-	/^[\t ]*(?:<\/[a-z][^\s/<>]*[\t ]*>[\t ]*)+$/i;
 
 const TAKEN_IN_CONSEQUENCES: Record<TakenInContent, string> = {
 	'html': 'end partway through an HTML block that follows',
@@ -71,26 +64,20 @@ export default async function layOutHTMLBlocks(
 		);
 	}
 
-	const finalValues = new Map<AST.HTMLNode, string>();
-
-	for (const [node, aligned] of values) {
-		const value = finishLayout(scope, node, aligned, values);
-
+	for (const [node, value] of values) {
+		checkBlockEnd(scope, node, values);
 		checkHTMLBlocks(
 			node,
 			value,
 			scope.endsOpenBlocks && scope.children.at(-1) === node
 		);
-		finalValues.set(node, value);
 	}
 
-	for (const [node, value] of finalValues) {
+	checkBlockBoundaries(scope, values);
+
+	for (const [node, value] of values) {
 		node.value = value;
 		scope.formattedNodes.add(node);
-	}
-
-	if (needsNextPassCheck(scope, children, finalValues)) {
-		await checkNextPass(scope, children, formatSkeleton, formattingOptions);
 	}
 
 	return children;
@@ -123,18 +110,21 @@ async function layOutScope(
 }
 
 /**
- * Ends the HTML block that a fragment’s value leaves open where it would take
- * in the content after it.
+ * Rejects a newly open HTML block that would absorb later Markdown content.
  */
-function finishLayout(
+function checkBlockEnd(
 	scope: AST.BlockScope,
 	node: AST.HTMLNode,
-	aligned: string,
 	values: ReadonlyMap<AST.HTMLNode, string>
-): string {
+): void {
 	const takenIn = findTakenInContent(scope, node, values);
 
-	return takenIn ? endBlockOnLastLine(node, aligned, takenIn) : aligned;
+	if (takenIn) {
+		reportUnsafeLayout({
+			position: node.position?.start,
+			reason: `After formatting, this HTML block would remain open in GitHub Flavored Markdown and ${TAKEN_IN_CONSEQUENCES[takenIn]}.`,
+		});
+	}
 }
 
 /**
@@ -260,7 +250,6 @@ async function finishFragment(
 ): Promise<string> {
 	const joined = await joinFirstTag(formatted, options);
 	const aligned = alignBlockStarts(rejoinBrackets(joined));
-	// A later closing-tag join can hide a split by changing preserved content
 	const splitElement = findSplitPreservedElement(aligned);
 
 	// Let the block check report fragments that still contain ordinary Markdown
@@ -275,246 +264,43 @@ async function finishFragment(
 }
 
 /**
- * Checks whether formatting moved an attribute ignore directive’s target
- * to another HTML block.
+ * Rejects printed fragments that split into multiple HTML blocks or continue
+ * into an adjacent HTML sibling.
  */
-function hasSeparatedDirective(value: string): boolean {
-	const lines = value.split('\n');
-	const comments = listComments(value);
-
-	return findBlockStartLines(value).some((start) => {
-		const end = lines.slice(0, start).join('\n').trimEnd().length;
-		const comment = comments.find((token) => token.end === end);
-
-		return (
-			comment !== undefined &&
-			isHTMLAttributeIgnoreDirective(
-				value.slice(comment.start, comment.end)
-			)
-		);
-	});
-}
-
-/**
- * Checks whether formatting a scope’s HTML blocks could cause the next pass to
- * split a block or combine it with an adjacent HTML block.
- */
-function needsNextPassCheck(
+function checkBlockBoundaries(
 	scope: AST.BlockScope,
-	children: ReadonlyArray<AST.Node>,
-	finalValues: ReadonlyMap<AST.HTMLNode, string>
-): boolean {
-	for (const [index, child] of children.entries()) {
-		if (!isHTMLNode(child)) {
+	values: ReadonlyMap<AST.HTMLNode, string>
+): void {
+	for (const [index, node] of scope.children.entries()) {
+		if (!isHTMLNode(node)) {
 			continue;
 		}
 
-		const value = finalValues.get(child);
+		const value = values.get(node);
 
 		if (value === undefined) {
 			continue;
 		}
 
-		const next = children[index + 1];
+		const next = scope.children[index + 1];
 
 		if (
-			findBlockStartLines(value).length > 1 ||
-			(isHTMLNode(next) &&
-				endsInContinuingBlock(value) &&
-				isNextHTMLOnNextLine(scope, child, next))
+			isHTMLNode(next) &&
+			endsInContinuingBlock(value) &&
+			isPrintedOnNextLine(scope, node, next)
 		) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-/**
- * Checks whether Prettier prints an HTML node on the line right after another
- * HTML node, without a blank line between them.
- */
-function isNextHTMLOnNextLine(
-	scope: AST.BlockScope,
-	node: AST.HTMLNode,
-	next: AST.HTMLNode
-): boolean {
-	return scope.isPrintedTight || isAdjacent(node, next);
-}
-
-/**
- * Checks whether an HTML block stays open after absorbing the next sibling.
- */
-function continuesAfterAbsorbing(next: string): boolean {
-	const lines = next.split('\n');
-	const blankLine = lines.findIndex((line) => /^[\t ]*$/.test(line));
-
-	return (
-		blankLine === -1 ||
-		endsInContinuingBlock(lines.slice(blankLine + 1).join('\n'))
-	);
-}
-
-/**
- * Splits printed HTML block text into the HTML blocks that the next pass
- * parses, preserving any blank-line separator between consecutive blocks.
- */
-function splitHTMLBlocks(
-	text: string
-): Array<{ separator: string; value: string }> {
-	const starts = findBlockStartLines(text);
-
-	if (starts.length <= 1) {
-		return [{ separator: '', value: text }];
-	}
-
-	const lines = text.split('\n');
-	const blockStarts = [0, ...starts.slice(1)];
-
-	return blockStarts.map((start, index) => {
-		const nextStart = blockStarts[index + 1] ?? lines.length;
-		let end = nextStart;
-
-		if (index + 1 < blockStarts.length) {
-			while (end > start && /^[\t ]*$/.test(lines[end - 1]!)) {
-				end -= 1;
-			}
+			reportUnsafeLayout({
+				position: node.position?.start,
+				reason: 'After formatting, this HTML block would continue into the HTML block on the next line.',
+			});
 		}
 
-		return {
-			separator:
-				index + 1 < blockStarts.length
-					? ['', ...lines.slice(end, nextStart), ''].join('\n')
-					: '',
-			value: lines.slice(start, end).join('\n'),
-		};
-	});
-}
-
-/**
- * Rejects layouts that would change when Markdown splits or joins the printed
- * HTML blocks on the next pass.
- */
-async function checkNextPass(
-	scope: AST.BlockScope,
-	children: ReadonlyArray<AST.Node>,
-	formatSkeleton: SkeletonFormatter,
-	options: ParserOptions
-): Promise<void> {
-	const runs: Array<{
-		blocks: Array<{ node: AST.HTMLNode; separator: string }>;
-		joined: string;
-		nodes: AST.HTMLNode[];
-	}> = [];
-	const nextChildren: AST.Node[] = [];
-	const blockFragments = new Set<AST.Node>(scope.blockFragments);
-
-	for (let index = 0; index < children.length; index += 1) {
-		const child = children[index]!;
-
-		// Ignored fragments already keep their source, and the next pass
-		// formats other nodes outside the skeleton
-		if (!isHTMLNode(child) || !scope.formattedNodes.has(child)) {
-			nextChildren.push(child);
-			continue;
+		if (findBlockStartLines(value).length > 1) {
+			reportUnsafeLayout({
+				position: node.position?.start,
+				reason: 'After formatting, Markdown would read this fragment as more than one HTML block.',
+			});
 		}
-
-		const firstText = getBlockSource(child);
-		const runNodes: AST.HTMLNode[] = [child];
-		const runTexts = [firstText];
-		let isContinuing = endsInContinuingBlock(firstText);
-
-		while (isContinuing && index + 1 < children.length) {
-			const next = children[index + 1]!;
-
-			if (
-				!isHTMLNode(next) ||
-				!isNextHTMLOnNextLine(scope, runNodes.at(-1)!, next)
-			) {
-				break;
-			}
-
-			const nextText = getBlockSource(next);
-
-			runNodes.push(next);
-			runTexts.push(nextText);
-			isContinuing = continuesAfterAbsorbing(nextText);
-			index += 1;
-		}
-
-		const joined = runTexts.join('\n');
-		const firstPosition = runNodes[0]!.position;
-		const lastPosition = runNodes.at(-1)!.position;
-		const runPosition =
-			firstPosition && lastPosition
-				? { end: lastPosition.end, start: firstPosition.start }
-				: /* v8 ignore next -- @preserve */ firstPosition;
-		const runBlocks = splitHTMLBlocks(joined).map(
-			({ separator, value }) => ({
-				node: {
-					position: runPosition,
-					type: 'html',
-					value,
-				} satisfies AST.HTMLNode,
-				separator,
-			})
-		);
-
-		for (const { node: block } of runBlocks) {
-			blockFragments.add(block);
-			nextChildren.push(block);
-		}
-
-		runs.push({ blocks: runBlocks, joined, nodes: runNodes });
-	}
-
-	const next: AST.BlockScope = {
-		...scope,
-		blockFragments,
-		children: nextChildren,
-		formattedNodes: new WeakSet(),
-	};
-	const formatted = await layOutScope(next, formatSkeleton, options);
-	const values = new Map<AST.HTMLNode, string>();
-
-	for (const { blocks } of runs) {
-		for (const { node: block } of blocks) {
-			values.set(
-				block,
-				await finishFragment(block, formatted.get(block)!, options)
-			);
-		}
-	}
-
-	const changedRun = runs.find(
-		({ blocks, joined }) =>
-			blocks
-				.map(
-					({ node: block, separator }) =>
-						`${finishLayout(next, block, values.get(block)!, values)}${separator}`
-				)
-				.join('') !== joined
-	);
-
-	if (changedRun !== undefined) {
-		const culprit = changedRun.nodes[0]!;
-		let reason =
-			'After formatting, this HTML block would split into separate HTML blocks, so formatting the result again would change it.';
-
-		if (hasSeparatedDirective(culprit.value)) {
-			reason =
-				'After formatting, the HTML that an ignore directive in this HTML block protects would start an HTML block of its own, so formatting the result again would change it.';
-			/* v8 ignore start -- @preserve */
-		} else if (changedRun.nodes.length > 1) {
-			/* v8 ignore stop -- @preserve */
-			reason =
-				'After formatting, this HTML block would combine with the HTML block after it, so formatting the result again would change it.';
-		}
-
-		reportUnsafeLayout({
-			position: culprit.position?.start,
-			reason,
-		});
 	}
 }
 
@@ -531,42 +317,6 @@ function isPrintedOnNextLine(
 	return (
 		scope.isPrintedTight || (next.type === 'html' && isAdjacent(node, next))
 	);
-}
-
-/**
- * Joins trailing lines of closing tags so an open HTML block ends before the
- * following Markdown. Other lines can contain text, code, or attribute values
- * that must keep their line breaks.
- */
-function endBlockOnLastLine(
-	node: AST.HTMLNode,
-	value: string,
-	takenIn: TakenInContent
-): string {
-	const lines = value.split('\n');
-	const start = findBlockStartLines(value).at(-1)!;
-	const previousLine = lines[start - 1];
-
-	// After a blank line, the joined line would still start a block
-	if (
-		previousLine === undefined ||
-		/^[\t ]*$/.test(previousLine) ||
-		!lines
-			.slice(start)
-			.every((line) => CLOSING_TAGS_LINE_PATTERN.test(line))
-	) {
-		reportUnsafeLayout({
-			position: node.position?.start,
-			reason: `After formatting, this HTML block would remain open in GitHub Flavored Markdown and ${TAKEN_IN_CONSEQUENCES[takenIn]}.`,
-		});
-	}
-
-	return [
-		...lines.slice(0, start - 1),
-		[previousLine, ...lines.slice(start).map((line) => line.trim())].join(
-			' '
-		),
-	].join('\n');
 }
 
 /**

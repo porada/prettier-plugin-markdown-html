@@ -75,6 +75,7 @@ test('describes each reason a region falls back to plain Prettier', () => {
 			kind: 'self-closing',
 			position: POSITION,
 		},
+		{ kind: 'split-block', position: POSITION },
 		{
 			element: createElement('pre'),
 			kind: 'split-element',
@@ -140,6 +141,7 @@ test('describes each reason a region falls back to plain Prettier', () => {
 			'Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.',
 			'Prettier’s Markdown layout would change the indentation inside the formatted HTML block.',
 			'HTML doesn’t support self-closing syntax for `<baz>`. Use an explicit closing tag `</baz>`.',
+			'Markdown would treat a blank line in the formatted HTML as a separator between HTML blocks.',
 			'Keep `<pre>` and `</pre>` together in one HTML block.',
 			'Close `<qux>` with `</qux>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 			'Prettier can’t format this HTML:\n\nUnexpected closing tag',

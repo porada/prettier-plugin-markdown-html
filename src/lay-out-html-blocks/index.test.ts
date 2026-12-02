@@ -225,23 +225,41 @@ test('keeps first tags on one line when Prettier breaks their attribute values',
 	await expect(format(output, FORMAT_OPTIONS)).resolves.toBe(output);
 });
 
-test('leaves blocks open when the HTML they take in reads the same after a blank line', async () => {
-	const node: AST.HTMLNode = {
-		position: { end: point(1), start: point(1) },
-		type: 'html',
-		value: '<!-- foo --><div>bar</div>',
-	};
-	const next: AST.HTMLNode = {
-		position: { end: point(4), start: point(2) },
-		type: 'html',
-		value: '<!-- baz -->\n\n<div>qux</div>',
-	};
+test.each([
+	{
+		input: '<div   >foo</div>',
+		sibling: '<p   >bar</p>',
+		siblingEnd: 2,
+	},
+	{
+		input: '<!-- foo --><div>bar</div>',
+		sibling: '<!-- baz -->\n\n<div>qux</div>',
+		siblingEnd: 4,
+	},
+])(
+	'rejects a continuing block before an adjacent HTML sibling in $input',
+	async ({ input, sibling, siblingEnd }) => {
+		const node: AST.HTMLNode = {
+			position: { end: point(1), start: point(1) },
+			type: 'html',
+			value: input,
+		};
+		const next: AST.HTMLNode = {
+			position: { end: point(siblingEnd), start: point(2) },
+			type: 'html',
+			value: sibling,
+		};
 
-	await layOutHTMLBlocks(createScope([node, next]), OPTIONS);
-
-	expect(node.value).toBe('<!-- foo -->\n<div>bar</div>');
-	expect(next.value).toBe('<!-- baz -->\n\n<div>qux</div>');
-});
+		await expect(
+			layOutHTMLBlocks(createScope([node, next]), OPTIONS)
+		).rejects.toMatchObject({
+			loc: { start: point(1) },
+			message: expect.stringContaining(
+				'After formatting, this HTML block would continue into the HTML block on the next line.'
+			),
+		});
+	}
+);
 
 test.each([
 	{
@@ -311,7 +329,7 @@ test('rejects an HTML block whose formatting would separate an attribute ignore 
 		'<pre>Install</pre><!-- prettier-ignore-attribute --><p   class = "note">Run it</p>\n';
 	const expectedNotices = [
 		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, the HTML that an ignore directive in this HTML block protects would start an HTML block of its own, so formatting the result again would change it.',
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, Markdown would read this fragment as more than one HTML block.',
 		],
 	];
 

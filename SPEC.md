@@ -160,7 +160,7 @@ Paste a snippet to compare the source with the formatted code.
 Paste a snippet to compare the source with the formatted code.
 ```
 
-Prettier must read the printed lines as one HTML block or consecutive sibling HTML blocks in the original container. The text on those lines must match the formatted HTML line for line, apart from trailing whitespace that Prettier drops. The parsed HTML must end with the last printed line unless it continues directly into the same container’s next accepted HTML block. If GFM leaves the block open, no other sibling may start on the next line. The plugin rejects the region if any check fails.
+Prettier must read each formatted fragment as one HTML block in its original Markdown container. The block must end on the fragment’s last printed line, and its text must match the formatted HTML line for line, apart from trailing whitespace that Prettier drops. If GFM leaves the block open, no sibling may start on the next line. The plugin rejects the region if any check fails.
 
 ### Fragment Indentation
 
@@ -243,6 +243,8 @@ Even a short element expands when its tag needs a separate line. Prettier places
 When an element spans intervening Markdown, the first line of each later HTML block must establish that block for the indented lines that follow, as in the [table example](#fragment-indentation).
 
 Elsewhere, Prettier chooses the breaks. A break must never expose HTML content as Markdown or leave a following line as indented code. If the permitted boundary and indentation adjustments cannot preserve that interpretation, the region is rejected.
+
+If keeping the following content outside the block would require joining its trailing closing tags to the preceding line, the plugin rejects the region.
 
 ## Inline HTML
 

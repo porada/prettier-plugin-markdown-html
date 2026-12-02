@@ -352,9 +352,8 @@ function startsGFMParagraphBlock(
 }
 
 /**
- * Finds accepted regions whose HTML changes indentation, container, or block
- * boundaries in the trial print. A block may continue into the next accepted
- * HTML block in the same container.
+ * Finds accepted regions where a fragment fails to keep its text, container, or
+ * boundaries as a single HTML block in the trial print.
  */
 export function findChangedBlocks(
 	decisions: RegionDecisions,
@@ -421,24 +420,13 @@ export function findChangedBlocks(
 				node.position!.start.offset! < end &&
 				end <= node.position!.end.offset!
 		);
-		const next = fragments.find(
-			(candidate) =>
-				candidate.container === fragment.container &&
-				candidate.index === fragment.index + 1
-		);
-		const nextOffset = next && offsets.get(next.node);
-		const nextLineEnd = text.indexOf('\n', end + 1);
-		const continuesIntoNext =
-			nextOffset !== undefined &&
-			nextOffset > end &&
-			(nextLineEnd === -1 || nextOffset <= nextLineEnd);
 		// The parsed block can include the line feed that ends this fragment
 		const extendsPastFragment =
 			last !== undefined && last.node.position!.end.offset! > end + 1;
 
 		// Defer checks on absorbed fragments even if an earlier problem already
 		// requires this region to fall back
-		if (extendsPastFragment && !continuesIntoNext) {
+		if (extendsPastFragment) {
 			absorbedAfter.set(last.node, end);
 		}
 
@@ -446,15 +434,13 @@ export function findChangedBlocks(
 			continue;
 		}
 
-		if (
-			!first ||
-			!last ||
-			first.parent !== last.parent ||
-			!first.parent
-				.children!.slice(first.index, last.index + 1)
-				.every(({ type }) => type === 'html')
-		) {
+		if (!first || !last) {
 			problems.set(region, { kind: 'changed-role', position });
+			continue;
+		}
+
+		if (first !== last) {
+			problems.set(region, { kind: 'split-block', position });
 			continue;
 		}
 
@@ -463,46 +449,32 @@ export function findChangedBlocks(
 			continue;
 		}
 
-		// Each printed line must still belong to an HTML block and match the
-		// formatted line apart from trailing whitespace
 		const firstLine = text.slice(0, offset).split('\n').length;
-		const siblings = first.parent.children!.slice(
-			first.index,
-			last.index + 1
-		);
-		let lineProblem: 'reindented-block' | 'split-block' | undefined;
 
-		for (const [index, line] of lines.entries()) {
-			const lineNumber = firstLine + index;
-			const node = siblings.find(
-				({ position }) =>
-					position!.start.line <= lineNumber &&
-					lineNumber <= position!.end.line
-			);
-			const parsedLine =
-				node?.value?.split('\n')[
-					lineNumber - node.position!.start.line
-				];
-
-			if (parsedLine?.trimEnd() !== line.trimEnd()) {
-				lineProblem = node ? 'reindented-block' : 'split-block';
-				break;
-			}
-		}
-
-		if (lineProblem) {
-			problems.set(region, { kind: lineProblem, position });
+		if (first.node.position!.start.line !== firstLine) {
+			problems.set(region, { kind: 'changed-role', position });
 			continue;
 		}
 
-		const following = last.parent.children![last.index + 1];
+		const parsedLines = first.node.value!.split('\n');
 
 		if (
-			!continuesIntoNext &&
-			(extendsPastFragment ||
-				(endsInContinuingBlock(fragment.node.value) &&
-					following?.position?.start.line ===
-						last.node.position!.end.line + 1))
+			lines.some(
+				(line, index) =>
+					parsedLines[index]?.trimEnd() !== line.trimEnd()
+			)
+		) {
+			problems.set(region, { kind: 'reindented-block', position });
+			continue;
+		}
+
+		const following = first.parent.children![first.index + 1];
+
+		if (
+			extendsPastFragment ||
+			(endsInContinuingBlock(fragment.node.value) &&
+				following?.position?.start.line ===
+					first.node.position!.end.line + 1)
 		) {
 			problems.set(region, { kind: 'open-block', position });
 		}

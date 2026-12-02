@@ -539,7 +539,7 @@ Paste a snippet to compare the source with the formatted code.
 			const expectedOutput = plain.replace('<p   >', '<p>');
 			const expectedNotices = [
 				[
-					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Markdown would treat a blank line in the formatted HTML as a separator between HTML blocks.',
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, Markdown would read this fragment as more than one HTML block.',
 				],
 			];
 			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
@@ -876,20 +876,12 @@ para
 <pre>a</pre></span>
 <!-- prettier-ignore -->
 <p class='x'>hi</p>
-`,
-					options: {
-						htmlWhitespaceSensitivity: 'strict',
-					} satisfies Options,
-					output: `<span>
 
-para
-
-<pre>a</pre> </span>
-<!-- prettier-ignore -->
-<p class='x'>hi</p>
+<div   id='foo'>Ready</div>
 `,
 					context:
 						'before an ignore directive under strict whitespace sensitivity',
+					options: { htmlWhitespaceSensitivity: 'strict' } as const,
 				},
 				{
 					input: `<div><section>
@@ -905,24 +897,8 @@ third</pre></section></div>
 
 <div   id='foo'>Ready</div>
 `,
-					options: {},
-					output: `<div>
-    <section>
-
-para
-
-<pre>
-first
-  second
-
-third</pre> </section> </div>
-<!-- prettier-ignore -->
-<p class='x'>hi</p>
-
-<div id="foo">Ready</div>
-`,
 					context:
-						'after multiline preformatted text before an ignore directive',
+						'before an ignore directive after multiline preformatted text',
 				},
 				{
 					input: `<div><section>
@@ -938,53 +914,54 @@ para
 
 <div   id='foo'>Ready</div>
 `,
-					options: {},
-					output: `<div>
-    <section>
-
-para
-
-<!-- Comment
-  foo
-
- bar --> </section> </div>
-<!-- prettier-ignore -->
-<p class='x'>hi</p>
-
-<div id="foo">Ready</div>
-`,
 					context:
-						'after a multiline HTML comment before an ignore directive',
+						'before an ignore directive after a multiline HTML comment',
 				},
 				{
 					input: '<span>\n\npara\n\n<pre>x</pre></span>\n<pre>a\n\nb</pre>\n',
-					options: {},
-					output: '<span>\n\npara\n\n<pre>x</pre> </span>\n<pre>\na\n\nb</pre>\n',
 					context: 'before a multiline preformatted block',
+					consequence:
+						'end partway through an HTML block that follows.',
+					neighbor: '<pre>a\n\nb</pre>\n',
+					formattedNeighbor: '<pre>\na\n\nb</pre>\n',
 				},
 				{
-					input: '- <!-- a --><span>\n  text\n  <pre>x</pre></span>\n  more\n- next\n',
-					options: {},
-					output: '- <!-- a --><span>\n    text\n  <pre>x</pre> </span>\n    more\n- next\n',
+					input: "- <!-- a --><span>\n  text\n  <pre>x</pre></span>\n  more\n- next\n\n<div   id='foo'>Ready</div>\n",
 					context: 'before Markdown in a tight list item',
+					consequence: 'include the Markdown that follows.',
+					position: '3:3',
 				},
 			].map((row) => ({ ...row, parser }))
 		)
 	)(
-		'joins closing tags $context with the `$parser` parser',
+		'rejects an HTML region that would leave a block open $context with the `$parser` parser',
 		async ({
+			consequence = 'include the Prettier ignore comment that follows.',
+			formattedNeighbor = '<div id="foo">Ready</div>\n',
 			input,
+			neighbor = "<div   id='foo'>Ready</div>\n",
 			options: settings,
-			output: expectedOutput,
 			parser,
+			position = '5:1',
 		}) => {
 			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings, parser };
+			const plain = await format(input, { ...options, plugins: [] });
 
 			const { notices, output } = await formatWithNotices(input, options);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([]);
+			expect(output).toBe(plain.replace(neighbor, formattedNeighbor));
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toMatchObject({
+				output,
+			});
+			expect(notices).toStrictEqual([
+				[
+					expect.stringContaining(
+						`Skipped HTML formatting (${position}). After formatting, this HTML block would remain open in GitHub Flavored Markdown and ${consequence}`
+					),
+				],
+			]);
 		}
 	);
 
@@ -1026,27 +1003,62 @@ para
 		expect(output).toBe(expectedOutput);
 	});
 
+	const adjacentBlockInput =
+		"<div>\n\nfoo <!-- prettier-ignore -->\\\n    <div>bar</div>\n<p   >baz</p>\n\n</div>\n\n<section   id='qux'>quux</section>\n";
+
 	test.each(
 		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
 			[
 				{
-					input: '<!-- Badges --> <div align="center"><img src="badge.svg"></div>\nThe project formats Markdown.\n',
-					output: '<!-- Badges -->\n<div align="center"><img src="badge.svg" /></div>\n\nThe project formats Markdown.\n',
+					context: 'at the document root',
+					input: adjacentBlockInput,
+					rejections: 1,
 				},
 				{
-					input: '<pre>npm install prettier</pre> <p   align="center">Ready</p>\n## Usage\n',
-					output: '<pre>npm install prettier</pre>\n<p align="center">Ready</p>\n\n## Usage\n',
-				},
-				{
-					input: '- Install Prettier.\n\n  <!-- note --><div   class="tip">Ready</div>\n  Run the formatter.\n\n- Format the project.\n',
-					output: '- Install Prettier.\n\n  <!-- note -->\n  <div class="tip">Ready</div>\n\n    Run the formatter.\n\n- Format the project.\n',
+					context: 'in a block quote',
+					input: "> <div>\n>\n> foo\\\n>     <div>bar</div>\n> <p   >baz</p>\n>\n> </div>\n>\n> <section   id='qux'>quux</section>\n",
+					rejections: 2,
 				},
 			].map((row) => ({ ...row, parser }))
 		)
 	)(
-		'formats an HTML block that Prettier separates from the Markdown after it with the `$parser` parser in $input',
-		async ({ input, output: expectedOutput, parser }) => {
+		'rejects a block that would merge into preceding HTML $context with the `$parser` parser',
+		async ({ input, parser, rejections }) => {
 			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plainOptions = { ...options, plugins: [] };
+			const plain = await format(input, plainOptions);
+			const expectedOutput = plain.replace(
+				"<section   id='qux'>",
+				'<section id="qux">'
+			);
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			// Prettier reads both elements as one HTML block on the next pass
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toStrictEqual({
+				notices: [],
+				output: expectedOutput.replace(
+					'<p   >baz</p>',
+					'    <p>baz</p>'
+				),
+			});
+			expect(notices).toHaveLength(rejections);
+			await expect(format(plain, plainOptions)).resolves.toBe(plain);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'formats a block separated from preceding HTML by a blank line with the `%s` parser',
+		async (parser) => {
+			const input = adjacentBlockInput.replace('\n<p', '\n\n<p');
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain
+				.replace('<p   >baz</p>', '<p>baz</p>')
+				.replace("<section   id='qux'>", '<section id="qux">');
 
 			const { notices, output } = await formatWithNotices(input, options);
 
@@ -1056,7 +1068,48 @@ para
 		}
 	);
 
-	test('rejects an HTML block that would remain open before Markdown that Prettier prints on the next line', async () => {
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					input: '<!-- Badges --> <div align="center"><img src="badge.svg"></div>\nThe project formats Markdown.\n',
+					position: '1:1',
+				},
+				{
+					input: '<pre>npm install prettier</pre> <p   align="center">Ready</p>\n## Usage\n',
+					position: '1:1',
+				},
+				{
+					input: '- Install Prettier.\n\n  <!-- note --><div   class="tip">Ready</div>\n  Run the formatter.\n\n- Format the project.\n',
+					position: '3:3',
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'rejects a fragment that would split even when Markdown after it is separate with the `$parser` parser in $input',
+		async ({ input, parser, position }) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+			const expectedNotices = [
+				[
+					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, Markdown would read this fragment as more than one HTML block.`,
+				],
+			];
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toStrictEqual({ notices: expectedNotices, output });
+			expect(notices).toStrictEqual(expectedNotices);
+		}
+	);
+
+	test('rejects a fragment that would split before a Liquid tag', async () => {
 		const input =
 			'<!-- Badges --> <div align="center"><img src="badge.svg"></div>\n{% include footer.html %}\n';
 
@@ -1073,7 +1126,7 @@ para
 		);
 		expect(notices).toStrictEqual([
 			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.',
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:1). After formatting, Markdown would read this fragment as more than one HTML block.',
 			],
 		]);
 	});
@@ -1082,18 +1135,18 @@ para
 		{
 			input: '- Install the extension.\n\n  <!-- logo --> <div align="center"><img src="logo.svg"></div>\n  - Press <kbd>Enter</kbd> to run it.\n',
 			notices: [
-				'(3:3). Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.',
+				'(3:3). After formatting, Markdown would read this fragment as more than one HTML block.',
 			],
 		},
 		{
 			input: '- Install the extension.\n\n  <!-- logo --> <div align="center"><img src="logo.svg"></div>\n  - Copyright <year> <holder>\n',
 			notices: [
-				'(3:3). Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.',
+				'(3:3). After formatting, Markdown would read this fragment as more than one HTML block.',
 				'(4:15). Close `<year>` with `</year>` in the same Markdown region, or escape `<` as `&lt;` if the tag is meant as text.',
 			],
 		},
 	])(
-		'rejects an HTML block that would take in a nested list item with inline HTML in $input',
+		'rejects a fragment that would split before a nested list item with inline HTML in $input',
 		async ({ input, notices }) => {
 			const expectedOutput = await format(input, {
 				...SPEC_EXAMPLE_OPTIONS,
@@ -2139,9 +2192,9 @@ describe('Content Preservation', () => {
 	});
 
 	test('keeps lone brackets inside comments in HTML blocks', async () => {
-		const input = '<div><span>\n\n<!-- foo\n>\nbar --></span></div>\n';
+		const input = '<div   ><span><!-- foo\n>\nbar --></span></div>\n';
 		const expectedOutput =
-			'<div>\n    <span>\n\n<!-- foo\n>\nbar --></span>\n</div>\n';
+			'<div>\n    <span\n        ><!-- foo\n>\nbar --></span\n    >\n</div>\n';
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
@@ -2149,6 +2202,30 @@ describe('Content Preservation', () => {
 		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 			output
 		);
+	});
+
+	test('keeps a comment’s lone bracket when its formatted fragment would split', async () => {
+		const input = '<div><span>\n\n<!-- foo\n>\nbar --></span></div>\n';
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedNotices = [
+			[
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). After formatting, Markdown would read this fragment as more than one HTML block.',
+			],
+		];
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(plain);
+		await expect(
+			formatWithNotices(output, SPEC_EXAMPLE_OPTIONS)
+		).resolves.toStrictEqual({ notices: expectedNotices, output });
+		expect(notices).toStrictEqual(expectedNotices);
 	});
 
 	test('keeps the opening tag of an HTML block on its own line', async () => {
@@ -2588,7 +2665,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 	);
 
 	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats a nested HTML block after the outer region stops absorbing it with the `%s` parser',
+		'formats a nested HTML block after rejecting an outer region that would split with the `%s` parser',
 		async (parser) => {
 			const input =
 				'- <div>\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
@@ -2596,7 +2673,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 			const plain = await format(input, { ...options, plugins: [] });
 			const expectedOutput = plain.replaceAll('<p   >', '<p>');
 			const notice =
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (5:3). Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.';
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (5:3). After formatting, Markdown would read this fragment as more than one HTML block.';
 			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 			onTestFinished(() => {
 				warn.mockRestore();
@@ -2614,31 +2691,29 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 	);
 
 	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps nested Markdown after successive HTML blocks with the `%s` parser',
+		'keeps nested Markdown after rejecting successive HTML blocks with the `%s` parser',
 		async (parser) => {
 			const input = `- <div>
 
   text
 
   <!-- a --></div>
-  <!-- b --><span   >x</span>
+  <!-- b --><div   >x</div>
   - nested
 
 - <p   >item 2</p>
 `;
-			const expectedOutput = `- <div>
-
-    text
-
-  <!-- a --> </div>
-  <!-- b --><span   >x</span>
-    - nested
-
-- <p>item 2</p>
-`;
 			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const notice =
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (6:3). Formatting would make the next line of Markdown part of this HTML block. Add a blank line after the block.';
+			const plain = await format(input, { ...options, plugins: [] });
+			const expectedOutput = plain.replace('<p   >item 2', '<p>item 2');
+			const expectedNotices = [
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (5:3). After formatting, this HTML block would continue into the HTML block on the next line.',
+				],
+				[
+					'[prettier-plugin-markdown-html] Skipped HTML formatting (6:3). After formatting, Markdown would read this fragment as more than one HTML block.',
+				],
+			];
 			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 			onTestFinished(() => {
 				warn.mockRestore();
@@ -2650,13 +2725,13 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 
 			expect(output).toBe(expectedOutput);
 			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toStrictEqual([[notice]]);
-			expect(warn.mock.calls).toStrictEqual([[notice]]);
+			expect(firstPassNotices).toStrictEqual(expectedNotices);
+			expect(warn.mock.calls).toStrictEqual(expectedNotices);
 		}
 	);
 
 	test.each(MARKDOWN_PARSER_NAMES)(
-		'retries a nested HTML block when separate fragments of the outer region split and absorb it with the `%s` parser',
+		'formats nested HTML when an earlier fragment of its outer region would split with the `%s` parser',
 		async (parser) => {
 			const input =
 				'- <div onclick="md`# Heading\n  <div>Text</div>`">\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
@@ -2664,7 +2739,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 			const plain = await format(input, { ...options, plugins: [] });
 			const expectedOutput = plain.replaceAll('<p   >', '<p>');
 			const notice =
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). Markdown would treat a blank line in the formatted HTML as a separator between HTML blocks.';
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (1:3). After formatting, Markdown would read this fragment as more than one HTML block.';
 			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 			onTestFinished(() => {
 				warn.mockRestore();
@@ -3016,10 +3091,9 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 	});
 
 	test('formats HTML blocks without closing elements that rejected inline regions leave open', async () => {
-		const input =
-			'- foo <p>bar\n  <!-- baz --><div   >qux</div>\n  <!-- quux -->\n';
+		const input = '- foo <p>bar\n  <div   >qux</div>\n  <!-- quux -->\n';
 		const expectedOutput =
-			'- foo <p>bar\n  <!-- baz -->\n  <div>qux</div>\n  <!-- quux -->\n';
+			'- foo <p>bar\n  <div>qux</div>\n  <!-- quux -->\n';
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
@@ -5018,7 +5092,7 @@ Read the <a href="guide.md">setup guide</a>.
 
 	test('formats an HTML block separated from a standalone ignore comment by a blank line', async () => {
 		const input =
-			"<!-- Releases --><div   class='foo'>Release notes</div>\n\n<!-- prettier-ignore-end -->\n";
+			"<!-- Releases -->\n<div   class='foo'>Release notes</div>\n\n<!-- prettier-ignore-end -->\n";
 		const expectedOutput =
 			'<!-- Releases -->\n<div class="foo">Release notes</div>\n\n<!-- prettier-ignore-end -->\n';
 
@@ -5320,10 +5394,11 @@ Read the <a href="guide.md">setup guide</a>.
 		]);
 	});
 
-	test('applies pragmas to the Markdown document rather than to fragments', async () => {
-		const input = 'foo\n\n<!-- @noformat --><div   id = "bar">baz</div>\n';
+	test('formats a fragment that starts with an ignore pragma inside a Markdown document', async () => {
+		const input =
+			'foo\n\n<!-- @noformat --><span   id = "bar">baz</span>\n';
 		const expectedOutput =
-			'foo\n\n<!-- @noformat -->\n<div id="bar">baz</div>\n';
+			'foo\n\n<!-- @noformat --><span id="bar">baz</span>\n';
 		const options = { ...SPEC_EXAMPLE_OPTIONS, checkIgnorePragma: true };
 
 		const output = await format(input, options);

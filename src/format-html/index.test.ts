@@ -29,6 +29,7 @@ test('formats HTML', async () => {
 
 test('overrides line endings, appends plugins, and omits parser options', async () => {
 	const output = await formatHTML('foo', {
+		checkIgnorePragma: true,
 		endOfLine: 'crlf',
 		plugins: ['prettier-plugin-bar'],
 		printer: vi.fn(),

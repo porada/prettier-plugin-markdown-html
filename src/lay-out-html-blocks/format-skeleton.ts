@@ -573,17 +573,10 @@ function scanMarkup(html: string): MarkupToken[] {
 /**
  * Checks for attribute ignore directives in HTML comments.
  */
-export function isHTMLAttributeIgnoreDirective(comment: string): boolean {
+function isHTMLAttributeIgnoreDirective(comment: string): boolean {
 	const value = comment.slice(4, -3).trim();
 
 	return /^prettier-ignore-attribute(?:\s+.+)?$/s.test(value);
-}
-
-/**
- * Lists the comments in HTML, outside preserved content, in source order.
- */
-export function listComments(html: string): MarkupToken[] {
-	return scanMarkup(html).filter(({ kind }) => kind === 'comment');
 }
 
 /**
@@ -612,7 +605,7 @@ export function isFragment(
 /**
  * Returns an HTML block’s source without the line break that ends it.
  */
-export function getBlockSource(node: AST.HTMLNode): string {
+function getBlockSource(node: AST.HTMLNode): string {
 	return node.value.replace(/\r?\n$/, '');
 }
 

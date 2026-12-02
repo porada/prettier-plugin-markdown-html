@@ -1432,16 +1432,20 @@ test.each(
 				input: '<!-- foo --><div>\n</div>\n',
 				position: '1:1',
 			},
+			{
+				input: '<!-- Comment 1 --><div   >foo</div>\n<!-- Comment 2 -->\n',
+				position: '1:1',
+			},
 		].map((row) => ({ ...row, parser }))
 	)
 )(
-	'rejects an HTML block whose join with the following HTML block would change on the next pass with the `$parser` parser ($input)',
+	'rejects an HTML block that would continue into the next HTML block with the `$parser` parser in $input',
 	async ({ input, parser, position }) => {
 		const options = { parser, plugins: [pluginMarkdownHTML] };
 		const expectedOutput = await format(input, { parser });
 		const expectedNotices = [
 			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, this HTML block would combine with the HTML block after it, so formatting the result again would change it.`,
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). After formatting, this HTML block would continue into the HTML block on the next line.`,
 			],
 		];
 
@@ -1460,18 +1464,18 @@ test.each(
 );
 
 test.each(MARKDOWN_PARSER_NAMES)(
-	'rejects only the nested HTML block whose join would change on the next pass with the `%s` parser',
+	'rejects only the nested HTML block that would continue into its neighbor with the `%s` parser',
 	async (parser) => {
 		const input =
 			'<div>\n\n<!-- foo --><p   >bar</p>\n<p   >baz</p>\n\n</div>\n';
 		const options = { parser, plugins: [pluginMarkdownHTML] };
 		const expectedNotices = [
 			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). After formatting, this HTML block would combine with the HTML block after it, so formatting the result again would change it.',
+				'[prettier-plugin-markdown-html] Skipped HTML formatting (3:1). After formatting, this HTML block would continue into the HTML block on the next line.',
 			],
 		];
-		const expectedOutput =
-			'<div>\n\n<!-- foo --><p   >bar</p>\n<p>baz</p>\n\n</div>\n';
+		const plain = await format(input, { parser });
+		const expectedOutput = plain.replace('<p   >baz</p>', '<p>baz</p>');
 
 		const { notices, output } = await formatWithNotices(input, options);
 
@@ -1504,8 +1508,8 @@ test.each(
 	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
 		[
 			{
-				input: '<!-- Comment 1 --><div   >foo</div>\n<!-- Comment 2 -->\n',
-				output: '<!-- Comment 1 -->\n<div>foo</div>\n<!-- Comment 2 -->\n',
+				input: '<!-- Comment -->\n<div   >foo</div>\n\n<p   >bar</p>\n',
+				output: '<!-- Comment -->\n<div>foo</div>\n\n<p>bar</p>\n',
 			},
 			{
 				input: '<div></div><div>\n<!-- Comment -->\n\n</div>\n',
