@@ -472,8 +472,6 @@ A rejection caused by the input covers the [smallest region](#document-regions) 
 - A paragraph, heading, or table cell leaves a `pre` or [raw text element](#comments-scripts-preformatted-text) open.
 - An HTML block contains an [unfinished tag, comment, CDATA section, declaration, or processing instruction](#reading-tags). In an inline fragment, such a construct rejects only the inline region.
 
-When rejection extends to the end of the container, one [notice](#notices) identifies the original problem for the entire span.
-
 ### Tag Matching
 
 [Raw tags](#reading-tags) must pair within their region and their HTML must be [acceptable to Prettier](#region-html), regardless of the Markdown between them.
@@ -597,13 +595,13 @@ When a `pre` or raw text element opens and closes in separate sibling HTML block
 
 ### Notices
 
-By default, the plugin reports rejected regions on standard error and returns the formatted document.
+By default, the plugin returns the formatted document. On the first pass, it reports rejections on standard error. A rejection that [extends through the last block of a container](#rejected-regions) counts once. A rejected region inside another rejection gets no separate notice. An [ignore directive](#ignore-directives) that protects the entire region silences its notice.
 
-Each formatting operation reports rejections once, in document order. A notice identifies the plugin, the original Markdown position, the reason, and the file path if supplied. A rejected region inside a larger rejected region gets no separate notice. The first five notices per document appear individually. If more remain, a final line gives their count. The wording is unspecified.
+The first five notices per document appear individually. If more remain, a final line gives their count. The wording and source position are unspecified.
 
-Notices have no effect on the result and no option of their own. When a region causes a notice, fixing its HTML or protecting the entire region with an [ignore directive](#ignore-directives) clears that notice.
+[Stability](#stability) applies to the formatted Markdown. The presence and content of notices on later passes are unspecified.
 
-When the `PRETTIER_DEBUG` environment variable is non-empty, the plugin throws an error in place of the first notice and returns no formatted document. The error gives the same reason and Markdown position as the notice. This follows Prettier’s debugging convention for embedded code. A [plain Prettier error](#errors) takes precedence.
+When the `PRETTIER_DEBUG` environment variable is non-empty, the plugin throws an error in place of the first notice. This follows Prettier’s debugging convention for embedded code. A [plain Prettier error](#errors) takes precedence.
 
 ## Formatting Controls
 
@@ -627,7 +625,7 @@ Nesting and container prefixes reduce the width available for layout. Preserving
 
 Inside raw HTML, Prettier chooses and formats the embedded languages it recognizes, including supported `script` and `style` content. The effective embedded language setting governs that formatting. The plugin infers no additional languages.
 
-With embedded formatting set to `off`, Prettier skips embedded language formatting and still applies its HTML layout. For embedded languages Prettier does not recognize, the plugin uses the HTML formatter’s result. If formatting an embedded language fails, the plugin preserves whatever Prettier preserves. If the HTML formatter throws while formatting the region, as it can in debug mode, the plugin [rejects the region with the formatter’s message](#supported-syntax). Embedded content follows the same rules for acceptance, [content preservation](#content-preservation), and stability.
+With embedded formatting set to `off`, Prettier skips embedded language formatting and still applies its HTML layout. For embedded languages Prettier does not recognize, the plugin uses the HTML formatter’s result. If formatting an embedded language fails, the plugin preserves whatever Prettier preserves. If the HTML formatter throws while formatting the region, as it can in debug mode, the plugin [rejects the region](#rejected-regions). Embedded content follows the same rules for acceptance, [content preservation](#content-preservation), and stability.
 
 ### Ignore Directives
 
@@ -667,11 +665,9 @@ A `prettier-ignore` comment is an HTML ignore directive when it sits inside an e
 
 In any other position, the plugin rejects the smallest region containing one of the three comments. This includes a nested comment in a block that ends on the line containing a closing delimiter, such as a block that starts with `<pre>`. It also includes a top-level comment that shares its fragment with other source, even just text or whitespace. Each pass checks its own input, so the rejection recurs while the comment remains in that position. When plain Prettier drops trailing whitespace that was the fragment’s only other source, the [next pass](#rejected-regions-on-later-passes) applies the Markdown ignore rules.
 
-The HTML formatter looks for an HTML ignore directive’s target only in its own block, using its own rules for ignored nodes. The plugin skips [closing-tag corrections](#corrections) within the target. A problem inside the target can still cause rejection. For example, when `</br>` follows an ignored `<li>` with only text between the tags, the [notice](#notices) identifies the unmatched `</br>`.
+The HTML formatter looks for an HTML ignore directive’s target only in its own block, using its own rules for ignored nodes. The plugin skips [closing-tag corrections](#corrections) within the target. A problem inside the target can still cause rejection. For example, the region is rejected when an unmatched `</br>` follows an ignored `<li>` with only text between the tags.
 
-If an omitted closing tag leaves it unclear whether the target includes a tag that needs correction, the plugin rejects the smallest region containing that tag and reports the unclear boundary. For example, an ignored `li` can omit its closing tag before a second `li` containing `</br>`. The unmatched `</br>` prevents the HTML parser from establishing where the first item ends. An explicit `</li>` before the second item lets the plugin correct its `</br>` to `<br />`.
-
-If a separate syntax error in the same HTML block prevents the plugin from determining what a `prettier-ignore` comment protects, the notice can point to that error or to an uncorrected closing tag. After the syntax error is fixed, the next pass checks the ignore boundary again.
+If an omitted closing tag leaves it unclear whether the target includes a tag that needs correction, the plugin rejects the smallest region containing that tag. For example, an ignored `li` can omit its closing tag before a second `li` containing `</br>`. The unmatched `</br>` prevents the HTML parser from establishing where the first item ends. An explicit `</li>` before the second item lets the plugin correct its `</br>` to `<br />`.
 
 Within an HTML block, `prettier-ignore-attribute` follows the HTML formatter’s rules for ignored attributes.
 
@@ -693,10 +689,7 @@ Prettier’s HTML parser determines how to format accepted HTML, including custo
 
 Prettier’s Markdown and HTML parsers give MDX, JSX, and template syntax their usual interpretation in these languages. The plugin adds no dialect or execution semantics, infers no other language, and leaves literal text intact.
 
-The guarantees in this document assume Prettier’s own Markdown and HTML parsers and printers. Other plugins can format unrelated languages. If another plugin replaces a Markdown or HTML parser or printer, only the following two rules still apply.
-
-- The plugin checks the syntax tree format of the configured Markdown parser and [raises an error](#errors) if it cannot use that format.
-- Any failure of the configured HTML formatter on an individual region causes the plugin to reject that region with the formatter’s message. This includes a parser or printer that throws and a replacement HTML parser whose syntax tree has no printer.
+The formatting contract applies when Prettier supplies both the Markdown and HTML parsers and printers. Other plugins can format unrelated languages. Behavior with a replacement Markdown or HTML parser or printer is unspecified.
 
 <a id="region-html"></a>For the acceptance check, the input to Prettier’s HTML parser begins with `<name>` for each enclosing raw element, outermost first, using the name as written. The region’s raw HTML fragments follow in source order, as written after any [corrections](#corrections) and without intervening Markdown. An inline region’s fragments join directly. A block region joins its own HTML blocks and those of its accepted child block regions in the same container with one line break between blocks, leaving out inline HTML in the intervening Markdown.
 
@@ -718,7 +711,7 @@ The plugin decides what to format from Prettier’s Markdown syntax tree and the
 - For the rendering comparison, Prettier’s Markdown parser and the reference renderer must read the same source text in the input region as raw HTML, in the same inline or block role and in the same Markdown container. First-pass stability is independent of this agreement.
 - Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. The plugin keeps its [inline tags](#line-breaks) from starting HTML blocks, even where plain Prettier would wrap the line.
 - <a id="rejected-regions-on-later-passes"></a>A rejected region takes plain Prettier’s text. On the next pass, the plugin reads that text anew and may accept what it previously rejected.
-- Prettier’s HTML parser and a browser can give the same tags different meanings, including in foreign content. Defects in a successful HTML formatter result pass through. A [formatter failure](#supported-syntax) rejects the region.
+- Prettier’s HTML parser and a browser can give the same tags different meanings, including in foreign content. Defects in a successful HTML formatter result pass through. A [formatter failure](#errors) rejects the region.
 - The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). Outside the supported shapes, the plugin makes no rendering or stability promise.
 
 ### Formatting Decisions
@@ -726,13 +719,13 @@ The plugin decides what to format from Prettier’s Markdown syntax tree and the
 1. Prettier identifies raw HTML fragments and the source protected by its directives.
 2. Within each region the plugin applies the two in-place corrections where eligible and checks whether the HTML can be formatted.
 3. Accepted HTML takes Prettier’s layout under the effective options, with the [block](#block-html) or [inline](#inline-html) boundaries its Markdown context requires.
-4. A rejected region takes plain Prettier’s text on this pass and produces a [notice](#notices) unless a directive protects it.
+4. A rejected region takes plain Prettier’s text on this pass and follows the [notice rules](#notices).
 
 ### Conformance
 
 For every input, an HTML problem leaves the file formattable outside [debug mode](#notices). A rejected region must match the corresponding text in plain Prettier’s output exactly.
 
-The layout rules apply to all HTML the plugin formats and are judged on the lines it prints. If no layout satisfies them, the region is rejected.
+The plugin may reject a region even when its HTML is valid. When several layouts satisfy the [block](#block-html) or [inline](#inline-html) rules, the choice among them is unspecified. If the printed lines cannot satisfy those rules, the region is rejected.
 
 For each [supported region](#supported-shapes) on which [the parsers agree in the input](#limits), the plugin must preserve that region’s rendering under the [GFM profile](#gfm-profile) whenever plain Prettier preserves it. This comparison covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization and the two [corrections](#corrections). A rendering change elsewhere in the document, including in an unsupported region, leaves that guarantee intact.
 
@@ -750,7 +743,7 @@ An error that plain Prettier raises for the same input and options takes precede
 
 When the plugin can attribute an HTML failure to one region, it rejects that region, even when its own work caused the failure. Otherwise it rejects every region the failure may involve. The set of regions affected by such a failure is unspecified. In either case, the plugin reports rejections as described in [Notices](#notices).
 
-The plugin raises its own error only if a [compatibility check](#supported-syntax) fails or debug mode turns a notice into an error. Each such error identifies the plugin and retains any underlying error as its cause. Positions, when available, refer to the original Markdown.
+Within the [supported configuration](#supported-syntax), the plugin raises its own error only when debug mode turns a notice into an error. The error identifies the plugin and retains any underlying error as its cause.
 
 ### Settings
 
