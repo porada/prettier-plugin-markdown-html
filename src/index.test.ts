@@ -1,11 +1,4 @@
-import type {
-	AstPath,
-	Options,
-	Parser,
-	ParserOptions,
-	Plugin,
-	Printer,
-} from 'prettier';
+import type { Options, ParserOptions, Plugin } from 'prettier';
 import type { PluginOptions } from './index.ts';
 import type { AST } from './types/index.d.ts';
 import { format, formatWithCursor } from 'prettier';
@@ -54,9 +47,6 @@ test('exposes correct public API', () => {
 });
 
 const MARKDOWN_PARSER_NAMES = ['markdown', 'remark'] as const;
-
-const TEST_EMBEDDED_MARKDOWN =
-	'<p   align="center">foo</p>\n\n```markdown\n*   bar\n\n<div   >baz</div>\n```\n';
 
 async function formatWithNotices(
 	input: string,
@@ -145,154 +135,6 @@ Comes without any additional dependencies.
 </div>
 `;
 
-function createPriorParser(
-	parserName: (typeof MARKDOWN_PARSER_NAMES)[number]
-): Parser {
-	return {
-		...markdownParsers[parserName],
-		preprocess: async () => {
-			await Promise.resolve();
-			return 'Parser <span id = "foo">baz</span>\n';
-		},
-	};
-}
-
-function createPriorPrinter(identifier: string): Printer {
-	const nativePrinterPreprocess = markdownPrinters.mdast.preprocess;
-
-	return {
-		...markdownPrinters.mdast,
-		async preprocess(ast, options) {
-			const root = (
-				typeof nativePrinterPreprocess === 'function'
-					? await nativePrinterPreprocess.call(
-							markdownPrinters.mdast,
-							ast,
-							options
-						)
-					: ast
-			) as AST.RootNode;
-			const htmlNode = root.children
-				.flatMap((node) => node.children ?? [])
-				.find(
-					(node): node is AST.HTMLNode =>
-						node.type === 'html' && typeof node.value === 'string'
-				);
-
-			if (!htmlNode) {
-				throw new TypeError('Expected an HTML node');
-			}
-
-			htmlNode.value = htmlNode.value.replace(
-				/id\s*=\s*"[^"]*"/,
-				`id="${identifier}"`
-			);
-			return root;
-		},
-	};
-}
-
-function copyOwnHooks(): { parser: Parser; printer: Printer } {
-	const parser = pluginMarkdownHTML.parsers?.markdown;
-	const printer = parser && pluginMarkdownHTML.printers?.[parser.astFormat];
-
-	if (!parser || !printer) {
-		throw new TypeError('Expected a `markdown` parser and its printer');
-	}
-
-	return { parser: { ...parser }, printer: { ...printer } };
-}
-
-function createPriorPlugin(
-	parserName: (typeof MARKDOWN_PARSER_NAMES)[number]
-): Plugin {
-	return {
-		parsers: {
-			[parserName]: createPriorParser(parserName),
-		},
-		printers: {
-			mdast: createPriorPrinter('bar'),
-		},
-	};
-}
-
-function createPluginReusingOpeningTag(
-	parser: (typeof MARKDOWN_PARSER_NAMES)[number],
-	tagName: string
-): { plugin: Plugin; preparedLeaves: AST.Node[] } {
-	const nativePrinter = markdownPrinters.mdast;
-	const preparedLeaves: AST.Node[] = [];
-
-	function reuseOpeningTag(parent: AST.Node): boolean {
-		return (
-			parent.children?.some((node, index, children) => {
-				if (
-					node.type !== 'html' ||
-					!node.value?.startsWith(`<${tagName}`)
-				) {
-					return reuseOpeningTag(node);
-				}
-
-				const shared = Object.assign(preparedLeaves[0] ?? node, node);
-
-				children[index] = shared;
-				preparedLeaves.push(shared);
-				return true;
-			}) ?? false
-		);
-	}
-
-	const plugin: Plugin = {
-		parsers: { [parser]: { ...markdownParsers[parser] } },
-		printers: {
-			mdast: {
-				...nativePrinter,
-				async preprocess(ast, options) {
-					const root = (await nativePrinter.preprocess!(
-						ast,
-						options
-					)) as AST.RootNode;
-
-					if (!reuseOpeningTag(root)) {
-						throw new TypeError(
-							`Expected an opening ${tagName} tag`
-						);
-					}
-
-					return root;
-				},
-			},
-		},
-	};
-
-	return { plugin, preparedLeaves };
-}
-
-test('composes native parser preprocess hooks', async () => {
-	const nativePreprocess = markdownParsers.markdown.preprocess;
-
-	markdownParsers.markdown.preprocess = async (text) => {
-		await Promise.resolve();
-		return `Native ${text}`;
-	};
-
-	onTestFinished(() => {
-		markdownParsers.markdown.preprocess = nativePreprocess;
-	});
-
-	const parser = pluginMarkdownHTML.parsers?.markdown;
-
-	if (!parser || typeof parser === 'function' || !parser.preprocess) {
-		throw new TypeError('Expected a direct `markdown` parser');
-	}
-
-	const output = await parser.preprocess('foo\n', {
-		plugins: [pluginMarkdownHTML],
-	} as unknown as ParserOptions);
-
-	expect(output).toBe('Native foo\n');
-});
-
 test('formats raw HTML in Markdown', async () => {
 	const options = {
 		parser: 'markdown' as const,
@@ -370,115 +212,31 @@ test('leaves an unrelated `mdast` parser to its fallback printer', async () => {
 	expect(output).toBe(expectedOutput);
 });
 
-test('leaves raw HTML alone under an alias for this plugin’s parser', async () => {
-	const { parser } = copyOwnHooks();
-	const input = '<div id = "foo">bar</div>\n';
-	const aliasPlugin: Plugin = { parsers: { 'markdown-alias': parser } };
-	const options = {
-		parser: 'markdown-alias',
-		plugins: [aliasPlugin, pluginMarkdownHTML],
-	};
-	const expectedOutput = await format(input, { parser: 'markdown' });
-
-	const { notices, output } = await formatWithNotices(input, options);
-
-	expect(output).toBe(expectedOutput);
-	expect(notices).toStrictEqual([]);
-});
-
-test('checks footnote definitions as printed with another Markdown parser', async () => {
-	const parserPlugin: Plugin = {
-		parsers: { markdown: { ...markdownParsers.markdown } },
-	};
-
-	const input =
-		'[^foo]: bar\n\n    - [ ] baz\n\n      <div>\n      <p>qux</p>\n      </div>\n';
-
-	await expect(
-		format(input, {
-			parser: 'markdown',
-			plugins: [parserPlugin, pluginMarkdownHTML],
-		})
-	).resolves.toBe(await format(input, { parser: 'markdown' }));
-});
-
-test('checks Markdown with the last plugin that supplies the parser', async () => {
-	const earlierPlugin: Plugin = {
-		parsers: {
-			markdown: {
-				...markdownParsers.markdown,
-				preprocess: (text) => text.replaceAll('foo', 'bar'),
-			},
-		},
-	};
-	const laterPlugin: Plugin = {
-		parsers: { markdown: markdownParsers.markdown },
-	};
-
-	const input = '---\ntitle: foo\n---\n\nbaz\n';
-
-	await expect(
-		format(input, {
-			parser: 'markdown',
-			plugins: [earlierPlugin, laterPlugin, pluginMarkdownHTML],
-		})
-	).resolves.toBe(input);
-});
-
 test.each(MARKDOWN_PARSER_NAMES)(
-	'composes prior parser and printer preprocess hooks with the `%s` parser',
-	async (parserName) => {
-		const priorPlugin = createPriorPlugin(parserName);
-		const options = {
-			parser: parserName,
-			plugins: [priorPlugin, pluginMarkdownHTML],
-		};
-
-		const output = await format('ignored\n', options);
-
-		expect(output).toMatchInlineSnapshot(`
-			"Parser <span id="bar">baz</span>
-			"
-		`);
-	}
-);
-
-test.each(MARKDOWN_PARSER_NAMES)(
-	'skips prior `mdast` printer preprocessors with incompatible structural hooks with the `%s` parser',
-	async (parserName) => {
-		const priorPlugin: Plugin = {
+	'uses Prettier’s built-in Markdown hooks with the `%s` parser',
+	async (parser) => {
+		const parse = vi.fn(markdownParsers[parser].parse);
+		const preprocess = vi.fn(markdownPrinters.mdast.preprocess);
+		const earlierPlugin: Plugin = {
 			parsers: {
-				[parserName]: markdownParsers[parserName],
+				[parser]: { ...markdownParsers[parser], parse },
 			},
 			printers: {
-				mdast: {
-					getVisitorKeys: () => [],
-					preprocess: async () => {
-						await Promise.resolve();
-						return { type: 'custom' };
-					},
-					print: () => 'CUSTOM',
-				},
+				mdast: { ...markdownPrinters.mdast, preprocess },
 			},
 		};
+		const input = '*   See <span id = "foo">bar</span>\n';
+		const options = {
+			parser,
+			plugins: [earlierPlugin, pluginMarkdownHTML],
+		};
 
-		const priorOutput = await format('foo\n', {
-			parser: parserName,
-			plugins: [priorPlugin],
-		});
+		const output = await format(input, options);
 
-		const expectedOutput = await format('foo\n', {
-			parser: parserName,
-			plugins: [pluginMarkdownHTML],
-		});
-
-		const output = await format('foo\n', {
-			parser: parserName,
-			plugins: [priorPlugin, pluginMarkdownHTML],
-		});
-
-		expect(priorOutput).toBe('CUSTOM');
-		expect(output).toBe(expectedOutput);
+		expect(output).toBe('- See <span id="foo">bar</span>\n');
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(parse).not.toHaveBeenCalled();
+		expect(preprocess).not.toHaveBeenCalled();
 	}
 );
 
@@ -1973,89 +1731,28 @@ test('restores plain Prettier’s blank line after a link reference definition w
 });
 
 test.each([
-	{ input: '```md\nfoo\n```\n', parser: 'mdx' },
 	{
-		input: '<script type="text/markdown">\nfoo\n</script>\n',
+		input: '<script type="text/markdown">\n*   foo\n\n<div   >bar</div>\n</script>\n',
 		parser: 'html',
 	},
+	{
+		input: '```md\n*   foo\n\n<div   >bar</div>\n```\n',
+		parser: 'mdx',
+	},
 ])(
-	'leaves Markdown embedded in `$parser` to a parser with its own syntax tree',
+	'leaves Markdown embedded in `$parser` to plain Prettier',
 	async ({ input, parser }) => {
-		vi.stubEnv('PRETTIER_DEBUG', '1');
-		onTestFinished(() => {
-			vi.unstubAllEnvs();
-		});
-		const fooPlugin: Plugin = {
-			parsers: {
-				markdown: {
-					astFormat: 'foo',
-					locEnd: (node: { text: string }) => node.text.length,
-					locStart: () => 0,
-					parse: (text, { parentParser }) => ({
-						parentParser,
-						text,
-						type: 'foo',
-					}),
-				},
-			},
-			printers: {
-				foo: {
-					print: (path) => {
-						const { parentParser, text } = path.node as {
-							parentParser: string;
-							text: string;
-						};
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+		const expectedOutput = await format(input, { parser });
 
-						return `${parentParser} ${text.trim().toUpperCase()}`;
-					},
-				},
-			},
-		};
+		const { notices, output } = await formatWithNotices(input, options);
 
-		await expect(
-			format(input, { parser, plugins: [fooPlugin, pluginMarkdownHTML] })
-		).resolves.toBe(await format(input, { parser, plugins: [fooPlugin] }));
+		expect(expectedOutput).toContain('- foo');
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
 	}
 );
-
-test('leaves Markdown embedded in MDX to a parser with its own syntax tree when a later plugin supplies a Markdown printer', async () => {
-	vi.stubEnv('PRETTIER_DEBUG', '1');
-	onTestFinished(() => {
-		vi.unstubAllEnvs();
-	});
-	const input = '```md\nfoo\n```\n';
-	const fooPlugin: Plugin = {
-		parsers: {
-			markdown: {
-				astFormat: 'foo',
-				locEnd: (node: { text: string }) => node.text.length,
-				locStart: () => 0,
-				parse: (text) => ({ text, type: 'foo' }),
-			},
-		},
-		printers: {
-			foo: {
-				print: (path) =>
-					(path.node as { text: string }).text.trim().toUpperCase(),
-			},
-		},
-	};
-	const printerPlugin: Plugin = {
-		printers: { mdast: markdownPrinters.mdast },
-	};
-	const expectedOutput = await format(input, {
-		parser: 'mdx',
-		plugins: [fooPlugin, printerPlugin],
-	});
-
-	expect(expectedOutput).toContain('\nFOO\n');
-	await expect(
-		format(input, {
-			parser: 'mdx',
-			plugins: [fooPlugin, pluginMarkdownHTML, printerPlugin],
-		})
-	).resolves.toBe(expectedOutput);
-});
 
 test('leaves Markdown embedded in code blocks to plain Prettier', async () => {
 	const input =
@@ -2072,228 +1769,6 @@ test('leaves Markdown embedded in code blocks to plain Prettier', async () => {
 	);
 	expect(notices).toStrictEqual([]);
 });
-
-test.each([
-	{
-		hooks: 'a copy of this plugin’s Markdown parser that selects the native printer',
-		plugins: [
-			{
-				parsers: {
-					markdown: { ...copyOwnHooks().parser, astFormat: 'mdast' },
-				},
-			},
-		],
-		reference: [],
-	},
-	{
-		hooks: 'this plugin and a copy of its Markdown parser',
-		plugins: [
-			pluginMarkdownHTML,
-			{
-				parsers: { markdown: copyOwnHooks().parser },
-			},
-		],
-		reference: [pluginMarkdownHTML],
-	},
-	{
-		hooks: 'this plugin and a lazy copy of its Markdown parser',
-		plugins: [
-			pluginMarkdownHTML,
-			{
-				parsers: {
-					markdown: (async () => {
-						await Promise.resolve();
-						return copyOwnHooks().parser;
-					}) as unknown as Parser,
-				},
-			},
-		],
-		reference: [pluginMarkdownHTML],
-	},
-])(
-	'leaves Markdown embedded in code blocks to plain Prettier with $hooks',
-	async ({ plugins, reference }) => {
-		const options = { parser: 'markdown' as const, plugins };
-		const expectedOutput = await format(TEST_EMBEDDED_MARKDOWN, {
-			...options,
-			plugins: reference,
-		});
-
-		const output = await format(TEST_EMBEDDED_MARKDOWN, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test('leaves Markdown embedded in code blocks to plain Prettier with copies of this plugin’s Markdown parser and printer', async () => {
-	const { parser, printer } = copyOwnHooks();
-	let rootEmbedCallCount = 0;
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [
-			{
-				parsers: { markdown: parser },
-				printers: {
-					[parser.astFormat]: {
-						...printer,
-						embed(path: AstPath, embedOptions: Options) {
-							if (
-								path.node.type === 'root' &&
-								++rootEmbedCallCount > 10
-							) {
-								throw new Error('Repeated embedded Markdown');
-							}
-
-							return printer.embed!(path, embedOptions);
-						},
-					},
-				},
-			},
-		],
-	};
-
-	const output = await format(TEST_EMBEDDED_MARKDOWN, options);
-
-	expect(output).toBe(
-		'<p align="center">foo</p>\n\n```markdown\n- bar\n\n<div   >baz</div>\n```\n'
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test('leaves Markdown embedded in code blocks to plain Prettier with the Markdown parser of an independently loaded instance', async () => {
-	vi.resetModules();
-	const independentPlugin = await import('./index.ts');
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [
-			pluginMarkdownHTML,
-			{ parsers: { markdown: independentPlugin.parsers!.markdown! } },
-		],
-	};
-
-	const output = await format(TEST_EMBEDDED_MARKDOWN, options);
-
-	expect(output).toBe(
-		'<p align="center">foo</p>\n\n```markdown\n- bar\n\n<div   >baz</div>\n```\n'
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-});
-
-test.each([
-	'after this plugin',
-	'alone',
-	'before this plugin',
-	'with the native printer',
-] as const)(
-	'formats Markdown through copied public parser hooks %s',
-	async (placement) => {
-		const { parser } = copyOwnHooks();
-		const { astFormat, hasPragma, locEnd, locStart, parse, preprocess } =
-			parser;
-		const copiedParser = {
-			astFormat,
-			hasPragma,
-			locEnd,
-			locStart,
-			parse,
-			preprocess,
-		};
-		const copy: Plugin = {
-			parsers: { markdown: copiedParser },
-			printers: { [astFormat]: pluginMarkdownHTML.printers![astFormat]! },
-		};
-		const nativeCopy: Plugin = {
-			parsers: { markdown: { ...copiedParser, astFormat: 'mdast' } },
-		};
-		const plugins = {
-			'after this plugin': [pluginMarkdownHTML, copy],
-			'alone': [copy],
-			'before this plugin': [copy, pluginMarkdownHTML],
-			'with the native printer': [nativeCopy],
-		}[placement];
-		const options = { parser: 'markdown' as const, plugins };
-		const expectedOutput = await format(TEST_EMBEDDED_MARKDOWN, {
-			...options,
-			plugins:
-				placement === 'with the native printer'
-					? []
-					: [pluginMarkdownHTML],
-		});
-
-		const output = await format(TEST_EMBEDDED_MARKDOWN, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(['matching printer', 'parser', 'printer'] as const)(
-	'gives Markdown embedded in code blocks plain Prettier’s output with a copy of this plugin’s Markdown parser and another plugin’s %s',
-	async (hook) => {
-		const copyPlugin: Plugin = {
-			parsers: {
-				markdown: { ...copyOwnHooks().parser, astFormat: 'mdast' },
-			},
-		};
-		const parserPlugin: Plugin = {
-			parsers: {
-				markdown: {
-					...markdownParsers.markdown,
-					preprocess: (text) => text.replace('bar', 'qux'),
-				},
-			},
-		};
-		const printer: Printer = {
-			...markdownPrinters.mdast,
-			print: (path, options, print, args) =>
-				path.node.type === 'word'
-					? String(path.node.value).toUpperCase()
-					: markdownPrinters.mdast.print(path, options, print, args),
-		};
-		const printerPlugin: Plugin = { printers: { mdast: printer } };
-		const { parser } = copyOwnHooks();
-		const matchingPrinter: Plugin = {
-			printers: { [parser.astFormat]: printer },
-		};
-		const matchingParser: Plugin = { parsers: { markdown: parser } };
-		const { effect, plugins, reference } = {
-			'matching printer': {
-				effect: '\n- BAR\n',
-				plugins: [matchingPrinter, pluginMarkdownHTML, matchingParser],
-				reference: [matchingPrinter, matchingParser],
-			},
-			'parser': {
-				effect: '\n- qux\n',
-				plugins: [parserPlugin, copyPlugin],
-				reference: [parserPlugin],
-			},
-			'printer': {
-				effect: '\n- BAR\n',
-				plugins: [pluginMarkdownHTML, printerPlugin, copyPlugin],
-				reference: [
-					printerPlugin,
-					{ parsers: { markdown: markdownParsers.markdown } },
-				],
-			},
-		}[hook];
-		const options = { parser: 'markdown' as const, plugins };
-		const expectedOutput = await format(TEST_EMBEDDED_MARKDOWN, {
-			parser: 'markdown',
-			plugins: reference,
-		});
-
-		const output = await format(TEST_EMBEDDED_MARKDOWN, options);
-
-		expect(expectedOutput).toContain(effect);
-		expect(output).toBe(
-			hook === 'matching printer'
-				? expectedOutput.replace('<p   ', '<p ')
-				: expectedOutput
-		);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
 
 test('respects `htmlWhitespaceSensitivity`', async () => {
 	const options = {
@@ -3779,20 +3254,6 @@ test('keeps plain Prettier’s indentation for indented code after a nested list
 	expect(secondNotices).toStrictEqual([]);
 });
 
-test('leaves Markdown embedded in MDX to plain Prettier when a later plugin supplies the Markdown parser', async () => {
-	const input = '```md\n<div   >foo</div>\n```\n';
-	const parserPlugin: Plugin = {
-		parsers: { markdown: markdownParsers.markdown },
-	};
-
-	await expect(
-		format(input, {
-			parser: 'mdx',
-			plugins: [pluginMarkdownHTML, parserPlugin],
-		})
-	).resolves.toBe(await format(input, { parser: 'mdx' }));
-});
-
 test('respects `prettier-ignore` comments inside HTML blocks', async () => {
 	const input = `<div>
 <!-- prettier-ignore -->
@@ -4524,119 +3985,6 @@ test.each([
 
 		expect(output).toBe(`See ${openingTag}read</a> now.\n`);
 		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test('recomputes inline tag layout when a compatible printer reuses a node with different options', async () => {
-	const input =
-		'foo <select   name="bar" id="pick"><option>baz</option></select> qux\n';
-	const { plugin, preparedLeaves } = createPluginReusingOpeningTag(
-		'markdown',
-		'select'
-	);
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [plugin, pluginMarkdownHTML],
-		printWidth: 32,
-		tabWidth: 4,
-	};
-	const secondOptions = { ...options, singleAttributePerLine: true };
-	const fresh = createPluginReusingOpeningTag('markdown', 'select');
-	const expectedOutput = await format(input, {
-		...secondOptions,
-		plugins: [fresh.plugin, pluginMarkdownHTML],
-	});
-
-	const first = await format(input, {
-		...options,
-		singleAttributePerLine: false,
-	});
-	const output = await format(input, secondOptions);
-
-	expect(preparedLeaves).toHaveLength(2);
-	expect(preparedLeaves[1]).toBe(preparedLeaves[0]);
-	expect(first).not.toBe(expectedOutput);
-	expect(output).toBe(expectedOutput);
-	await expect(format(output, secondOptions)).resolves.toBe(output);
-});
-
-test.each(MARKDOWN_PARSER_NAMES)(
-	'lets prose wrap before a reused tag in a task item with the `%s` parser',
-	async (parser) => {
-		const paragraph = 'Some long text here <div class="a">hi</div>\n';
-		const task =
-			'- [ ] Some long text here <div class="a" title="hello">hi</div>\n';
-		const { plugin, preparedLeaves } = createPluginReusingOpeningTag(
-			parser,
-			'div'
-		);
-		const fresh = createPluginReusingOpeningTag(parser, 'div');
-		const options = {
-			parser,
-			plugins: [plugin, pluginMarkdownHTML],
-			printWidth: 35,
-			proseWrap: 'always' as const,
-			tabWidth: 4,
-		};
-		const expectedOutput = await format(task, {
-			...options,
-			plugins: [fresh.plugin, pluginMarkdownHTML],
-		});
-
-		await format(paragraph, { ...options, printWidth: 25 });
-		const output = await format(task, options);
-
-		expect(preparedLeaves).toHaveLength(2);
-		expect(preparedLeaves[1]).toBe(preparedLeaves[0]);
-		expect(expectedOutput).toBe(
-			'- [ ] Some long text here\n      <div class="a" title="hello">hi</div>\n'
-		);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	}
-);
-
-test.each(MARKDOWN_PARSER_NAMES)(
-	'preserves quoted blank lines when a reused HTML block is rejected with the `%s` parser',
-	async (parser) => {
-		const first = '> <pre>\n> foo\n>\n> bar</pre>\n';
-		const input = first.replace('</pre>', '</pre></x>');
-		const { plugin, preparedLeaves } = createPluginReusingOpeningTag(
-			parser,
-			'pre'
-		);
-		const fresh = createPluginReusingOpeningTag(parser, 'pre');
-		const options = { parser, plugins: [plugin, pluginMarkdownHTML] };
-		const expectedOutput = await format(input, {
-			parser,
-			plugins: [fresh.plugin],
-		});
-		const expectedNotices = [
-			[
-				'[prettier-plugin-markdown-html] Skipped HTML formatting (4:12). No opening `<x>` matches this `</x>` in the same Markdown region.',
-			],
-		];
-
-		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-		onTestFinished(() => {
-			warn.mockRestore();
-		});
-		const accepted = await format(first, options);
-		const acceptedNotices = [...warn.mock.calls];
-		warn.mockClear();
-		const output = await format(input, options);
-		const notices = [...warn.mock.calls];
-		warn.mockClear();
-
-		expect(accepted).toBe(first);
-		expect(acceptedNotices).toStrictEqual([]);
-		expect(preparedLeaves).toHaveLength(2);
-		expect(preparedLeaves[1]).toBe(preparedLeaves[0]);
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-
-		expect(notices).toStrictEqual(expectedNotices);
-		expect(warn.mock.calls).toStrictEqual(expectedNotices);
 	}
 );
 

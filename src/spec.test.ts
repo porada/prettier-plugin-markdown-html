@@ -1,7 +1,5 @@
 import type { Options, Plugin } from 'prettier';
-import type { AST } from './types/index.d.ts';
 import { format } from 'prettier';
-import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from './index.ts';
 
@@ -6368,70 +6366,6 @@ describe('Supported Syntax', () => {
 		}
 	);
 
-	test.each([
-		{ location: 'the fragment', omitPosition: false, position: '3:11' },
-		{ location: 'the cell', omitPosition: true, position: '3:1' },
-	])(
-		'reports an escaped pipe in tokenless table-cell HTML at $location',
-		async ({ omitPosition, position }) => {
-			const input = String.raw`| Key | Action |
-| --- | --- |
-| <kbd   >\|</kbd> | Splits cells |
-`;
-			const parserPlugin = {
-				parsers: {
-					markdown: {
-						...markdownParsers.markdown,
-						async parse(text, options) {
-							const root = (await markdownParsers.markdown.parse(
-								text,
-								options
-							)) as AST.RootNode;
-							const pipe =
-								root.children[0]?.children?.[1]?.children?.[0]
-									?.children?.[1];
-
-							if (pipe?.type !== 'text' || pipe.value !== '|') {
-								throw new TypeError(
-									'Expected a pipe in the table cell'
-								);
-							}
-
-							pipe.type = 'html';
-							pipe.value = String.raw`\|`;
-
-							if (omitPosition) {
-								delete pipe.position;
-							}
-
-							return root;
-						},
-					},
-				},
-			} satisfies Plugin;
-			const baseline = {
-				...SPEC_EXAMPLE_OPTIONS,
-				plugins: [parserPlugin],
-			};
-			const options = {
-				...baseline,
-				plugins: [parserPlugin, pluginMarkdownHTML],
-			};
-			const expectedOutput = await format(input, baseline);
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(expectedOutput).toContain(String.raw`<kbd   >\|</kbd>`);
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([
-				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). The raw HTML in this table cell contains an escaped pipe (\`\\|\`).`,
-				],
-			]);
-		}
-	);
-
 	test('rejects regions whose HTML Prettier fails to parse', async () => {
 		const pluginThrowingHTML = {
 			parsers: {
@@ -6538,27 +6472,6 @@ describe('Output', () => {
 });
 
 describe('Errors', () => {
-	test('reports Markdown parsers whose syntax trees the plugin can’t format', async () => {
-		const priorPlugin: Plugin = {
-			parsers: {
-				markdown: {
-					...pluginMarkdownHTML.parsers!.markdown!,
-					astFormat: 'foo',
-				},
-			},
-		};
-
-		await expect(
-			format('foo\n', {
-				...SPEC_EXAMPLE_OPTIONS,
-				filepath: 'docs/foo.md',
-				plugins: [priorPlugin, pluginMarkdownHTML],
-			})
-		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[TypeError: [prettier-plugin-markdown-html] Unsupported AST format for the \`markdown\` parser. Expected \`mdast\`, received \`foo\`]`
-		);
-	});
-
 	test('keeps the underlying error and the Markdown position in debug mode', async () => {
 		vi.stubEnv('PRETTIER_DEBUG', '1');
 		onTestFinished(() => {

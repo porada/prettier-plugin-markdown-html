@@ -5,7 +5,6 @@ import {
 	reportFormatterFailure,
 	reportRejectedRegion,
 	reportUnsafeLayout,
-	reportUnsupportedASTFormat,
 } from './index.ts';
 
 test('reports errors with the Markdown position and the reason', () => {
@@ -43,27 +42,6 @@ test('describes regions that fall back to plain Prettier on one line', () => {
 		)
 	).toBe(
 		'[prettier-plugin-markdown-html] Skipped HTML formatting in `foo.md` (3:2). Bar'
-	);
-});
-
-test('reports syntax trees from other parsers that the plugin can’t format', () => {
-	expect(() =>
-		reportUnsupportedASTFormat({
-			expected: 'mdast',
-			name: 'markdown',
-			received: 'foo',
-		})
-	).toThrowErrorMatchingInlineSnapshot(
-		`[TypeError: [prettier-plugin-markdown-html] Unsupported AST format for the \`markdown\` parser. Expected \`mdast\`, received \`foo\`]`
-	);
-	expect(() =>
-		reportUnsupportedASTFormat({
-			expected: 'mdast',
-			name: 'remark',
-			received: undefined,
-		})
-	).toThrowErrorMatchingInlineSnapshot(
-		`[TypeError: [prettier-plugin-markdown-html] Unsupported AST format for the \`remark\` parser. Expected \`mdast\`, received \`undefined\`]`
 	);
 });
 

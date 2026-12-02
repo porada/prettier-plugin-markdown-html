@@ -1,18 +1,5 @@
-import type { ParserOptions, Options as PrettierOptions } from 'prettier';
-import type {
-	AST,
-	ParserHookName,
-	ParserInitializer,
-	ParserName,
-	ParseWithCompatibility,
-	PluginWithParsers,
-	PluginWithPrinters,
-	PrinterInitializer,
-	PriorParserResolver,
-	Regions,
-	ResolvedPriorParser,
-	ResolvedPriorPrinter,
-} from './index.d.ts';
+import type { Options as PrettierOptions } from 'prettier';
+import type { AST, ParserName, Regions } from './index.d.ts';
 import { expectTypeOf, test } from 'vite-plus/test';
 
 test('exposes valid types', () => {
@@ -28,10 +15,7 @@ test('exposes valid types', () => {
 	expectTypeOf<AST.Point>().toBeObject();
 	expectTypeOf<AST.Position>().toBeObject();
 
-	expectTypeOf<ParserHookName>().toEqualTypeOf<'parse' | 'preprocess'>();
-	expectTypeOf<ParserInitializer>().toBeFunction();
 	expectTypeOf<ParserName>().toEqualTypeOf<'markdown' | 'remark'>();
-	expectTypeOf<ParseWithCompatibility>().toBeFunction();
 
 	expectTypeOf<Regions.BlockRegion>().toBeObject();
 	expectTypeOf<Regions.ClosingTag>().toBeObject();
@@ -55,40 +39,6 @@ test('exposes valid types', () => {
 	expectTypeOf<Regions.Protection>().toBeObject();
 	expectTypeOf<Regions.Token>().toBeObject();
 	expectTypeOf<Regions.Verdict>().toBeObject();
-
-	expectTypeOf<PluginWithParsers>().toBeObject();
-	expectTypeOf<PluginWithParsers>().toHaveProperty('parsers');
-
-	expectTypeOf<PluginWithPrinters>().toBeObject();
-	expectTypeOf<PluginWithPrinters>().toHaveProperty('printers');
-
-	expectTypeOf<PrinterInitializer>().toBeFunction();
-	expectTypeOf<PriorParserResolver>().toBeFunction();
-
-	expectTypeOf<ResolvedPriorParser>().toBeObject();
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('delegation');
-	expectTypeOf<ResolvedPriorParser['delegation']>().toEqualTypeOf<
-		| {
-				hook: ParserHookName;
-				parserName: ParserName;
-				resolveNext: () => Promise<ResolvedPriorParser | undefined>;
-		  }
-		| undefined
-	>();
-
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('entryOptions');
-	expectTypeOf<ResolvedPriorParser['entryOptions']>().toEqualTypeOf<
-		Pick<ParserOptions, 'locEnd' | 'locStart' | 'plugins'> | undefined
-	>();
-
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('lifecycleState');
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('parser');
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('plugin');
-	expectTypeOf<ResolvedPriorParser>().toHaveProperty('plugins');
-
-	expectTypeOf<ResolvedPriorPrinter>().toBeObject();
-	expectTypeOf<ResolvedPriorPrinter>().toHaveProperty('plugins');
-	expectTypeOf<ResolvedPriorPrinter>().toHaveProperty('printer');
 });
 
 test('extends Prettier’s `Options`', () => {

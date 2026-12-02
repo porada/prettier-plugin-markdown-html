@@ -1,7 +1,5 @@
-import type { Options, ParserOptions, Printer } from 'prettier';
-import type { AST } from '../types/index.d.ts';
+import type { Options } from 'prettier';
 import * as prettier from 'prettier';
-import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';
 
@@ -48,69 +46,5 @@ test.each(MARKDOWN_PARSER_NAMES)(
 		expect(output).toBe(expectedOutput);
 		await expect(prettier.format(output, configured)).resolves.toBe(output);
 		expect(warn).not.toHaveBeenCalled();
-	}
-);
-
-test.each(MARKDOWN_PARSER_NAMES)(
-	'uses the configured embedded printer during the trial with the `%s` parser',
-	async (parser) => {
-		const nativePrinter = pluginMarkdown.printers.mdast;
-		const prepare =
-			vi.fn<
-				(
-					receiver: Printer | undefined,
-					options: Partial<ParserOptions>
-				) => void
-			>();
-		const printer: Printer<AST.Node> = {
-			...nativePrinter,
-			preprocess(ast, options) {
-				const {
-					astFormat,
-					originalText,
-					parentParser,
-					parser,
-					tabWidth,
-				} = options;
-				prepare(this, {
-					astFormat,
-					originalText,
-					parentParser,
-					parser,
-					tabWidth,
-				});
-				return nativePrinter.preprocess!(ast, options);
-			},
-		};
-		const plugin = {
-			parsers: pluginMarkdown.parsers,
-			printers: { mdast: printer },
-		};
-		const options = { parser, plugins: [plugin], tabWidth: 4 };
-
-		await prettier.format(TEST_MARKDOWN, options);
-
-		expect(prepare).toHaveBeenCalledTimes(2);
-
-		const [outer, embedded] = prepare.mock.calls;
-		assert(outer && embedded);
-		const [, outerOptions] = outer;
-		const [embeddedReceiver, embeddedOptions] = embedded;
-		prepare.mockClear();
-
-		await prettier.format(TEST_MARKDOWN, {
-			...options,
-			plugins: [...options.plugins, pluginMarkdownHTML],
-		});
-
-		expect(prepare).toHaveBeenCalledTimes(3);
-		expect(prepare.mock.calls.map(([, options]) => options)).toStrictEqual([
-			outerOptions,
-			embeddedOptions,
-			embeddedOptions,
-		]);
-		expect(prepare.mock.calls[0]?.[0]).toBe(printer);
-		expect(prepare.mock.calls[1]?.[0]).toBe(embeddedReceiver);
-		expect(prepare.mock.calls[2]?.[0]).toBe(embeddedReceiver);
 	}
 );

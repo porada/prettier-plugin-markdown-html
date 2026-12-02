@@ -76,23 +76,6 @@ export function isFormatterFailure(error: unknown): error is Error {
 }
 
 /**
- * Throws when another plugin’s parser declares an unsupported AST format.
- */
-export function reportUnsupportedASTFormat({
-	expected,
-	name,
-	received,
-}: {
-	expected: string;
-	name: string;
-	received: string | undefined;
-}): never {
-	throw new TypeError(
-		`${PLUGIN_PREFIX} Unsupported AST format for the \`${name}\` parser. Expected \`${expected}\`, received \`${received}\``
-	);
-}
-
-/**
  * Describes a rejected region and names its Markdown file when supplied.
  */
 export function describeRejectedRegion(
@@ -113,8 +96,7 @@ export function reportRejectedRegion(details: ErrorDetails): never {
  * Keeps the cause and gives Prettier the Markdown position when available.
  */
 function createError(
-	ErrorClass:
-		ErrorConstructor | SyntaxErrorConstructor | TypeErrorConstructor,
+	ErrorClass: ErrorConstructor | SyntaxErrorConstructor,
 	summary: string,
 	details: ErrorDetails
 ): Error {

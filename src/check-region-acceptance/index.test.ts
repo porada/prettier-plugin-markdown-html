@@ -623,6 +623,38 @@ test('rejects table cells whose raw HTML contains an escaped pipe', async () => 
 	).resolves.toStrictEqual(['inline 3: escaped-pipe \\| at 3:3']);
 });
 
+test.each([
+	{ column: 11, hasPosition: true, location: 'the fragment' },
+	{ column: 1, hasPosition: false, location: 'the cell' },
+])(
+	'locates an escaped pipe in tokenless table cell HTML at $location',
+	async ({ column, hasPosition }) => {
+		const input =
+			'| Key | Action |\n| --- | --- |\n| <kbd   >\\|</kbd> | Splits cells |\n';
+		const root = (await pluginMarkdown.parsers.markdown.parse(input, {
+			originalText: input,
+		} as ParserOptions)) as AST.RootNode;
+		const pipe =
+			root.children[0]!.children![1]!.children![0]!.children![1]!;
+
+		pipe.type = 'html';
+		pipe.value = '\\|';
+
+		if (!hasPosition) {
+			delete pipe.position;
+		}
+
+		const documentRegions = await findDocumentRegions(
+			readRawHTML(root, input)
+		);
+		const verdicts = await checkRegionAcceptance(documentRegions);
+
+		expect(
+			describeRegions(documentRegions.regions, verdicts)
+		).toStrictEqual([`inline 3: escaped-pipe \\| at 3:${column}`]);
+	}
+);
+
 test('rejects inline SVG and MathML elements', async () => {
 	await expect(
 		decideRegions(

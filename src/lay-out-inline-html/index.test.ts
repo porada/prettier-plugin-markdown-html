@@ -1,4 +1,4 @@
-import type { ParserOptions, Plugin } from 'prettier';
+import type { ParserOptions } from 'prettier';
 import type { AST } from '../types/index.d.ts';
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
@@ -25,34 +25,6 @@ async function parseParagraph(source: string): Promise<{
 	return {
 		fragment: createFragment(node.value, { node, parent: paragraph }),
 		layout: { containerEdge: 0, containers: [], contentEdge: 0, paragraph },
-	};
-}
-
-function createPositionStrippingPlugin(type: string): Plugin {
-	const { preprocess } = pluginMarkdown.printers.mdast;
-
-	return {
-		parsers: { markdown: pluginMarkdown.parsers.markdown },
-		printers: {
-			mdast: {
-				...pluginMarkdown.printers.mdast,
-				async preprocess(ast, options) {
-					const root = (await preprocess!(ast, options)) as AST.Node;
-					const pending = [root];
-
-					for (const node of pending) {
-						if (node.type === type) {
-							delete node.position;
-							break;
-						}
-
-						pending.push(...(node.children ?? []));
-					}
-
-					return root;
-				},
-			},
-		},
 	};
 }
 
@@ -716,27 +688,56 @@ test('lays out leading tags in paragraphs that can’t be measured on their own'
 test.each([
 	{
 		input: 'foo <span   title="bar">baz</span> qux\n',
-		output: 'foo <span title="bar">baz</span> qux\n',
+		output: '<span title="bar">',
 		type: 'sentence',
 	},
 	{
 		input: 'foo bar<span   title="baz" data-qux="quux">corge</span>\n',
-		output: 'foo bar<span title="baz" data-qux="quux">corge</span>\n',
+		output: '<span title="baz" data-qux="quux">',
 		type: 'html',
 	},
 ])(
-	'formats paragraphs whose first `$type` node has no position',
-	async ({ input, output: expectedOutput, type }) => {
+	'formats inline tags when the first $type node has no position',
+	async ({ input, output, type }) => {
 		const options = {
+			...OPTIONS,
+			originalText: input,
 			parser: 'markdown',
-			plugins: [createPositionStrippingPlugin(type), pluginMarkdownHTML],
-			printWidth: 30,
+			proseWrap: 'preserve',
+			tabWidth: 2,
+		} satisfies ParserOptions;
+		const parsed = await pluginMarkdown.parsers.markdown.parse(
+			input,
+			options
+		);
+		const root = (await pluginMarkdown.printers.mdast.preprocess!(
+			parsed,
+			options
+		)) as AST.RootNode;
+		const paragraph = root.children[0]!;
+		const node = paragraph.children!.find((child) => child.type === type)!;
+		const fragments = paragraph
+			.children!.filter(
+				(child): child is AST.HTMLNode => child.type === 'html'
+			)
+			.map((child) =>
+				createFragment(child.value, { node: child, parent: paragraph })
+			);
+		const layout = {
+			containerEdge: 0,
+			containers: [],
+			contentEdge: 0,
+			paragraph,
 		};
 
-		const output = await format(input, options);
+		delete node.position;
 
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
+		await layOutInlineHTML(fragments, layout, options, new WeakSet());
+
+		expect(fragments.map(({ node }) => node.value)).toStrictEqual([
+			output,
+			'</span>',
+		]);
 	}
 );
 

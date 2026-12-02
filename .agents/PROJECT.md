@@ -36,7 +36,7 @@ The [next pass](../SPEC.md#limits) can see an HTML block where the first pass re
 
 ### Replacement Parsers and Printers
 
-Parser chaining lets another plugin’s Markdown parser run before this plugin formats raw HTML. Even when the syntax tree format matches, a replacement parser can produce a different tree and a printer can reuse nodes. These differences can affect whether the document formats at all. There is no known use of a replacement Markdown parser that needs the [full formatting contract](../SPEC.md#supported-syntax).
+Two Markdown parsers can declare the same syntax tree format and still divide the source into different nodes. A replacement printer can also reuse nodes. Both differences affect how the plugin identifies raw HTML regions, so the [formatting contract](../SPEC.md#supported-syntax) depends on Prettier’s own parser and printer.
 
 ### Supported Shapes
 
