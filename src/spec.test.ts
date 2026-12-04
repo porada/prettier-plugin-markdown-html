@@ -4910,27 +4910,42 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(secondPass.notices).toStrictEqual([]);
 	});
 
-	test('formats range ignore comments inside elements as ordinary comments', async () => {
-		const input =
-			"<div>\n<!-- prettier-ignore-start -->\n<p   class='x'>y</p>\n<!-- prettier-ignore-end -->\n</div>\n";
-		const expectedOutput =
-			'<div>\n    <!-- prettier-ignore-start -->\n    <p class="x">y</p>\n    <!-- prettier-ignore-end -->\n</div>\n';
+	test.each([
+		{
+			context: 'at the end of the document',
+			input: "<div>\n<!-- prettier-ignore-start -->\n<p   class='x'>y</p>\n<!-- prettier-ignore-end -->\n</div>\n",
+			output: '<div>\n    <!-- prettier-ignore-start -->\n    <p class="x">y</p>\n    <!-- prettier-ignore-end -->\n</div>\n',
+		},
+		{
+			context: 'at the end of a list item',
+			input: "- <div>\n  <!-- prettier-ignore-start -->\n  <p   class='x'>y</p>\n  <!-- prettier-ignore-end -->\n  </div>\n- *foo*\n",
+			output: '- <div>\n      <!-- prettier-ignore-start -->\n      <p class="x">y</p>\n      <!-- prettier-ignore-end -->\n  </div>\n- _foo_\n',
+		},
+		{
+			context: 'at the end of a block quote',
+			input: "> <div>\n> <!-- prettier-ignore-start -->\n> <p   class='x'>y</p>\n> <!-- prettier-ignore-end -->\n> </div>\n*foo*\n",
+			output: '> <div>\n>     <!-- prettier-ignore-start -->\n>     <p class="x">y</p>\n>     <!-- prettier-ignore-end -->\n> </div>\n\n_foo_\n',
+		},
+	])(
+		'treats embedded range comments as ordinary comments when the HTML block stays open $context',
+		async ({ input, output: expectedOutput }) => {
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
-		const { notices, output } = await formatWithNotices(
-			input,
-			SPEC_EXAMPLE_OPTIONS
-		);
+			expect(output).toBe(expectedOutput);
 
-		expect(output).toBe(expectedOutput);
+			const secondPass = await formatWithNotices(
+				output,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
-		const { notices: secondNotices, output: secondOutput } =
-			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
-
-		expect(secondOutput).toBe(output);
-
-		expect(notices).toStrictEqual([]);
-		expect(secondNotices).toStrictEqual([]);
-	});
+			expect(secondPass.output).toBe(output);
+			expect(notices).toStrictEqual([]);
+			expect(secondPass.notices).toStrictEqual([]);
+		}
+	);
 
 	test.each([
 		{

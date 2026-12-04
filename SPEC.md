@@ -683,7 +683,7 @@ Read the <a href="guide.md">setup guide</a>.
 
 The same rule applies to a comment within an inline region and to an otherwise standalone comment with extra indentation or trailing whitespace in its HTML block. Comment-like text inside a quoted attribute or [opaque content](#comments-scripts-preformatted-text) remains literal.
 
-A range comment embedded in an element that opened earlier in the same HTML block is an ordinary comment if that block ends at a blank line. In other mixed positions, the plugin rejects the smallest region containing the range comment. Formatting could otherwise move it onto a line where Markdown reads it as the start or end of an ignore range.
+A range comment embedded in an element that opened earlier in the same HTML block is an ordinary comment if that block continues until a blank line or the end of its container. In other mixed positions, the plugin rejects the smallest region containing the range comment. Formatting could otherwise move it onto a line where Markdown reads it as the start or end of an ignore range.
 
 Within an HTML block, `prettier-ignore-attribute` follows the HTML formatter’s rules for ignored attributes.
 
