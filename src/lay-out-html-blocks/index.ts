@@ -209,15 +209,15 @@ function wouldAbsorbSiblings(
 }
 
 /**
- * Adjusts a fragment’s formatted value so it keeps reading as HTML blocks.
+ * Tries to keep the first tag on one line when GFM requires it. Rejects layouts
+ * that split a raw text or preformatted element across HTML blocks.
  */
 async function finishFragment(
 	node: AST.HTMLNode,
 	formatted: string,
 	options: ParserOptions
 ): Promise<string> {
-	const joined = await joinFirstTag(formatted, options);
-	const value = rejoinBrackets(joined);
+	const value = await joinFirstTag(formatted, options);
 
 	// Let the block check report fragments that still contain ordinary Markdown
 	if (
@@ -278,36 +278,6 @@ function isPrintedOnNextLine(
 	return (
 		scope.isPrintedTight || (next.type === 'html' && isAdjacent(node, next))
 	);
-}
-
-/**
- * Rejoins brackets that Prettier puts on lines of their own to the ends of
- * their tags where the HTML would otherwise stop reading as HTML blocks. A lone
- * `>` after a comment that ends its block can start a block quote.
- */
-function rejoinBrackets(value: string): string {
-	const lines = value.split('\n');
-	let index = findNonBlockLine(value);
-
-	while (index !== undefined && index > 0) {
-		const bracket = /^[\t ]*(\/?>)$/.exec(lines[index]!)?.[1];
-
-		if (!bracket) {
-			break;
-		}
-
-		lines.splice(
-			index - 1,
-			2,
-			lines[index - 1] +
-				(bracket === '/>'
-					? /* v8 ignore next -- @preserve */ ' />'
-					: '>')
-		);
-		index = findNonBlockLine(lines.join('\n'));
-	}
-
-	return lines.join('\n');
 }
 
 /**

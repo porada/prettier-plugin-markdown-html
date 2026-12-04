@@ -956,6 +956,21 @@ para
 		expect(output).toBe(expectedOutput);
 	});
 
+	test('rejects a layout that would turn a literal `>` after `</textarea>` into a block quote', async () => {
+		const input = '<textarea>\nValue\n</textarea> >\n';
+		const expectedOutput = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
+
 	test('keeps tags that the parsers read differently on one line', async () => {
 		const input =
 			'<hgroup   class="foo-bar-baz-qux-quux" id="corge-grault-garply-waldo" title="fred">\n<h1>plugh</h1>\n</hgroup>\n';
