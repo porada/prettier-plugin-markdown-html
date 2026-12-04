@@ -17,6 +17,7 @@
 
 - **Navigation:** Consult the relevant sections of `.agents/PROJECT.md`.
 - **Durable knowledge:** Add project knowledge to `.agents/PROJECT.md` only when its absence would likely cause a wrong future decision or substantial repeated investigation. Capture non-obvious constraints and rationale not already clear from canonical configuration, instructions, or source. Don’t record optimization recaps, routine implementation details, or workflow summaries. Prefer updating existing material over adding another explanation. If the task doesn’t permit the edit, report deferred documentation work only if it meets this threshold.
+- **Case matching:** Match case as the parser or tool that defines the syntax does. HTML tag names match without regard to case, GFM block starts match as the reference renderer reads them, and Prettier’s ignore directives match exactly as Prettier writes them. A case variant that Prettier doesn’t recognize as a directive is an ordinary comment.
 
 ## Review Formatting Behavior
 
