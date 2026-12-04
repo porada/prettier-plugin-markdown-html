@@ -445,7 +445,11 @@ function snapshotNodes(root: AST.Node): NodeSnapshot[] {
 
 	for (const node of pending) {
 		snapshots.push({ node, properties: { ...node } });
-		pending.push(...(node.children ?? []));
+
+		// A node can have more children than `push` accepts in one call.
+		for (const child of node.children ?? []) {
+			pending.push(child);
+		}
 	}
 
 	return snapshots;

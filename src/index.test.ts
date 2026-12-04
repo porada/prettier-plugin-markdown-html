@@ -2010,6 +2010,24 @@ test('checks separators for many rejected closing tags without reparsing the who
 	expect(second.output).toBe(expectedOutput);
 });
 
+test(
+	'formats a large document of sibling paragraphs without changing their text',
+	{ timeout: 30_000 },
+	async () => {
+		const input = `${Array.from(
+			{ length: 130_000 },
+			(_, index) => `Paragraph ${index}.`
+		).join('\n\n')}\n`;
+
+		const output = await format(input, {
+			parser: 'markdown',
+			plugins: [pluginMarkdownHTML],
+		});
+
+		expect(output).toBe(input);
+	}
+);
+
 test('formats inline HTML on an indented continuation line of a genuine paragraph after indented code', async () => {
 	const input = "    npm install\ntext\n    <img src='icon.png' alt=''>\n";
 	const output = '    npm install\n\ntext\n<img src="icon.png" alt="" />\n';
