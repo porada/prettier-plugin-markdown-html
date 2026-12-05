@@ -2028,6 +2028,33 @@ test(
 	}
 );
 
+test('formats an HTML block in a list item nested 40 levels deep', async () => {
+	const items = Array.from(
+		{ length: 40 },
+		(_, index) => `${'  '.repeat(index)}- item`
+	).join('\n');
+	const indentation = '  '.repeat(40);
+	const input = `${items}\n${indentation}<div   class="note">text</div>\n`;
+	const expectedOutput = `${items}\n${[
+		'<div',
+		'  class="note"',
+		'>',
+		'  text',
+		'</div>',
+	]
+		.map((line) => `${indentation}${line}`)
+		.join('\n')}\n`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+	};
+
+	const output = await format(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('formats inline HTML on an indented continuation line of a genuine paragraph after indented code', async () => {
 	const input = "    npm install\ntext\n    <img src='icon.png' alt=''>\n";
 	const output = '    npm install\n\ntext\n<img src="icon.png" alt="" />\n';

@@ -7,6 +7,8 @@ type LineCursor = {
 	pending: number;
 };
 
+type ListItemIndentations = Map<AST.Node, number>;
+
 const LIST_MARKER_PATTERN = /^(?:[*+-]|\d{1,9}[).])/;
 
 const TAB_STOP = 4;
@@ -57,13 +59,22 @@ export function readLinesFromContentEdge(
 		return undefined;
 	}
 
+	// A list item has the same enclosing containers throughout this read. Reuse
+	// its indentation across lines and when measuring nested items.
+	const indentations: ListItemIndentations = new Map();
 	let lineStart = source.lastIndexOf('\n', start - 1) + 1;
 
 	return source
 		.slice(lineStart, end)
 		.split('\n')
 		.map((line) => {
-			const cursor = readPrefixes(source, lineStart, line, containers);
+			const cursor = readPrefixes(
+				source,
+				lineStart,
+				line,
+				containers,
+				indentations
+			);
 			lineStart += line.length + 1;
 
 			if (!cursor.isComplete) {
@@ -94,7 +105,8 @@ function readPrefixes(
 	source: string,
 	lineStart: number,
 	line: string,
-	containers: ReadonlyArray<AST.Node>
+	containers: ReadonlyArray<AST.Node>,
+	indentations: ListItemIndentations
 ): LineCursor & { isComplete: boolean } {
 	const cursor: LineCursor = { column: 0, index: 0, pending: 0 };
 	let isComplete = true;
@@ -117,7 +129,8 @@ function readPrefixes(
 			const indentation = getListItemIndentation(
 				source,
 				container,
-				containers.slice(0, index)
+				containers.slice(0, index),
+				indentations
 			);
 			const carried = { ...cursor };
 
@@ -137,14 +150,20 @@ function readPrefixes(
 }
 
 /**
- * Returns the columns of indentation that a list item’s later lines need after
- * the prefixes of the containers around it.
+ * Measures a list item’s continuation indent after outer container prefixes.
  */
 function getListItemIndentation(
 	source: string,
 	item: AST.Node,
-	containers: ReadonlyArray<AST.Node>
+	containers: ReadonlyArray<AST.Node>,
+	indentations: ListItemIndentations
 ): number {
+	const known = indentations.get(item);
+
+	if (known !== undefined) {
+		return known;
+	}
+
 	/* v8 ignore next -- @preserve */
 	const start = item.position?.start.offset ?? 0;
 	const lineStart = source.lastIndexOf('\n', start - 1) + 1;
@@ -154,7 +173,8 @@ function getListItemIndentation(
 		source,
 		lineStart,
 		line,
-		containers
+		containers,
+		indentations
 	).column;
 	const cursor: LineCursor = {
 		column: measureColumns(line.slice(0, start - lineStart)),
@@ -164,7 +184,10 @@ function getListItemIndentation(
 
 	readListMarker(line, cursor);
 
-	return cursor.column - contentStart;
+	const indentation = cursor.column - contentStart;
+	indentations.set(item, indentation);
+
+	return indentation;
 }
 
 /**
