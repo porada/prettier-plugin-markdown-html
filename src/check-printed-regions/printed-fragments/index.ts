@@ -22,6 +22,13 @@ type InlineHTML = {
 	tag: AST.Node;
 };
 
+// Tag checks share the first line and any interruption later in the paragraph.
+type PrintedParagraph = {
+	first: { hasPrefixes: boolean; text: string };
+	// A later line can interrupt the paragraph by starting an HTML block.
+	isInterrupted: boolean;
+};
+
 export type RoleSentinels = {
 	markers: ReadonlyMap<AST.Node, string>;
 	paragraphStartSuffix: string;
@@ -190,6 +197,8 @@ export function findChangedRoles(
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
 	const inlineStarts = indexInlineHTML(formattedRoot);
 	const changes = new Map<Regions.Region, LayoutProblem>();
+	// Read each printed paragraph once for all its tags.
+	const paragraphs = new Map<AST.Node, PrintedParagraph>();
 
 	for (const fragment of listCheckedFragments(decisions)) {
 		const region = findFragmentRegion(decisions, fragment);
@@ -223,7 +232,8 @@ export function findChangedRoles(
 				inline,
 				text,
 				paragraphStarts.get(fragment.block),
-				offsets.get(fragment.block)
+				offsets.get(fragment.block),
+				paragraphs
 			)
 		) {
 			changes.set(region, {
@@ -244,7 +254,8 @@ function changesParagraph(
 	inline: InlineHTML,
 	text: string,
 	start: number | undefined,
-	end: number | undefined
+	end: number | undefined,
+	paragraphs: Map<AST.Node, PrintedParagraph>
 ): boolean {
 	const printedEnd = inline.block.position!.end.offset!;
 
@@ -255,7 +266,7 @@ function changesParagraph(
 		end === undefined ||
 		printedEnd > end ||
 		/[^\t ]/.test(text.slice(printedEnd, end)) ||
-		startsGFMParagraphBlock(text, inline)
+		startsGFMParagraphBlock(text, inline, paragraphs)
 	);
 }
 
@@ -320,32 +331,54 @@ function indexInlineHTML(
 }
 
 /**
- * Checks whether GFM reads a tag that Prettier still sees inside a paragraph as
- * an HTML block, accounting for indentation and task checkboxes.
+ * Checks whether GFM reads part of a printed paragraph as an HTML block. The
+ * block can start at a leading tag on the first line or interrupt the paragraph
+ * on a later line, even in literal text.
  */
 function startsGFMParagraphBlock(
 	text: string,
-	{ block, containers, tag }: InlineHTML
+	{ block, containers, tag }: InlineHTML,
+	paragraphs: Map<AST.Node, PrintedParagraph>
 ): boolean {
-	const index = tag.position!.start.line - block.position!.start.line;
-	const suffix = text
-		.slice(tag.position!.start.offset, block.position!.end.offset)
-		.split('\n', 1)[0]!;
-	const startsBlock =
-		index === 0
-			? startsGFMOnlyHTMLBlock
-			: (line: string) => canInterruptParagraph(line, 'gfm');
+	let paragraph = paragraphs.get(block);
 
-	if (!startsBlock(suffix)) {
+	if (!paragraph) {
+		const [first, ...later] = readLinesFromContentEdge(
+			text,
+			block,
+			containers
+		)!;
+		paragraph = {
+			first: first!,
+			// Prettier repeats container prefixes on wrapped lines. Only text
+			// printed as written can have a lazy continuation line.
+			isInterrupted: later.some(
+				(line) =>
+					line.hasPrefixes && canInterruptParagraph(line.text, 'gfm')
+			),
+		};
+		paragraphs.set(block, paragraph);
+	}
+
+	const { first, isInterrupted } = paragraph;
+
+	if (isInterrupted) {
+		return true;
+	}
+
+	if (tag.position!.start.line !== block.position!.start.line) {
 		return false;
 	}
 
-	const line = readLinesFromContentEdge(text, block, containers)![index]!;
+	const suffix = text
+		.slice(tag.position!.start.offset, block.position!.end.offset)
+		.split('\n', 1)[0]!;
 
 	return (
-		line.hasPrefixes &&
-		line.text.trimStart() === suffix &&
-		startsBlock(line.text)
+		startsGFMOnlyHTMLBlock(suffix) &&
+		first.hasPrefixes &&
+		first.text.trimStart() === suffix &&
+		startsGFMOnlyHTMLBlock(first.text)
 	);
 }
 

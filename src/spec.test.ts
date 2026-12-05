@@ -1437,6 +1437,10 @@ describe('Line Breaks', () => {
 	const referenceDefinition = '\n\n[r]: /x\n';
 	const equalityParagraph =
 		'JavaScript compares both the type and the value of its operands when you write === <abbr title=StrictEqualityComparisonOperatorForJavaScriptValuesInCode>strict equality</abbr> in code reviews.';
+	// Formatting shortens the link, which moves literal text after it
+	const spacedLink = "<a href='x'   title='y'>link</a>";
+	const formattedLink = '<a href="x" title="y">link</a>';
+	const literalTail = 'element for media files here.';
 
 	test.each(
 		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
@@ -1543,6 +1547,164 @@ describe('Line Breaks', () => {
 				formatWithNotices(output, options)
 			).resolves.toMatchObject({ output });
 			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					context: 'an opening tag',
+					paragraph: `Use ${spacedLink} a a a <source ${literalTail}\n`,
+					plain: `Use ${spacedLink} a a\na <source ${literalTail}\n`,
+					printWidth: 40,
+				},
+				{
+					context: 'a closing tag',
+					paragraph: `Use ${spacedLink} a a a </source ${literalTail}\n`,
+					plain: `Use ${spacedLink} a a\na </source ${literalTail}\n`,
+					printWidth: 40,
+				},
+				{
+					context: 'a tag name ending in a form feed',
+					paragraph: `Use ${spacedLink} a a a <div\fx ${literalTail}\n`,
+					plain: `Use ${spacedLink} a a\na <div\fx ${literalTail}\n`,
+					printWidth: 40,
+				},
+				{
+					context: 'a block quote',
+					paragraph: `> Use ${spacedLink} a a a <source ${literalTail}\n`,
+					plain: `> Use ${spacedLink} a a\n> a <source ${literalTail}\n`,
+					printWidth: 42,
+				},
+				{
+					context: 'a lazy block quote line',
+					paragraph: `> Use ${spacedLink} a\na a <source ${literalTail}\n`,
+					plain: `> Use ${spacedLink} a a\n> a <source ${literalTail}\n`,
+					printWidth: 42,
+				},
+				{
+					context: 'a list item',
+					paragraph: `- Use ${spacedLink} a a a <source ${literalTail}\n`,
+					plain: `- Use ${spacedLink} a a\n  a <source ${literalTail}\n`,
+					printWidth: 42,
+				},
+				{
+					context: 'a wide list marker',
+					paragraph: `10. Use ${spacedLink} a a a <source ${literalTail}\n`,
+					plain: `10. Use ${spacedLink} a a\n    a <source ${literalTail}\n`,
+					printWidth: 44,
+				},
+				{
+					context: 'a lazy line of a list item in a block quote',
+					paragraph: `> - Use ${spacedLink} a\n> a a <source ${literalTail}\n`,
+					plain: `> - Use ${spacedLink} a a\n>   a <source ${literalTail}\n`,
+					printWidth: 44,
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'preserves a paragraph if formatting would wrap literal text into a block at $context with the `$parser` parser',
+		async ({ paragraph, parser, plain, printWidth }) => {
+			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}\nPress <kbd   >Q</kbd>.\n`;
+			const options = { ...WRAPPING_OPTIONS, parser, printWidth };
+			const expectedOutput = `Press <kbd>S</kbd>.\n\n${plain}\nPress <kbd>Q</kbd>.\n`;
+
+			const { notices, output } = await formatWithNotices(input, options);
+			const secondPass = await formatWithNotices(output, options);
+
+			await expect(
+				format(paragraph, { ...options, plugins: [] })
+			).resolves.toBe(plain);
+			expect(output).toBe(expectedOutput);
+			expect(notices).toHaveLength(1);
+			expect(secondPass.output).toBe(output);
+			expect(secondPass.notices).toHaveLength(1);
+		}
+	);
+
+	test.each(
+		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+			[
+				{
+					context: 'a tag that cannot interrupt a paragraph',
+					input: `Use ${spacedLink} a a a <span ${literalTail}\n`,
+					output: `Use ${formattedLink} a a a\n<span ${literalTail}\n`,
+					printWidth: 40,
+				},
+				{
+					context: 'a form feed before the tag',
+					input: `Use ${spacedLink} a a a \f<source ${literalTail}\n`,
+					output: `Use ${formattedLink} a a a\n\f<source ${literalTail}\n`,
+					printWidth: 40,
+				},
+				{
+					context: 'an escaped tag',
+					input: `Use ${spacedLink} a a a \\<source ${literalTail}\n`,
+					output: `Use ${formattedLink} a a a\n\\<source ${literalTail}\n`,
+					printWidth: 40,
+				},
+				{
+					context: 'a task item line indented past its content',
+					input: `- [ ] Use ${spacedLink} a a a <source ${literalTail}\n`,
+					output: `- [ ] Use ${formattedLink} a a a\n      <source ${literalTail}\n`,
+					printWidth: 46,
+				},
+			].map((row) => ({ ...row, parser }))
+		)
+	)(
+		'formats a paragraph whose wrapped literal text stays inline after $context with the `$parser` parser',
+		async ({ input, output: expectedOutput, parser, printWidth }) => {
+			const options = { ...WRAPPING_OPTIONS, parser, printWidth };
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toStrictEqual({ notices: [], output });
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'leaves literal text that plain Prettier wraps into a block outside formatted paragraphs with the `%s` parser',
+		async (parser) => {
+			const paragraph = `Use the link a a a a <source ${literalTail}\n`;
+			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}`;
+			const options = { ...WRAPPING_OPTIONS, parser, printWidth: 26 };
+			const plain = await format(paragraph, { ...options, plugins: [] });
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(plain).toBe(
+				'Use the link a a a a\n<source element for media\nfiles here.\n'
+			);
+			expect(output).toBe(`Press <kbd>S</kbd>.\n\n${plain}`);
+			await expect(
+				formatWithNotices(output, options)
+			).resolves.toStrictEqual({ notices: [], output });
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
+	test.each(MARKDOWN_PARSER_NAMES)(
+		'takes plain Prettier’s output when plain Prettier also wraps literal text into a block with the `%s` parser',
+		async (parser) => {
+			const input = `10. Use ${spacedLink} a a a <source ${literalTail}\n`;
+			const options = { ...WRAPPING_OPTIONS, parser, printWidth: 16 };
+			const plain = await format(input, { ...options, plugins: [] });
+
+			const { notices, output } = await formatWithNotices(input, options);
+			const secondPass = await formatWithNotices(output, options);
+
+			expect(plain).toBe(
+				`10. Use\n    ${spacedLink}\n    a a a\n    <source\n    element for\n    media files\n    here.\n`
+			);
+			expect(output).toBe(plain);
+			expect(notices).toHaveLength(1);
+			expect(secondPass.output).toBe(output);
+			expect(secondPass.notices).toHaveLength(1);
 		}
 	);
 

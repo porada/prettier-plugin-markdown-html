@@ -1,14 +1,27 @@
 import type { ParserOptions } from 'prettier';
 import type { AST } from '../../types/index.d.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
-import { expect, test } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 import decideRegions from '../../decide-regions/index.ts';
+import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
 import {
 	createRoleSentinels,
 	findChangedBlocks,
 	findChangedRoles,
 	locateRoleSentinels,
 } from './index.ts';
+
+vi.mock(
+	import('../../slice-markdown-source/index.ts'),
+	async (importActual) => {
+		const actual = await importActual();
+
+		return {
+			...actual,
+			readLinesFromContentEdge: vi.fn(actual.readLinesFromContentEdge),
+		};
+	}
+);
 
 async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 	return (await pluginMarkdown.parsers.markdown.parse(markdown, {
@@ -198,6 +211,28 @@ test('reports the first fragment of a region that changes role', async () => {
 			located
 		).map(({ problem }) => problem.position)
 	).toStrictEqual([{ column: 5, line: 1, offset: 4 }]);
+});
+
+test('reads the lines of each printed paragraph once for all of its tags', async () => {
+	const decisions = await decideMarkdown(
+		'foo <b>bar</b>\n<i>baz</i> qux\n\nquux <b>corge</b>\n'
+	);
+	const sentinels = createRoleSentinels(decisions);
+	const [b, closingB, i, closingI, second, closingSecond, first, last] = [
+		...sentinels.markers.values(),
+	];
+	const { paragraphStartSuffix } = sentinels;
+	const located = locateRoleSentinels(
+		`${first}${paragraphStartSuffix}foo ${b}<b>bar${closingB}</b>\n${i}<i>baz${closingI}</i> qux${first}\n\n${last}${paragraphStartSuffix}quux ${second}<b>corge${closingSecond}</b>${last}\n`,
+		sentinels
+	);
+	const formattedRoot = await parseMarkdown(located.text);
+	vi.mocked(readLinesFromContentEdge).mockClear();
+
+	const changes = findChangedRoles(decisions, formattedRoot, located);
+
+	expect(changes).toStrictEqual([]);
+	expect(readLinesFromContentEdge).toHaveBeenCalledTimes(2);
 });
 
 test('locates identical fragments by their own sentinels', async () => {
