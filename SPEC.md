@@ -265,7 +265,7 @@ See <a href='https://prettier.io/docs/cli' target="_blank" rel="noreferrer">the 
 See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
 ```
 
-Inline fragments receive no padding. A tag stays on one line regardless of width, bracket placement, or the one-attribute-per-line option. If it cannot fit on a single line without changing an attribute value, its region takes plain Prettier’s output. The surrounding text follows the Markdown [line break rules](#line-breaks).
+Inline fragments receive no padding. A tag stays on one line regardless of width, bracket placement, or the one-attribute-per-line option. The region takes plain Prettier’s output if the formatted tag still contains a line break, including one inside an attribute value. The surrounding text follows the Markdown [line break rules](#line-breaks).
 
 ### Line Breaks
 
@@ -617,7 +617,7 @@ Each fragment option in the table overrides its paired Prettier option when set 
 | `printWidth`                 | `htmlFragmentPrintWidth`                 |
 | `singleAttributePerLine`     | `htmlFragmentSingleAttributePerLine`     |
 
-Fragment options apply only to raw HTML. Markdown layout and fenced code keep their own options. Other settings, including `tabWidth` and `useTabs`, apply within the limits of the Markdown context. For example, a tab must never turn an HTML block into indented code.
+Fragment options apply only to raw HTML. Markdown layout and fenced code keep their own options. Other settings, including `tabWidth` and `useTabs`, apply wherever they preserve the layout required for [block HTML](#block-html) and [inline HTML](#inline-html). For example, a tab must never turn an HTML block into indented code.
 
 Nesting and container prefixes reduce the width available for layout. Preserving content, containers, and boundaries takes precedence over meeting the preferred width.
 
@@ -724,11 +724,12 @@ Recognizing tags does not validate the HTML. Text that starts with `</` but form
 The plugin decides what to format from Prettier’s Markdown syntax tree and the region’s own source. To decide whether its layout introduces any of the Markdown constructs named in [Line Breaks](#line-breaks), it tests the lines it prints against the construct’s start conditions. It also checks whether a printed line starts indented code and whether an HTML block has ended. The [reference renderer](#gfm-profile) checks documents and examples in tests.
 
 - The [limits on replacement parsers and printers](#supported-syntax) apply throughout, including to the [guarantees for every input and the layout rules](#conformance).
+- Deeply nested Markdown can exhaust the call stack even when plain Prettier formats the same input.
 - For the rendering comparison, Prettier’s Markdown parser and the reference renderer must read the same source text in the input region as raw HTML, in the same inline or block role and in the same Markdown container. First-pass stability is independent of this agreement.
 - Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. In a formatted paragraph, each [inline tag](#line-breaks) must stay inline where it lands after wrapping.
 - <a id="rejected-regions-on-later-passes"></a>A rejected region takes plain Prettier’s text. On the next pass, the plugin reads that text anew and may accept what it previously rejected.
 - Prettier’s HTML parser and a browser can give the same tags different meanings. Defects in a successful HTML formatter result pass through. A [formatter failure during layout](#errors) affects the whole Markdown container.
-- The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). Outside the supported shapes, the plugin makes no rendering or stability promise.
+- The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). If the source or trial output leaves no distinct pair of marker characters available to distinguish fragments from paragraph starts, the plugin rejects every region with HTML left to check. The plugin chooses marker characters from U+0000–U+001F (except tab, line feed, and carriage return), U+0080–U+009F, and U+0300–U+036F because Prettier counts each of these characters as zero columns wide. Outside the supported shapes, the plugin makes no rendering or stability promise.
 
 ### Formatting Decisions
 
@@ -757,7 +758,7 @@ HTML and the Markdown around it use the document line endings and final newline 
 
 An error that plain Prettier raises for the same input and options takes precedence and reaches the caller unchanged. For example, an error parsing Markdown or formatting a JavaScript fence under `PRETTIER_DEBUG` reaches the caller even if the plugin would also report a rejected region.
 
-If the HTML formatter throws during layout, every accepted region in the affected [Markdown container](#document-regions) takes plain Prettier’s text, including regions in nested containers. The same fallback applies when the plugin cannot identify which region violated a layout rule. A failure at the document root therefore skips HTML formatting for the whole document. If an [acceptance or layout check](#rejected-regions) identifies both the violation and its region, that rule determines the rejection span. Rejections follow the usual [notice rules](#notices).
+If the HTML formatter throws during layout, every accepted region in the affected [Markdown container](#document-regions) takes plain Prettier’s text, including regions in nested containers. The same fallback applies when the plugin cannot identify which region violated a layout rule. A failure at the document root therefore skips HTML formatting for the whole document. If an [acceptance or layout check](#rejected-regions) identifies both the violation and its region, that rule determines the rejection span. If a later layout check identifies only regions already rejected, every remaining region in the document takes plain Prettier’s text. Rejections follow the usual [notice rules](#notices).
 
 Within the [supported configuration](#supported-syntax), the plugin raises its own error only when debug mode turns a notice into an error. The error identifies the plugin and retains any underlying error as its cause.
 
