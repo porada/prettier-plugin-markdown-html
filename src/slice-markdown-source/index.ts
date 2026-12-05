@@ -1,11 +1,5 @@
 import type { AST } from '../types/index.d.ts';
 
-export type MarkdownSource = {
-	// The source offset of each character of the text, and of its end
-	offsets: number[];
-	text: string;
-};
-
 type LineCursor = {
 	column: number;
 	index: number;
@@ -17,79 +11,20 @@ const LIST_MARKER_PATTERN = /^(?:[*+-]|\d{1,9}[).])/;
 
 const TAB_STOP = 4;
 
-// Each HTML block’s original text measured from its container’s content edge
+// The text recorded for each HTML block uses spaces for indentation tabs at its
+// containers’ content edge. A copied node falls back to its own value.
 const htmlBlockTexts = new WeakMap<AST.Node, string>();
 
 /**
- * Returns a node’s Markdown without container prefixes, along with its source
- * offsets. Returns `undefined` if the node lacks a start or end offset.
- */
-export default function sliceMarkdownSource(
-	source: string,
-	node: AST.Node,
-	containers: ReadonlyArray<AST.Node> = []
-): MarkdownSource | undefined {
-	const start = node.position?.start.offset;
-	const end = node.position?.end.offset;
-
-	if (start === undefined || end === undefined) {
-		return undefined;
-	}
-
-	const offsets: number[] = [];
-	let text = '';
-	let lineStart = start;
-
-	for (const [index, line] of source
-		.slice(start, end)
-		.split('\n')
-		.entries()) {
-		let contentStart = 0;
-
-		if (index > 0) {
-			const cursor = readPrefixes(source, lineStart, line, containers);
-			offsets.push(lineStart - 1);
-			text += '\n';
-
-			// Leading whitespace keeps its columns as spaces, since tab stops
-			// move with the removed prefixes
-			for (const offset of readIndentation(line, cursor)) {
-				offsets.push(lineStart + offset);
-				text += ' ';
-			}
-
-			contentStart = cursor.index;
-		}
-
-		for (let offset = contentStart; offset < line.length; offset += 1) {
-			offsets.push(lineStart + offset);
-			text += line[offset];
-		}
-
-		lineStart += line.length + 1;
-	}
-
-	offsets.push(end);
-
-	return { offsets, text };
-}
-
-/**
- * Records an HTML block’s source as `readHTMLBlockText` returns it: its lines
- * from the content edge of the block quotes and list items around it, outermost
- * first, with their leading whitespace as spaces covering the same columns.
+ * Records an HTML block’s text when both source offsets are present. To strip
+ * container prefixes, pass block quotes and list items outermost first.
  */
 export function recordHTMLBlockText(
 	source: string,
 	node: AST.Node,
 	containers: ReadonlyArray<AST.Node>
 ): void {
-	const lines = readLinesFromContentEdge(
-		source,
-		node,
-		containers,
-		() => Number.POSITIVE_INFINITY
-	);
+	const lines = readLinesFromContentEdge(source, node, containers);
 
 	if (lines) {
 		htmlBlockTexts.set(node, lines.map(({ text }) => text).join('\n'));
@@ -106,15 +41,14 @@ export function readHTMLBlockText(node: AST.HTMLNode): string {
 }
 
 /**
- * Reads a node’s source lines from the enclosing containers’ content edge.
- * Expands only the requested indentation columns, preserving the remaining
- * whitespace and any lazy continuation lines.
+ * Reads a node’s lines from the enclosing containers’ content edge. Expands
+ * indentation tabs at their original columns and keeps lazy continuation lines
+ * as written. Returns `undefined` if the node lacks either source offset.
  */
 export function readLinesFromContentEdge(
 	source: string,
 	node: AST.Node,
-	containers: ReadonlyArray<AST.Node>,
-	expandedColumns: (text: string, index: number) => number
+	containers: ReadonlyArray<AST.Node>
 ): Array<{ hasPrefixes: boolean; text: string }> | undefined {
 	const start = node.position?.start.offset;
 	const end = node.position?.end.offset;
@@ -128,7 +62,7 @@ export function readLinesFromContentEdge(
 	return source
 		.slice(lineStart, end)
 		.split('\n')
-		.map((line, index) => {
+		.map((line) => {
 			const cursor = readPrefixes(source, lineStart, line, containers);
 			lineStart += line.length + 1;
 
@@ -136,23 +70,18 @@ export function readLinesFromContentEdge(
 				return { hasPrefixes: false, text: line };
 			}
 
-			const limit = expandedColumns(line.slice(cursor.index), index);
-			let columns = cursor.pending;
 			let column = cursor.column + cursor.pending;
 
-			while (
-				columns < limit &&
-				(line[cursor.index] === ' ' || line[cursor.index] === '\t')
-			) {
-				const next = advance(line[cursor.index]!, column);
-				columns += next - column;
-				column = next;
+			while (line[cursor.index] === ' ' || line[cursor.index] === '\t') {
+				column = advance(line[cursor.index]!, column);
 				cursor.index += 1;
 			}
 
 			return {
 				hasPrefixes: true,
-				text: ' '.repeat(columns) + line.slice(cursor.index),
+				text:
+					' '.repeat(column - cursor.column) +
+					line.slice(cursor.index),
 			};
 		});
 }
@@ -194,8 +123,8 @@ function readPrefixes(
 
 			skipColumns(line, cursor, indentation);
 
-			// A line without the item’s indentation continues lazily from the
-			// prefixes it carries, which its own indentation follows
+			// A partial indent belongs to the lazy continuation line. Leave the
+			// cursor after the last complete prefix.
 			if (cursor.column - carried.column !== indentation) {
 				Object.assign(cursor, carried);
 				isComplete = false;
@@ -325,29 +254,6 @@ function skipColumns(line: string, cursor: LineCursor, width: number): void {
 		cursor.pending -= skipped;
 		remaining -= skipped;
 	}
-}
-
-/**
- * Reads the whitespace before a continuation line’s content, returning the
- * character index in that line for each whitespace column.
- */
-function readIndentation(line: string, cursor: LineCursor): number[] {
-	const indentation = Array.from<number>({ length: cursor.pending }).fill(
-		cursor.index - 1
-	);
-	let column = cursor.column + cursor.pending;
-
-	while (line[cursor.index] === ' ' || line[cursor.index] === '\t') {
-		const next = advance(line[cursor.index]!, column);
-
-		for (; column < next; column += 1) {
-			indentation.push(cursor.index);
-		}
-
-		cursor.index += 1;
-	}
-
-	return indentation;
 }
 
 /**

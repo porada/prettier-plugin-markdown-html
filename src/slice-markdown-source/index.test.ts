@@ -1,6 +1,6 @@
 import type { AST } from '../types/index.d.ts';
 import { expect, test } from 'vite-plus/test';
-import sliceMarkdownSource, {
+import {
 	readHTMLBlockText,
 	readLinesFromContentEdge,
 	recordHTMLBlockText,
@@ -19,131 +19,155 @@ function createNode(type: string, start: number, end: number): AST.Node {
 test('removes container prefixes from continuation lines', () => {
 	const source = '> - foo\n>   bar\n';
 
-	const result = sliceMarkdownSource(source, createNode('paragraph', 4, 15), [
-		createNode('blockquote', 0, 15),
-		createNode('listItem', 2, 15),
-	]);
+	const result = readLinesFromContentEdge(
+		source,
+		createNode('paragraph', 4, 15),
+		[createNode('blockquote', 0, 15), createNode('listItem', 2, 15)]
+	);
 
-	expect(result?.text).toBe('foo\nbar');
-	expect(result?.offsets).toStrictEqual([4, 5, 6, 7, 12, 13, 14, 15]);
+	expect(result).toStrictEqual([
+		{ hasPrefixes: true, text: 'foo' },
+		{ hasPrefixes: true, text: 'bar' },
+	]);
 });
 
 test('removes the indentation before list markers from continuation lines', () => {
-	const source = '- > foo\n  >   - bar\n  >\n  >         baz\n';
+	const source = '- > foo\n  >   - bar\n  >       baz\n';
 
-	const result = sliceMarkdownSource(
+	const result = readLinesFromContentEdge(
 		source,
-		createNode('paragraph', 16, 39),
+		createNode('paragraph', 16, 33),
 		[
-			createNode('listItem', 0, 39),
-			createNode('blockquote', 2, 39),
-			createNode('listItem', 14, 39),
+			createNode('listItem', 0, 33),
+			createNode('blockquote', 2, 33),
+			createNode('listItem', 14, 33),
 		]
 	);
 
-	expect(result?.text).toBe('bar\n\n    baz');
+	expect(result).toStrictEqual([
+		{ hasPrefixes: true, text: 'bar' },
+		{ hasPrefixes: true, text: '  baz' },
+	]);
 });
 
-test('expands tabs in the indentation that continuation lines keep', () => {
+test('preserves the remaining tab columns at a list item’s content edge', () => {
 	const source = '- foo\n\n\t  bar\n';
 
-	const result = sliceMarkdownSource(source, createNode('paragraph', 2, 13), [
-		createNode('listItem', 0, 13),
-	]);
+	const result = readLinesFromContentEdge(
+		source,
+		createNode('paragraph', 10, 13),
+		[createNode('listItem', 0, 13)]
+	);
 
-	expect(result?.text).toBe('foo\n\n    bar');
-	expect(result?.offsets).toStrictEqual([
-		2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 13,
-	]);
+	expect(result).toStrictEqual([{ hasPrefixes: true, text: '    bar' }]);
 });
 
 test('starts list item content one column after markers before indented code', () => {
 	const source = '-     foo\n\n  bar\n     baz\n';
 
-	const result = sliceMarkdownSource(
+	const result = readLinesFromContentEdge(
 		source,
 		createNode('paragraph', 13, 25),
 		[createNode('listItem', 0, 25)]
 	);
 
-	expect(result?.text).toBe('bar\n   baz');
+	expect(result).toStrictEqual([
+		{ hasPrefixes: true, text: 'bar' },
+		{ hasPrefixes: true, text: '   baz' },
+	]);
 });
 
 test('starts list item content one column after markers on otherwise blank lines', () => {
 	const source = '-   \n  foo\n   bar\n';
 
-	const result = sliceMarkdownSource(source, createNode('paragraph', 7, 17), [
-		createNode('listItem', 0, 17),
-	]);
+	const result = readLinesFromContentEdge(
+		source,
+		createNode('paragraph', 7, 17),
+		[createNode('listItem', 0, 17)]
+	);
 
-	expect(result?.text).toBe('foo\n bar');
+	expect(result).toStrictEqual([
+		{ hasPrefixes: true, text: 'foo' },
+		{ hasPrefixes: true, text: ' bar' },
+	]);
 });
 
-test('keeps lazy continuation lines after block quotes', () => {
+test('marks lazy continuation lines in block quotes and preserves their indentation', () => {
 	const source = '> foo\n  bar\n';
 
-	const result = sliceMarkdownSource(source, createNode('paragraph', 2, 11), [
-		createNode('blockquote', 0, 11),
-	]);
+	const result = readLinesFromContentEdge(
+		source,
+		createNode('paragraph', 2, 11),
+		[createNode('blockquote', 0, 11)]
+	);
 
-	expect(result?.text).toBe('foo\n  bar');
+	expect(result).toStrictEqual([
+		{ hasPrefixes: true, text: 'foo' },
+		{ hasPrefixes: false, text: '  bar' },
+	]);
 });
 
-test('keeps the indentation of lazy continuation lines in list items', () => {
+test('marks lazy continuation lines in list items and preserves their indentation', () => {
 	const source = '  1) foo\n    bar\n';
 
-	const result = sliceMarkdownSource(source, createNode('paragraph', 5, 16), [
-		createNode('listItem', 2, 16),
-	]);
+	const result = readLinesFromContentEdge(
+		source,
+		createNode('paragraph', 5, 16),
+		[createNode('listItem', 2, 16)]
+	);
 
-	expect(result?.text).toBe('foo\n    bar');
+	expect(result).toStrictEqual([
+		{ hasPrefixes: true, text: 'foo' },
+		{ hasPrefixes: false, text: '    bar' },
+	]);
 });
 
-test('reads source lines from the content edge with leading whitespace as spaces up to a number of columns', () => {
-	const source = '- foo\n\n   bar\n  \t\tbaz\nqux\n';
-	const node = createNode('paragraph', 10, 25);
-	const containers = [createNode('listItem', 0, 25)];
+test('expands indentation tabs at their original columns', () => {
+	const source = '- foo\n\n  \t\tbar\n';
+	const end = source.length - 1;
+	const node = createNode('code', 11, end);
+	const containers = [createNode('listItem', 0, end)];
 
-	expect(
-		readLinesFromContentEdge(
-			source,
-			node,
-			containers,
-			() => Number.POSITIVE_INFINITY
-		)
-	).toStrictEqual([
-		{ hasPrefixes: true, text: ' bar' },
-		{ hasPrefixes: true, text: '      baz' },
-		{ hasPrefixes: false, text: 'qux' },
+	expect(readLinesFromContentEdge(source, node, containers)).toStrictEqual([
+		{ hasPrefixes: true, text: '      bar' },
 	]);
-	expect(
-		readLinesFromContentEdge(source, node, containers, () => 3)?.[1]
-	).toStrictEqual({ hasPrefixes: true, text: '      baz' });
-	expect(
-		readLinesFromContentEdge(source, node, containers, () => 2)?.[1]
-	).toStrictEqual({ hasPrefixes: true, text: '  \tbaz' });
-	expect(
-		readLinesFromContentEdge(source, {}, containers, () => 0)
-	).toBeUndefined();
 });
 
-test('reads recorded HTML blocks with leading whitespace as spaces covering its columns', () => {
+test('returns `undefined` when the node has no source position', () => {
+	expect(readLinesFromContentEdge('foo', {}, [])).toBeUndefined();
+});
+
+test('reads recorded HTML with indentation expanded', () => {
 	const source = '- foo\n\n  \t<!-- bar -->\n  \t<!-- baz -->\n';
 	const node = {
 		...createNode('html', 9, 38),
 		value: '\t<!-- bar -->\n\t<!-- baz -->',
 	} as AST.HTMLNode;
-	const unrecordedNode = { ...node };
 
 	recordHTMLBlockText(source, node, [createNode('listItem', 0, 38)]);
-	recordHTMLBlockText(source, {}, []);
 
 	expect(readHTMLBlockText(node)).toBe('  <!-- bar -->\n  <!-- baz -->');
-	expect(readHTMLBlockText(unrecordedNode)).toBe(
-		'\t<!-- bar -->\n\t<!-- baz -->'
-	);
 });
 
-test('returns `undefined` without source positions', () => {
-	expect(sliceMarkdownSource('foo', {})).toBeUndefined();
+test('falls back to the node value for a copy of a recorded HTML block', () => {
+	const source = '> \t<div>foo</div>';
+	const node = {
+		...createNode('html', 3, source.length),
+		value: '\t<div>foo</div>',
+	} as AST.HTMLNode;
+	const unrecorded = { ...node };
+
+	recordHTMLBlockText(source, node, [
+		createNode('blockquote', 0, source.length),
+	]);
+
+	expect(readHTMLBlockText(unrecorded)).toBe('\t<div>foo</div>');
+});
+
+test('falls back to the node value when the HTML block has no source position', () => {
+	const node: AST.HTMLNode = { type: 'html', value: '<div>foo</div>' };
+
+	recordHTMLBlockText('<div>bar</div>', node, []);
+
+	expect(readHTMLBlockText(node)).toBe('<div>foo</div>');
 });

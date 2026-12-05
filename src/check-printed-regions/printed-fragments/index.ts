@@ -340,12 +340,7 @@ function startsGFMParagraphBlock(
 		return false;
 	}
 
-	const line = readLinesFromContentEdge(
-		text,
-		block,
-		containers,
-		() => Number.POSITIVE_INFINITY
-	)![index]!;
+	const line = readLinesFromContentEdge(text, block, containers)![index]!;
 
 	return (
 		line.hasPrefixes &&
