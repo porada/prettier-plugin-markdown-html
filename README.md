@@ -122,7 +122,7 @@ interface PluginOptions {
 ## Related
 
 - [**@standard-config/prettier**](https://github.com/standard-config/prettier)
-- [**prettier-plugin-expand-json**](https://github.com/porada/prettier-plugin-expand-json)
+- [**prettier-plugin-json-jsonc**](https://github.com/porada/prettier-plugin-json-jsonc)
 - [**prettier-plugin-yaml**](https://github.com/porada/prettier-plugin-yaml)
 
 ## License
