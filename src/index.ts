@@ -10,6 +10,7 @@ import findNodeBeyondDepth, {
 } from './markdown-depth/index.ts';
 import preprocessMarkdown, {
 	formattedHTMLNodesByRoot,
+	listItemHTMLIndentation,
 } from './preprocess-markdown/index.ts';
 import printTrial from './print-trial/index.ts';
 import reportNotices from './report-notices/index.ts';
@@ -35,8 +36,8 @@ export const parsers: Plugin['parsers'] = {
 type PrinterOptions = ParserOptions & { printer: Printer<AST.Node> };
 
 /**
- * Wraps a print function to trim the container padding that Prettier adds to
- * the empty lines of formatted HTML.
+ * Wraps a print function to trim padding from empty HTML lines and indent
+ * formatted HTML blocks that fall outside their list item’s alignment.
  */
 function trimFormattedHTML(
 	print: Printer<AST.Node>['print']
@@ -50,13 +51,22 @@ function trimFormattedHTML(
 
 		// Empty literal lines inherit container padding. Trim that padding
 		// without removing whitespace from nonempty HTML lines
-		return doc.utils.mapDoc(printed, (region) =>
+		const trimmed = doc.utils.mapDoc(printed, (region) =>
 			region === '' ? doc.builders.trim : region
 		);
+		const indentation = listItemHTMLIndentation.get(path.node);
+
+		if (indentation === undefined) {
+			return trimmed;
+		}
+
+		// Match the indentation Prettier gives list item content.
+		const spaces = ' '.repeat(indentation);
+		return [spaces, doc.builders.align(spaces, trimmed)];
 	};
 }
 
-// Trial prints see the formatted HTML as the final print does
+// Apply the same HTML indentation and trimming during trial prints.
 const formattedHTMLPrinter: Printer<AST.Node> = {
 	...nativePrinter,
 	print: trimFormattedHTML(nativePrinter.print),

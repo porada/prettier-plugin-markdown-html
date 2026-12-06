@@ -2699,6 +2699,90 @@ test('keeps plain Prettier’s indentation for a rejected HTML block that stays 
 	expect(notices).toHaveLength(1);
 });
 
+test.each([
+	{
+		indentation: '  ',
+		input: `- [ ] Copyright <year> holder ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>x</p></div>\n`,
+		notices: [[expect.stringContaining('(1:17)')]],
+		place: 'in a task list item',
+	},
+	{
+		indentation: '  ',
+		input: `- [ ] Copyright <!-- prettier-ignore --> <b >holder</b> ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>x</p></div>\n`,
+		notices: [],
+		place: 'after an embedded ignore comment',
+	},
+	{
+		indentation: '   ',
+		input: `1. [ ] Copyright <year> holder ${'y'.repeat(50)}\n   ${'x'.repeat(72)} zz\n\n   <div><p>x</p></div>\n`,
+		notices: [[expect.stringContaining('(1:18)')]],
+		place: 'in an ordered list',
+	},
+	{
+		indentation: '  ',
+		input: `> - [ ] Copyright <year> holder ${'y'.repeat(50)}\n>   ${'x'.repeat(72)} zz\n>\n>   <div><p>x</p></div>\n`,
+		notices: [[expect.stringContaining('(1:19)')]],
+		place: 'in a block quote',
+	},
+])(
+	'keeps plain Prettier’s wrapping for a paragraph before HTML $place',
+	async ({ indentation, input, notices: expectedNotices }) => {
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+			proseWrap: 'always' as const,
+			tabWidth: 4,
+		};
+		const plainOutput = await format(input, {
+			...options,
+			plugins: [],
+		});
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		// Plain Prettier moves the HTML block out of the list item
+		expect(output).toBe(
+			plainOutput.replace('<div>', `${indentation}<div>`)
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual(expectedNotices);
+	}
+);
+
+test('keeps the list item’s alignment for an ordinary paragraph before HTML', async () => {
+	const input = `- [ ] Copyright holder ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>x</p></div>\n`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+		proseWrap: 'always' as const,
+		tabWidth: 4,
+	};
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(
+		`- [ ] Copyright holder ${'y'.repeat(50)}\n      ${'x'.repeat(72)}\n      zz\n\n  <div><p>x</p></div>\n`
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test('aligns a rejected paragraph and the HTML block after it as plain Prettier does', async () => {
+	const input = `- Copyright <year> holder ${'y'.repeat(50)}\n  ${'x'.repeat(74)} zz\n\n  <div><p>x</p></div>\n`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+		proseWrap: 'always' as const,
+		tabWidth: 4,
+	};
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(await format(input, { ...options, plugins: [] }));
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toHaveLength(1);
+});
+
 test.each(
 	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
 		[

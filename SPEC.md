@@ -740,7 +740,7 @@ The plugin decides what to format from Prettier’s Markdown syntax tree and the
 
 ### Conformance
 
-For every input, an HTML problem leaves the file formattable outside [debug mode](#notices). A rejected region must match the corresponding text in plain Prettier’s output exactly.
+For every input, an HTML problem leaves the file formattable outside [debug mode](#notices). A rejected region must match the corresponding text in plain Prettier’s output exactly. The comparison covers the region’s own text, not the indentation or prefixes its Markdown containers add.
 
 The plugin may reject a region even when its HTML is valid. When several layouts satisfy the [block](#block-html) or [inline](#inline-html) rules, the choice among them is unspecified. If the printed lines cannot satisfy those rules, the region is rejected.
 

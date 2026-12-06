@@ -56,6 +56,10 @@ export const formattedHTMLNodesByRoot = new WeakMap<
 	WeakSet<AST.Node>
 >();
 
+// Record the marker width when Prettier omits list indentation and reindenting
+// the whole item would rewrap rejected content.
+export const listItemHTMLIndentation = new WeakMap<AST.Node, number>();
+
 /**
  * Identifies regions to reject before retrying Markdown layout.
  */
@@ -209,7 +213,7 @@ async function layOutDocument(
 		},
 		state
 	);
-	alignListItemHTML(root, formattedNodes);
+	alignListItemHTML(root, { formattedNodes, options, rejectedNodes });
 
 	const parents = indexParents(root);
 
@@ -465,12 +469,16 @@ function snapshotNodes(root: AST.Node): NodeSnapshot[] {
 }
 
 /**
- * Aligns a formatted HTML block with the first child of a two-child list item
- * so Prettier preserves the item’s indentation.
+ * Preserves a two-child list item’s indentation when its formatted HTML block
+ * starts in a different column from the first child.
  */
 function alignListItemHTML(
 	node: AST.Node,
-	formattedNodes: WeakSet<AST.Node>
+	layout: Pick<ScopeState, 'formattedNodes' | 'options'> & {
+		rejectedNodes: ReadonlySet<AST.Node>;
+	},
+	parent?: AST.Node,
+	index = 0
 ): void {
 	const children = node.children ?? [];
 	const [first, second] = children;
@@ -479,21 +487,58 @@ function alignListItemHTML(
 		node.type === 'listItem' &&
 		children.length === 2 &&
 		second?.position &&
-		formattedNodes.has(second) &&
+		layout.formattedNodes.has(second) &&
 		first?.position
 	) {
-		second.position = {
-			...second.position,
-			start: {
-				...second.position.start,
-				column: first.position.start.column,
-			},
-		};
+		// When the children start in different columns, Prettier omits the list
+		// marker’s indentation. Indent just the HTML block so the first child
+		// keeps Prettier’s wrapping.
+		if (
+			first.position.start.column !== second.position.start.column &&
+			containsNode(first, layout.rejectedNodes)
+		) {
+			listItemHTMLIndentation.set(
+				second,
+				getListMarkerWidth(
+					parent as AST.ParentNode,
+					index,
+					layout.options
+				)
+			);
+		} else {
+			second.position = {
+				...second.position,
+				start: {
+					...second.position.start,
+					column: first.position.start.column,
+				},
+			};
+		}
 	}
 
-	for (const child of children) {
-		alignListItemHTML(child, formattedNodes);
+	for (const [childIndex, child] of children.entries()) {
+		alignListItemHTML(child, layout, node, childIndex);
 	}
+}
+
+/**
+ * Checks whether a node or one of its descendants belongs to the set.
+ */
+function containsNode(node: AST.Node, nodes: ReadonlySet<AST.Node>): boolean {
+	const pending = [node];
+
+	for (const candidate of pending) {
+		if (nodes.has(candidate)) {
+			return true;
+		}
+
+		// A node can have more children than `push` accepts in one call
+		for (const child of candidate.children ?? []) {
+			pending.push(child);
+		}
+	}
+
+	return false;
 }
 
 /**
@@ -516,6 +561,7 @@ function restoreNodes(
 
 		Object.assign(node, properties);
 		formattedNodes.delete(node);
+		listItemHTMLIndentation.delete(node);
 	}
 }
 

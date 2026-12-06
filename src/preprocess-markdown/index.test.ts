@@ -251,6 +251,18 @@ test('measures the repeated numbers of ordered lists that start at 0', async () 
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test('indents HTML after a rejected paragraph by the list marker’s width', async () => {
+	const input =
+		'9. foo\n10. [ ] Copyright <year> bar\n    baz\n\n    <div   id="qux">quux</div>\n';
+
+	const { notices, output } = await formatWithNotices(input, []);
+
+	expect(output).toBe(
+		'9. foo\n10. [ ] Copyright <year> bar\n    baz\n\n    <div id="qux">quux</div>\n'
+	);
+	expect(notices).toHaveLength(1);
+});
+
 test('keeps HTML in footnote definitions literal', async () => {
 	const html: AST.HTMLNode = {
 		type: 'html',

@@ -76,4 +76,4 @@ pnpm exec prettier --no-config --no-editorconfig --parser markdown \
     --print-width "<print-width>" --tab-width "<tab-width>" < "<input-file>"
 ```
 
-Compare those portions of the result with the corresponding text under **Output**. Require an exact match for rejected regions and protected Markdown source. For a rejected table cell, compare its [content](SPEC.md#document-regions) without column padding. Check the blank lines around HTML blocks against plain Prettier’s output. In the surrounding prose, account for the effect of [inline tag layout](SPEC.md#line-breaks) on wrapping.
+Compare those portions of the result with the corresponding text under **Output**. Require an exact match for [each rejected region’s own text](SPEC.md#conformance) and for protected Markdown source. For a rejected table cell, compare its [content](SPEC.md#document-regions) without column padding. Check the blank lines around HTML blocks against plain Prettier’s output. In the surrounding prose, account for the effect of [inline tag layout](SPEC.md#line-breaks) on wrapping.
