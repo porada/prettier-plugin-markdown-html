@@ -27,7 +27,7 @@ function nestOpenElements(depth: number): string {
 	}).join('');
 }
 
-// Each input nests HTML the given number of levels deep
+// Each input nests HTML the given number of levels deep.
 const NESTING_CASES = [
 	{
 		nest: (depth: number) => `${'> '.repeat(depth)}<b>foo</b>\n`,
@@ -190,7 +190,7 @@ test.each(NESTING_CASES)(
 	'reads regions with a fixed stack depth however deeply $nesting nest',
 	async ({ nest }) => {
 		// V8 limits how many frames a stack trace lists, and a custom format
-		// can read each frame’s call site
+		// can read each frame’s call site.
 		const v8Error = Error as ErrorConstructor & {
 			stackTraceLimit: number;
 			prepareStackTrace?: (
@@ -210,7 +210,7 @@ test.each(NESTING_CASES)(
 			let frameCount = 0;
 
 			// A function resumes on a fresh stack after an `await`, so V8 lists
-			// the functions awaiting it only as asynchronous call sites
+			// the functions awaiting it only as asynchronous call sites.
 			const recordFrames = (): void => {
 				const { prepareStackTrace } = v8Error;
 				v8Error.prepareStackTrace = (_, callSites) =>
@@ -226,7 +226,7 @@ test.each(NESTING_CASES)(
 				}
 			};
 
-			// Count the frames on the stack at each read of a node’s children
+			// Count the frames on the stack at each read of a node’s children.
 			for (const node of nodes) {
 				const { children } = node;
 

@@ -6,7 +6,7 @@ import { reportFormatterFailure } from '../report-error/index.ts';
 
 export type NativeHTMLNode = {
 	children?: NativeHTMLNode[];
-	// Absent where the parser closes an element without a closing tag
+	// The parser omits this span for elements without a closing tag.
 	endSourceSpan?: { start: { offset: number } };
 	kind: string;
 	name?: string;
@@ -77,7 +77,7 @@ async function parseHTML(
 	text: string,
 	options: Options | ParserOptions | undefined
 ): Promise<void> {
-	// Prettier exposes parsing with the configured plugins only for debugging
+	// Prettier exposes parsing with the configured plugins only for debugging.
 	const { __debug } = prettier as unknown as {
 		__debug: {
 			parse: (text: string, options: Options) => Promise<unknown>;
@@ -105,13 +105,13 @@ function getHTMLOptions(options: Options | ParserOptions | undefined): Options {
 	return {
 		...formattingOptions,
 
-		// The outer Markdown printer applies the requested line endings
+		// The outer Markdown printer applies the requested line endings.
 		endOfLine: 'lf',
 
 		// Plugins can use the Markdown file’s path to locate their
 		// configuration. Without an `.htm` or `.html` extension, Prettier
 		// preserves `DOCTYPE` case, which can determine whether the reference
-		// renderer recognizes an HTML block
+		// renderer recognizes an HTML block.
 		filepath: filepath?.replace(/(?:\.html?)+$/, ''),
 		parser: 'html',
 		plugins: [pluginHTML, ...(formattingOptions.plugins ?? [])],

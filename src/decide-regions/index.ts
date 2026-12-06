@@ -27,10 +27,11 @@ export type NestingProblem = {
 
 export type RegionDecisions = {
 	documentRegions: Regions.DocumentRegions;
-	// Why each region was rejected during acceptance, formatting, or layout
+	// Each entry gives the reason a region was rejected during acceptance,
+	// formatting, or layout.
 	problems: Map<Regions.Region, Rejection>;
-	// HTML nodes that corrections remove from the current layout: inline
-	// fragments and HTML blocks left without content
+	// This set holds the inline fragments and HTML blocks that corrections
+	// emptied and removed from the current layout.
 	removedNodes: Set<AST.Node>;
 };
 
@@ -38,7 +39,7 @@ export type Rejection = Notice | Regions.Suppression;
 
 export type Notice = LayoutProblem | NestingProblem | Regions.Problem;
 
-// The innermost region that owns each fragment of a document’s regions
+// Map each fragment to the innermost region that owns it.
 const fragmentOwners = new WeakMap<
 	Regions.DocumentRegions,
 	ReadonlyMap<Regions.Fragment, Regions.Region>
@@ -310,8 +311,7 @@ export function findFragmentRegion(
 	if (!owners) {
 		const map = new Map<Regions.Fragment, Regions.Region>();
 
-		// A region comes before the regions nested in it, so the innermost region
-		// that owns a fragment comes last
+		// Parents come first, so a fragment’s innermost owner is recorded last.
 		for (const region of listRegions(decisions)) {
 			for (const owned of region.fragments) {
 				map.set(owned, region);

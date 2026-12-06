@@ -107,7 +107,8 @@ function checkBlockEnd(
 	node: AST.HTMLNode,
 	values: ReadonlyMap<AST.HTMLNode, string>
 ): void {
-	// If the source block already continues, it can’t absorb a new sibling here
+	// Formatting cannot make the block absorb a new sibling here if it already
+	// continues in the source.
 	if (
 		endsInContinuingBlock(values.get(node)!) &&
 		!endsInContinuingBlock(readHTMLBlockText(node)) &&
@@ -219,7 +220,7 @@ async function finishFragment(
 ): Promise<string> {
 	const value = await joinFirstTag(formatted, options);
 
-	// Let the block check report fragments that still contain ordinary Markdown
+	// Let the block check report any ordinary Markdown left in a fragment.
 	if (
 		hasSplitPreservedElement(value) &&
 		findNonBlockLine(value) === undefined
@@ -303,7 +304,7 @@ async function joinFirstTag(
 
 	// Prettier can break a formatted attribute value, such as a style, across
 	// lines. It prints that value on one line when the tag fits. A line break
-	// that remains belongs to the value, and the block check rejects the tag
+	// that remains belongs to the value, and the block check rejects the tag.
 	if (joined.includes('\n')) {
 		const formatted = await formatHTML(value.slice(0, tagEnd), {
 			...options,
@@ -352,13 +353,14 @@ function checkHTMLBlocks(
 	const source = readHTMLBlockText(node);
 
 	// Prettier’s parser reads some HTML as a block that GitHub Flavored
-	// Markdown reads as paragraph text
+	// Markdown reads as paragraph text.
 	if (!isHTMLBlockSequence(source, source)) {
 		reportUnsafeLayout(node);
 	}
 
-	// At the end of the document or block quote, an open HTML block has no more
-	// Markdown to absorb. In a list item it can still change how the item reads
+	// At the end of a document or block quote, no Markdown remains for an open
+	// HTML block to absorb. In a list item, leaving the block open can still
+	// affect how the item is parsed.
 	const isOnlyLeftOpen = isHTMLBlockSequence(value, value);
 
 	if (

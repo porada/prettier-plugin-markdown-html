@@ -85,7 +85,7 @@ function nestInBlockQuotes(depth: number): string {
 	return NESTING_CASES[0]!.nest(depth);
 }
 
-// Characters that the plugin can use to mark fragments in its trial print
+// These characters can mark fragments in the trial print.
 const MARKER_CHARACTERS = [
 	...Array.from({ length: 31 }, (_, index) =>
 		String.fromCodePoint(index + 1)
@@ -323,7 +323,7 @@ test.each(['script', 'style', 'textarea', 'title'])(
 			title: `<b id='foo'>bar</b>`,
 		}[tagName];
 		const input = `Before <${tagName} id = "foo">${content}</${tagName}> <span id = "bar">baz</span> After\n`;
-		// The width keeps the line unwrapped, so only the tags change
+		// The width keeps the line unwrapped, so only the tags change.
 		const options = {
 			parser: 'markdown' as const,
 			plugins: [pluginMarkdownHTML],
@@ -2740,7 +2740,7 @@ test.each([
 
 		const { notices, output } = await formatWithNotices(input, options);
 
-		// Plain Prettier moves the HTML block out of the list item
+		// Plain Prettier moves the HTML block out of the list item.
 		expect(output).toBe(
 			plainOutput.replace('<div>', `${indentation}<div>`)
 		);
@@ -3615,10 +3615,9 @@ test.each([
 		head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
 	},
 	{
-		// Prettier can’t parse `</br>`. Without corrections, the `</p>` after
-		// it closes a paragraph in its block rather than the paragraph with the
-		// ignore comment, and the other paragraph stays open around the block
-		// quote
+		// Prettier can’t parse `</br>`. Without corrections, the later `</p>`
+		// closes a paragraph in the same block. The paragraph containing the
+		// ignore comment stays open around the block quote.
 		content: 'HTML that corrections join to ignore comments',
 		head: [
 			'<div>',
@@ -3827,7 +3826,7 @@ test('reports nothing beyond the depth limit when Prettier’s printer fails', a
 		warn.mockRestore();
 	});
 
-	// A fresh plugin copies the failing print function into its printer
+	// A fresh plugin copies the failing print function into its printer.
 	vi.resetModules();
 	const plugin: Plugin = await import('./index.ts');
 	const input = `<div   class="foo">bar</div>\n\n${nestInBlockQuotes(101)}`;
@@ -3839,7 +3838,7 @@ test('reports nothing beyond the depth limit when Prettier’s printer fails', a
 });
 
 test('prints without formatted HTML using plain Prettier’s frames per level', async () => {
-	// V8 limits how many frames a stack trace lists
+	// V8 limits how many frames a stack trace lists.
 	const v8Error = Error as ErrorConstructor & { stackTraceLimit: number };
 	const { stackTraceLimit } = v8Error;
 	v8Error.stackTraceLimit = Number.POSITIVE_INFINITY;

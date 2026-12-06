@@ -77,7 +77,7 @@ async function formatTag(
 
 	// An explicit closing tag lets Prettier format a complete element. The
 	// closing tag check ignores case because Prettier may lowercase tag names.
-	// Only the opening tag is kept
+	// Only the opening tag is kept.
 	const closingTag = `</${tagName}>`;
 	const formatted = await formatHTML(
 		`${html}${closingTag}`,

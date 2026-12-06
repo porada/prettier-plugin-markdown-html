@@ -420,7 +420,7 @@ test('rejects a region whose Markdown markers the configured HTML printer reorde
 						return printer.print(path, options, print, args);
 					}
 
-					// Each marker takes the id of its mirror in the skeleton
+					// Each marker takes the id of its mirror in the skeleton.
 					const names = options.originalText.match(
 						/data-prettier-markdown-html-\d+/g
 					)!;

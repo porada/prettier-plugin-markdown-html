@@ -9,10 +9,10 @@ type ErrorDetails = {
 
 const PLUGIN_PREFIX = '[prettier-plugin-markdown-html]';
 
-// Errors that report a failure of Prettier’s HTML formatter
+// Track the plugin’s errors that report failures of Prettier’s HTML formatter.
 const formatterFailures = new WeakSet<Error>();
 
-// Layout rule violations may identify a specific HTML node
+// Layout rule violations may identify a specific HTML node.
 const layoutNodes = new WeakMap<Error, AST.HTMLNode>();
 
 /**
@@ -110,7 +110,7 @@ function createError(
 	const error = new ErrorClass(createMessage(summary, details), { cause });
 
 	if (position) {
-		// Prettier’s CLI omits the stack trace when an error has a `loc`
+		// Prettier’s CLI omits the stack trace when an error has a `loc`.
 		Object.defineProperty(error, 'loc', {
 			value: { start: { column: position.column, line: position.line } },
 		});

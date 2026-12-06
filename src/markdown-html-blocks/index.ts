@@ -1,18 +1,18 @@
 type HTMLBlockStart = {
-	// The end condition of a block that continues across blank lines
+	// This pattern ends a block that can continue across blank lines.
 	end?: RegExp;
 };
 
 type MarkdownGrammar = 'both' | 'gfm' | 'prettier';
 
-// GFM allows form feeds inside and after a tag, but vertical tabs only inside
+// GFM allows form feeds inside and after a tag, but vertical tabs only inside.
 const GFM_COMPLETE_TAG_LINE_PATTERN = createCompleteTagLinePattern(
 	String.raw`[\t\v\f ]`,
 	String.raw`[^\t\v\f "'<=>\x60]+`,
 	String.raw`[\t\f ]`
 );
 
-// Type 6 tag names shared by Prettier and the pinned GFM renderer
+// Prettier and the pinned GFM renderer recognize these Type 6 tag names.
 const HTML_BLOCK_TAG_NAMES = new Set([
 	'address',
 	'article',
@@ -98,7 +98,7 @@ const HTML_RAW_BLOCK_END_PATTERN = new RegExp(
 const HTML_TAG_START_PATTERN =
 	/^<(\/?)([a-z][a-z0-9-]*)([\t\n\v\f\r >]|\/>|$)/i;
 
-// Both grammars share delimiters for comments and processing instructions
+// Both grammars share delimiters for comments and processing instructions.
 const HTML_CONTINUING_BLOCK_CONDITIONS: ReadonlyArray<{
 	end: RegExp;
 	start: RegExp;
@@ -107,7 +107,7 @@ const HTML_CONTINUING_BLOCK_CONDITIONS: ReadonlyArray<{
 	{ end: /\?>/, start: /^<\?/ },
 ];
 
-// Prettier reserves an unquoted slash for the self-closing delimiter
+// Prettier reserves an unquoted slash for the self-closing delimiter.
 const PRETTIER_COMPLETE_TAG_LINE_PATTERN = createCompleteTagLinePattern(
 	String.raw`[\t ]`,
 	String.raw`[^\t "'/<=>\x60]+`,
@@ -141,7 +141,7 @@ export function isHTMLBlockSequence(text: string, sourceHTML = ''): boolean {
 	const sourceReading = readHTMLBlocks(sourceHTML);
 
 	// A block left open takes in the Markdown after it, which is safe only if
-	// the source already does the same
+	// the source already does the same.
 	return (
 		reading.nonBlockLine === undefined &&
 		(reading.openEnd === undefined ||
@@ -182,7 +182,7 @@ export function startsGFMOnlyHTMLBlock(line: string): boolean {
  * start an HTML block under both parsers.
  */
 export function needsCompleteTagLine(html: string): boolean {
-	// Block placement aligns the first tag with its container’s content edge
+	// Block placement aligns the first tag with its container’s content edge.
 	const content = html.replace(/^[\t ]+/, '');
 
 	return (
@@ -382,7 +382,7 @@ function readParagraphInterrupt(
 
 	const [, closing, name, delimiter] = tag;
 	const tagName = name!.toLowerCase();
-	// GFM also accepts vertical tabs and form feeds as tag-name delimiters
+	// GFM also accepts vertical tabs and form feeds as tag-name delimiters.
 	const grammar = delimiter === '\v' || delimiter === '\f' ? 'gfm' : 'both';
 
 	if (

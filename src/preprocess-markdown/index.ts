@@ -33,7 +33,7 @@ type ScopeLayout = Pick<
 >;
 
 type ScopeState = {
-	// HTML blocks of accepted regions
+	// Only HTML blocks in accepted regions belong to this set.
 	blockFragments: Set<AST.HTMLNode>;
 	decisions: RegionDecisions;
 	formattedNodes: WeakSet<AST.Node>;
@@ -41,16 +41,16 @@ type ScopeState = {
 	options: ParserOptions;
 };
 
-// The own properties of a node before layout, to restore after a region fails
+// A snapshot holds the node’s own properties so a failed layout can be undone.
 type NodeSnapshot = {
 	node: AST.Node;
 	properties: Record<string, unknown>;
 };
 
-// Prettier prints no list item number above this one
+// Prettier prints no list item number above this one.
 const MAX_LIST_NUMBER = 999_999_999;
 
-// HTML laid out in each prepared tree, shared by its trial and final prints
+// Trial and final prints share the HTML nodes formatted in each prepared tree.
 export const formattedHTMLNodesByRoot = new WeakMap<
 	AST.Node,
 	WeakSet<AST.Node>
@@ -98,7 +98,7 @@ export default async function preprocessMarkdown(
 	const snapshots = snapshotNodes(root);
 	formattedHTMLNodesByRoot.set(root, formattedNodes);
 
-	// Each failed attempt rejects at least one more region
+	// Each failed attempt rejects at least one more region.
 	for (;;) {
 		try {
 			await layOutDocument(root, {
@@ -108,7 +108,7 @@ export default async function preprocessMarkdown(
 				options,
 			});
 
-			// Without fragments, no role can change
+			// Without fragments, no role can change.
 			const changes =
 				print && decisions.documentRegions.document.fragments.length > 0
 					? await checkPrintedRegions(root, decisions, options, print)
@@ -122,14 +122,14 @@ export default async function preprocessMarkdown(
 		} catch (error: unknown) {
 			const { problems } = decisions;
 
-			// Only failures tied to a region can be handled by retrying layout
+			// Only failures tied to a region can be handled by retrying layout.
 			if (!(error instanceof RegionLayoutError)) {
 				throw error;
 			}
 
 			restoreNodes(snapshots, formattedNodes);
 
-			// Reject the remaining regions if a retry would fail the same way
+			// Reject the remaining regions if a retry would fail the same way.
 			const isRepeated = error.rejections.every(({ region }) =>
 				problems.has(region)
 			);
@@ -155,7 +155,7 @@ export default async function preprocessMarkdown(
 		}
 	}
 
-	// Printing needs the formatted nodes only when HTML was formatted
+	// Printing needs the formatted nodes only when HTML was formatted.
 	if (
 		!decisions.documentRegions.document.fragments.some(({ node }) =>
 			formattedNodes.has(node)
@@ -347,7 +347,7 @@ async function formatScopes(
 	}
 
 	// If a list item starts with a nested list, indent the HTML blocks that
-	// follow to match the nested list
+	// follow to match the nested list.
 	const blockLayout =
 		layout.isListItem && container.children[0]?.type === 'list'
 			? {
@@ -402,7 +402,7 @@ function createLayoutError(
 		)
 	);
 
-	// An outer region’s rejection already applies to the regions it encloses
+	// An outer region’s rejection already applies to the regions it encloses.
 	return new RegionLayoutError(
 		error,
 		[...regions]
@@ -532,7 +532,7 @@ function containsNode(node: AST.Node, nodes: ReadonlySet<AST.Node>): boolean {
 			return true;
 		}
 
-		// A node can have more children than `push` accepts in one call
+		// A node can have more children than `push` accepts in one call.
 		for (const child of candidate.children ?? []) {
 			pending.push(child);
 		}
@@ -551,8 +551,8 @@ function restoreNodes(
 ): void {
 	for (const { node, properties } of snapshots) {
 		for (const key of Object.keys(node)) {
-			// Formatting adds no properties at present, but one it added would
-			// otherwise carry into the next attempt
+			// Formatting currently adds no properties. Remove any it might add
+			// before retrying layout.
 			/* v8 ignore next -- @preserve */
 			if (!Object.hasOwn(properties, key)) {
 				Reflect.deleteProperty(node, key);
@@ -585,7 +585,7 @@ async function formatListScopes(
 		);
 
 		// A blank line after a list item’s content doesn’t necessarily end the
-		// item, so an HTML block can remain open past that content
+		// item, so an HTML block can remain open past that content.
 		await formatScopes(
 			item,
 			{
@@ -598,7 +598,7 @@ async function formatListScopes(
 			state,
 			// Prettier adds indentation to nested lists and to block quotes
 			// after an item’s first child. The extra width is
-			// `tabWidth - markerWidth`, clamped to zero through three columns
+			// `tabWidth - markerWidth`, clamped to zero through three columns.
 			Math.min(Math.max(state.options.tabWidth - markerWidth, 0), 3)
 		);
 	}
@@ -703,7 +703,7 @@ function collectIgnoredNodes(root: AST.RootNode): Set<AST.Node> {
 		}
 	}
 
-	// Only closed ignore ranges at the document root take effect
+	// Only closed ignore ranges at the document root take effect.
 	let rangeStart: number | undefined;
 
 	for (const [index, child] of root.children.entries()) {

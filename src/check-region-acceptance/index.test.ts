@@ -345,14 +345,14 @@ test('formats the stack trace of a parser error kept for a rejected region', asy
 		readRawHTML(root, markdown)
 	);
 	const formatted = new Set<Error>();
-	// TypeScript’s library doesn’t declare V8’s stack trace hook
+	// TypeScript’s library doesn’t declare V8’s stack trace hook.
 	const V8Error = Error as ErrorConstructor & {
 		prepareStackTrace?: (error: Error, callSites: unknown[]) => unknown;
 	};
 	const { prepareStackTrace } = V8Error;
 
-	// V8 calls this when it formats a stack trace and then releases the
-	// objects on the stack where the error was thrown
+	// V8 calls this when it formats a stack trace and then releases the objects
+	// on the stack where the error was thrown.
 	V8Error.prepareStackTrace = (error, callSites) => {
 		formatted.add(error);
 		return prepareStackTrace?.(error, callSites) ?? String(error);

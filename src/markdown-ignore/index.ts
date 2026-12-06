@@ -1,6 +1,6 @@
 import type { AST, Regions } from '../types/index.d.ts';
 
-// A comment that Prettier’s Markdown printer honors as an ignore directive
+// Match ignore directives honored by Prettier’s Markdown printer.
 export const IGNORE_COMMENT_PATTERN =
 	/^<!--\s*prettier-ignore(?:-(end|start))?\s*-->$/;
 

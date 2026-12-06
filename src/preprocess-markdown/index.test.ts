@@ -619,7 +619,7 @@ test('rejects the regions of a container whose HTML fails to format only togethe
 				...parser,
 				parse(text, options) {
 					// The markers stand for the Markdown between a container’s
-					// blocks, so only their formatting together fails
+					// blocks, so only their formatting together fails.
 					if (text.includes('data-prettier-markdown-html')) {
 						throw new Error('Foo');
 					}

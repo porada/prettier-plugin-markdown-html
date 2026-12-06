@@ -34,7 +34,7 @@ export type RoleSentinels = {
 	paragraphStartSuffix: string;
 };
 
-// Markdown nodes whose children are blocks
+// These Markdown nodes have blocks as children.
 const CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
 	'blockquote',
 	'list',
@@ -44,11 +44,11 @@ const CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
 
 const PARAGRAPH_START_SUFFIX = '\0';
 
-// Characters that can form sentinels, which Prettier’s printer gives no width:
-// control characters other than tabs and line breaks, and diacritics in the
-// Combining Diacritical Marks block
+// Use characters that Prettier prints at zero width for sentinels. These
+// include control characters other than tabs and line breaks, and diacritics in
+// the Combining Diacritical Marks block.
 const SENTINEL_CHARACTERS = [
-	// Each range’s first code point and length
+	// Each pair gives a range’s first code point and length.
 	[0x1, 31],
 	[0x80, 32],
 	[0x3_00, 112],
@@ -161,7 +161,7 @@ export function locateRoleSentinels(
 
 		text += printed.slice(offset, match.index);
 		offset = match.index + match[0].length;
-		// Indentation can follow a fragment’s sentinel before its text
+		// Indentation can follow a fragment’s sentinel before its text.
 		positions.set(
 			node,
 			text.length +
@@ -414,7 +414,7 @@ export function findChangedBlocks(
 			continue;
 		}
 
-		// Each line of the fragment occupies one line in the trial print
+		// Each line of the fragment occupies one line in the trial print.
 		const lines = fragment.node.value.split('\n');
 		let end = offset - 1;
 
@@ -438,7 +438,7 @@ export function findChangedBlocks(
 		);
 
 		// The fragment’s own role becomes visible on the next trial, after the
-		// block that absorbed it falls back
+		// block that absorbed it falls back.
 		if (
 			first &&
 			offset > (absorbedAfter.get(first.node) ?? Number.POSITIVE_INFINITY)
@@ -451,12 +451,12 @@ export function findChangedBlocks(
 				node.position!.start.offset! < end &&
 				end <= node.position!.end.offset!
 		);
-		// The parsed block can include the line feed that ends this fragment
+		// The parsed block can include the line feed that ends this fragment.
 		const extendsPastFragment =
 			last !== undefined && last.node.position!.end.offset! > end + 1;
 
 		// Defer checks on absorbed fragments even if an earlier problem already
-		// requires this region to fall back
+		// requires this region to fall back.
 		if (extendsPastFragment) {
 			absorbedAfter.set(last.node, end);
 		}
@@ -515,7 +515,7 @@ export function findChangedBlocks(
 }
 
 type PrintedBlock = {
-	// The Markdown containers around the block, from the root
+	// The path lists the enclosing Markdown containers starting at the root.
 	containers: string;
 	index: number;
 	node: AST.Node;

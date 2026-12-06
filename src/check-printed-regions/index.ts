@@ -28,16 +28,16 @@ export default async function checkPrintedRegions(
 	options: ParserOptions,
 	print: TrialPrinter
 ): Promise<Array<{ problem: LayoutProblem; region: Regions.Region }>> {
-	// Characters that something other than a sentinel printed
+	// Exclude characters that also appear outside sentinels in the trial print.
 	const excluded = new Set<string>();
 	let printed: ReturnType<typeof locateRoleSentinels>;
 
-	// Each ambiguous trial print excludes at least one more character
+	// Each ambiguous trial print excludes at least one more character.
 	for (;;) {
 		const sentinels = createRoleSentinels(decisions, excluded);
 
 		// Without sentinels, the affected regions fall back to plain Prettier.
-		// Print first so Prettier can report its own error if printing fails
+		// Print first so Prettier can report its own error if printing fails.
 		if (sentinels.markers.size === 0) {
 			await print(root, sentinels);
 
@@ -60,7 +60,7 @@ export default async function checkPrintedRegions(
 	].parse(printed.text, { originalText: '' } as ParserOptions)) as AST.Node;
 	const changedBlocks = findChangedBlocks(decisions, formattedRoot, printed);
 
-	// Check roles on the next pass. A changed block can absorb later fragments
+	// Check roles on the next pass. A changed block can absorb later fragments.
 	if (changedBlocks.length > 0) {
 		return changedBlocks;
 	}

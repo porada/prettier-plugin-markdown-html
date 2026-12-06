@@ -50,17 +50,17 @@ declare module 'prettier' {
 export namespace AST {
 	export type BlockScope = {
 		ancestors: string[];
-		// The HTML blocks of accepted regions
+		// Only HTML blocks in accepted regions belong to this set.
 		blockFragments: ReadonlySet<Node>;
 		children: Node[];
-		// Whether the last child’s HTML block ends with its container
+		// When this flag is set, the container boundary ends any HTML block
+		// left open by the last child.
 		endsOpenBlocks: boolean;
 		formattedNodes: WeakSet<Node>;
 		ignoredNodes: ReadonlySet<Node>;
 		isListItem: boolean;
-		// Whether Prettier’s Markdown printer puts each child on the line after
-		// the previous one, as it does in list items without blank lines
-		// between or after their children
+		// In a tight list item, Prettier prints each child on the line after
+		// the previous one, with no blank lines between or after the children.
 		isPrintedTight: boolean;
 		prefixWidth: number;
 	};
@@ -111,8 +111,8 @@ export namespace AST {
 
 export namespace Regions {
 	export type BlockRegion = {
-		// Where the run of sibling blocks starts and ends in the container’s
-		// children, inclusive
+		// Within the container’s children, the first and last indices mark the
+		// inclusive bounds of this run of sibling blocks.
 		firstIndex: number;
 		kind: 'block';
 		lastIndex: number;
@@ -124,21 +124,21 @@ export namespace Regions {
 	export type ClosingTagToken = {
 		end: number;
 		kind: 'closing-tag';
-		// The lowercase name that tag matching compares
+		// Tag matching uses the lowercase name.
 		name: string;
-		// The name as written
+		// The source name keeps its original spelling.
 		sourceName: string;
 		start: number;
 	};
 
-	// The document root, a block quote, or a list item, whose raw tags pair
-	// only with one another
+	// Raw tags pair within the document root, a block quote, or a list item.
+	// Each has its own container.
 	export type Container = {
-		// HTML blocks that are children of the container, in source order
+		// The container’s direct HTML block children appear in source order.
 		blocks: Fragment[];
 		containers: Container[];
-		// The position in the parent container’s children of the block that
-		// holds this container, such as its block quote or list
+		// The index selects the containing block among the parent’s children.
+		// It points to the block quote itself or to the list holding the item.
 		index: number | undefined;
 		inlines: InlineBlock[];
 		kind: 'blockquote' | 'listItem' | 'root';
@@ -146,18 +146,18 @@ export namespace Regions {
 		parent: Container | undefined;
 	};
 
-	// Closing-tag corrections
+	// Corrections apply to closing tags.
 	export type Corrections = {
-		// Closing tags that a correction removes or rewrites, mapped to their
-		// replacement text. These tags take no region in tag matching
+		// Map each corrected closing tag to its replacement text or an empty
+		// string to remove it. Tag matching skips these tags.
 		closingTags?: ReadonlyMap<ClosingTag, string>;
 	};
 
 	export type Document = {
-		// Raw HTML fragments eligible for formatting, in source order
+		// Raw HTML fragments eligible for formatting appear in source order.
 		fragments: Fragment[];
-		// The outermost protected source around each node that an ignore
-		// directive protects, including descendants of protected nodes
+		// Each protected node maps to its outermost protection, including nodes
+		// protected through an ancestor.
 		protections: ReadonlyMap<AST.Node, Protection>;
 		root: Container;
 		source: string;
@@ -166,7 +166,7 @@ export namespace Regions {
 	export type DocumentRegions = {
 		corrections: Corrections;
 		document: Document;
-		// Regions outside any other region, in source order
+		// The outermost regions appear in source order.
 		regions: Region[];
 	};
 
@@ -175,42 +175,44 @@ export namespace Regions {
 		// An element can end at its own closing tag, an enclosing element’s
 		// closing tag, or a later tag that Prettier reads as closing it within
 		// the same HTML block. Only void elements end at their opening tag.
-		// Unclosed elements extend to the end of their container
+		// Unclosed elements extend to the end of their container.
 		end:
 			| 'closing-tag'
 			| 'enclosing'
 			| 'implicit'
 			| 'opening-tag'
 			| 'unclosed';
-		// Closing tag for this element or for the ancestor that closes it
+		// An ancestor’s closing tag can also end this element.
 		endTag: ClosingTag | undefined;
 		name: string;
 		opening: OpeningTag;
 		parent: Element | undefined;
 	};
 
-	// A stretch of source that Prettier’s Markdown parser identifies as HTML
+	// Prettier’s Markdown parser reads this stretch of source as HTML.
 	export type Fragment = {
-		// The paragraph, heading, or table cell around an inline fragment
+		// For inline HTML, this is the enclosing Markdown block.
 		block: AST.Node | undefined;
 		container: Container;
-		// Index of the fragment’s block among the container’s children
+		// This index locates the fragment’s block within its container.
 		index: number;
 		isBlock: boolean;
 		node: AST.HTMLNode;
-		// Outermost group of protected nodes containing this fragment
+		// This field identifies the outermost protected group containing the
+		// fragment, if any.
 		protection: Protection | undefined;
-		// Original fragment HTML before corrections or layout
+		// The source holds the fragment’s HTML before corrections or layout.
 		readonly source: string;
 		tokens: Token[];
 	};
 
-	// A paragraph, heading, or table cell that contains inline HTML
+	// An inline block holds the HTML fragments of a paragraph, heading, table
+	// cell, or another Markdown block with HTML children.
 	export type InlineBlock = {
 		container: Container;
 		fragments: Fragment[];
 		index: number;
-		// A source setext heading participates only in finding open text spans
+		// A source setext heading participates only in finding open text spans.
 		isSetext: boolean;
 		node: AST.Node;
 	};
@@ -218,18 +220,18 @@ export namespace Regions {
 	export type InlineRegion = RegionBase & {
 		index: number;
 		kind: 'inline';
-		// The paragraph, heading, or table cell
+		// This node holds the inline HTML in Markdown.
 		node: AST.Node;
 	};
 
-	// Where a token appears in the original Markdown
+	// A location ties a token to its fragment and its Markdown source position.
 	export type Location = {
 		fragment: Fragment;
 		position: AST.Point;
 	};
 
-	// Source whose tag-like text is literal. A tag that its fragment ends
-	// before completing counts as one
+	// Tag-like text is literal inside these constructs. A tag left incomplete
+	// at the end of its fragment also counts.
 	export type OpaqueConstruct =
 		| 'cdata'
 		| 'comment'
@@ -240,8 +242,7 @@ export namespace Regions {
 
 	export type OpaqueToken = {
 		construct: OpaqueConstruct;
-		// Where the construct ends, or `undefined` if it continues past the end
-		// of the scanned HTML
+		// An unfinished construct has no end offset in the scanned HTML.
 		end: number | undefined;
 		kind: 'opaque';
 		start: number;
@@ -255,9 +256,9 @@ export namespace Regions {
 		end: number;
 		isSelfClosing: boolean;
 		kind: 'opening-tag';
-		// The lowercase name that tag matching compares
+		// Tag matching uses the lowercase name.
 		name: string;
-		// The name as written
+		// The source name keeps its original spelling.
 		sourceName: string;
 		start: number;
 	};
@@ -265,24 +266,25 @@ export namespace Regions {
 	export type Region = BlockRegion | InlineRegion;
 
 	type RegionBase = {
-		// The raw elements open around the region, outermost first, including
-		// those opened outside its Markdown container
+		// The region’s open ancestors appear outermost first, including
+		// elements opened outside its Markdown container.
 		ancestors: Element[];
 		container: Container;
-		// Elements opened in the region’s own fragments
+		// These elements open in the region’s own fragments.
 		elements: Element[];
-		// Fragments outside the region’s nested regions
+		// These fragments belong to the region itself. Nested regions hold
+		// their own fragments.
 		fragments: Fragment[];
-		// Whether ignore directives protect the entire region
+		// A region is protected when ignore directives cover it in full.
 		isProtected: boolean;
 		parent: Region | undefined;
 		position: AST.Point;
-		// Nested regions, in source order
+		// Nested regions appear in source order.
 		regions: Region[];
 		unpairedClosingTags: ClosingTag[];
 	};
 
-	// Input problems and HTML parser failures found during acceptance
+	// Acceptance checks can report an input problem or an HTML parser failure.
 	export type Problem =
 		| {
 				cause: unknown;
@@ -293,8 +295,8 @@ export namespace Regions {
 
 	export type Suppression = { kind: 'embedded-ignore' };
 
-	// Sibling nodes that an ignore directive protects: the next node for
-	// `prettier-ignore`, or the nodes within an ignored range
+	// An ignore directive protects sibling nodes. A `prettier-ignore` comment
+	// covers the next node, and a range covers the nodes within it.
 	export type Protection = {
 		kind: 'next' | 'range';
 		nodes: AST.Node[];

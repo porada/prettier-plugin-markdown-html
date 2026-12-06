@@ -326,7 +326,7 @@ Write \`<kbd class='key'>\` to style a key.
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		// A second pass formats the markup that plain Prettier’s fence exposes
+		// A second pass formats the markup that plain Prettier’s fence exposes.
 		expect(output).toBe(expectedOutput);
 	});
 
@@ -607,7 +607,7 @@ Paste a snippet to compare the source with the formatted code.
 	])(
 		'rejects an HTML block that Prettier would print outside its list item $context',
 		async ({ input }) => {
-			// Plain Prettier can move the block on a second pass
+			// Plain Prettier can move the block on a second pass.
 			const { notices, output } = await formatWithNotices(
 				input,
 				SPEC_EXAMPLE_OPTIONS
@@ -1029,7 +1029,7 @@ para
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(expectedOutput);
-			// Prettier reads both elements as one HTML block on the next pass
+			// Prettier reads both elements as one HTML block on the next pass.
 			await expect(
 				formatWithNotices(output, options)
 			).resolves.toStrictEqual({
@@ -1437,7 +1437,7 @@ describe('Line Breaks', () => {
 	const referenceDefinition = '\n\n[r]: /x\n';
 	const equalityParagraph =
 		'JavaScript compares both the type and the value of its operands when you write === <abbr title=StrictEqualityComparisonOperatorForJavaScriptValuesInCode>strict equality</abbr> in code reviews.';
-	// Formatting shortens the link, which moves literal text after it
+	// Formatting shortens the link, which moves literal text after it.
 	const spacedLink = "<a href='x'   title='y'>link</a>";
 	const formattedLink = '<a href="x" title="y">link</a>';
 	const literalTail = 'element for media files here.';
@@ -2371,7 +2371,7 @@ describe('Content Preservation', () => {
 		async ({ input, options: rowOptions }) => {
 			const options = { ...SPEC_EXAMPLE_OPTIONS, ...rowOptions };
 
-			// Plain Prettier changes this output again on a second pass
+			// Plain Prettier changes this output again on a second pass.
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(
@@ -3036,7 +3036,7 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		// Plain Prettier changes this output again on a second pass
+		// Plain Prettier changes this output again on a second pass.
 		expect(output).toBe(expectedOutput);
 	});
 
@@ -3756,7 +3756,7 @@ Press <kbd>Enter</kbd> to run it.
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		// Plain Prettier changes this output again on a second pass
+		// Plain Prettier changes this output again on a second pass.
 		expect(output).toBe(expectedOutput);
 	});
 
@@ -3769,7 +3769,7 @@ Press <kbd>Enter</kbd> to run it.
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		// Plain Prettier changes this output again on a second pass
+		// Plain Prettier changes this output again on a second pass.
 		expect(output).toBe(expectedOutput);
 	});
 
@@ -3782,7 +3782,7 @@ Press <kbd>Enter</kbd> to run it.
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		// Plain Prettier changes this output again on a second pass
+		// Plain Prettier changes this output again on a second pass.
 		expect(output).toBe(expectedOutput);
 	});
 
@@ -3810,7 +3810,7 @@ Press <kbd>Enter</kbd> to run it.
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		// Plain Prettier changes this output again on a second pass
+		// Plain Prettier changes this output again on a second pass.
 		expect(output).toBe(expectedOutput);
 	});
 
@@ -4769,7 +4769,7 @@ Read the <a href="guide.md">setup guide</a>.
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		// Plain Prettier changes this output again on a second pass
+		// Plain Prettier changes this output again on a second pass.
 		expect(output).toBe(expectedOutput);
 	});
 
@@ -4782,7 +4782,7 @@ Read the <a href="guide.md">setup guide</a>.
 
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		// Plain Prettier changes this output again on a second pass
+		// Plain Prettier changes this output again on a second pass.
 		expect(output).toBe(expectedOutput);
 	});
 
@@ -5481,7 +5481,7 @@ describe('Baseline', () => {
 	])('rejects raw HTML $context', async ({ input, options }) => {
 		const expectedOutput = await format(input, { ...options, plugins: [] });
 
-		// Plain Prettier changes this output again on a second pass
+		// Plain Prettier changes this output again on a second pass.
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);

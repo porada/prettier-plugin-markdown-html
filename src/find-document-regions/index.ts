@@ -4,12 +4,12 @@ import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import { isRawTextTag, isVoidTag } from '../html-tags/index.ts';
 
-// A custom element added after an HTML block’s content, whose ancestors in
-// Prettier’s parse are the elements still open at the block’s end. The parse
-// identifies it by its position, so source content can’t be mistaken for it
+// Append a custom element to reveal which ancestors Prettier leaves open at the
+// end of the HTML block. Identify it by position so source content cannot be
+// mistaken for the marker.
 const BLOCK_END_MARKER = '<prettier-plugin-markdown-html-block-end>';
 
-// The position of a node without one, which counts as the start of the document
+// Use the start of the document when a node has no position.
 const UNKNOWN_POINT: Regions.Location['position'] = {
 	column: 1,
 	line: 1,
@@ -30,8 +30,8 @@ type ElementPath = { element: Regions.Element; outer: ElementPath } | undefined;
 
 type Matching = {
 	elements: Regions.Element[];
-	// Elements still open after each block, outermost first, indexed by the
-	// block’s position among the container’s children
+	// Each entry gives the index of a block among its container’s children and
+	// the elements still open after it, outermost first.
 	openElementsAfter: Array<{ elements: Regions.Element[]; index: number }>;
 	unpairedClosingTags: Regions.ClosingTag[];
 };
@@ -98,12 +98,12 @@ export async function matchRawTags(
 	const elements: Regions.Element[] = [];
 	const openElementsAfter: Matching['openElementsAfter'] = [];
 	const unpairedClosingTags: Regions.ClosingTag[] = [];
-	// Elements that a later closing tag can still pair with
+	// Track elements that can still pair with a later closing tag.
 	const unpairedElements: Regions.Element[] = [];
-	// Unpaired elements that an enclosing element’s closing tag in their HTML
-	// block closes, which no later closing tag pairs with
+	// Once an ancestor’s closing tag ends an element in the same HTML block, no
+	// later closing tag can pair with that element.
 	const closedInBlock = new Set<Regions.Element>();
-	// Elements that enclose the current position, outermost first
+	// Keep the elements around the current position in outermost-first order.
 	let openElements: Regions.Element[] = [];
 
 	for (const fragment of fragments) {
@@ -154,7 +154,7 @@ export async function matchRawTags(
 				// The inner elements end here. Those of the same HTML block
 				// close with the element, as in Prettier’s parse, so a later
 				// closing tag pairs with an element around them. Other inner
-				// elements can still pair later
+				// elements can still pair later.
 				if (openIndex !== -1) {
 					for (const innerElement of openElements.splice(openIndex)) {
 						innerElement.endTag ??= token;
@@ -172,7 +172,7 @@ export async function matchRawTags(
 			}
 		}
 
-		// A block that ends inside an opaque construct has no complete reading
+		// A block that ends inside an opaque construct has no complete reading.
 		if (
 			fragment.isBlock &&
 			unpairedElements.some(
@@ -220,7 +220,7 @@ async function readBlockStructure(
 		openElements,
 		unpairedElements,
 	}: {
-		// The elements open before the block, outermost first
+		// The elements already open before the block appear outermost first.
 		context: ReadonlyArray<Regions.Element>;
 		corrections: Regions.Corrections;
 		elements: ReadonlyArray<Regions.Element>;
@@ -243,7 +243,8 @@ async function readBlockStructure(
 	}
 
 	let offset = 0;
-	// Closing tag offsets for self-closing elements in the parsed HTML
+	// Record where each closing tag paired with a self-closing element occurs
+	// in the HTML passed to the parser.
 	const selfClosedTagOffsets = new Set<number>();
 
 	for (const token of fragment.tokens) {
@@ -290,8 +291,8 @@ async function readBlockStructure(
 	}
 
 	let markerPath: Set<Regions.Element> | undefined;
-	// Enclosing elements that Prettier closes at a descendant’s closing tag
-	// because it read the descendant’s opening tag as self-closing
+	// Track enclosing elements Prettier closes at a descendant’s closing tag
+	// after reading that descendant as self-closing.
 	const closedByTag = new Set<Regions.Element>();
 	// Carry the enclosing source tags with each node so deeply nested HTML can
 	// be visited without recursion.
@@ -303,7 +304,7 @@ async function readBlockStructure(
 	while (pending.length > 0) {
 		const { node, path } = pending.pop()!;
 
-		// The root and elements always have children
+		// The root and elements always have children.
 		for (const child of node.children!) {
 			const start = child.sourceSpan.start.offset;
 
@@ -324,7 +325,7 @@ async function readBlockStructure(
 			const element = elementsByOffset.get(start);
 
 			// Each parsed element starts at a source tag or a context tag,
-			// since the scan reads tags as Prettier does
+			// since the scan reads tags as Prettier does.
 			/* v8 ignore next 4 -- @preserve */
 			if (!element) {
 				pending.push({ node: child, path });
@@ -347,7 +348,7 @@ async function readBlockStructure(
 	}
 
 	// Blocks that end inside a tag or another opaque construct go unread, so
-	// the marker follows complete content
+	// the marker follows complete content.
 	/* v8 ignore next 3 -- @preserve */
 	if (!markerPath) {
 		return [...openElements];
@@ -355,7 +356,7 @@ async function readBlockStructure(
 
 	// Prettier closes self-closing syntax that a browser leaves open, so the
 	// closing tag that Prettier pairs with an enclosing element closes the
-	// self-closing element instead
+	// self-closing element instead.
 	const isOpen = (element: Regions.Element): boolean =>
 		element.opening.fragment !== fragment ||
 		element.opening.isSelfClosing ||
@@ -405,7 +406,7 @@ async function findContainerRegions(
 
 	const inlineMatchings = new Map<Regions.InlineBlock, Matching>();
 	const leftOpenElements = new Map<number, Regions.Element[]>();
-	// The first inline region in each block that leaves raw text or `pre` open
+	// Keep the first inline region per block to leave raw text or `pre` open.
 	const firstLeftOpenInlines = new Map<number, Regions.InlineBlock>();
 
 	for (const inline of container.inlines) {
@@ -419,7 +420,7 @@ async function findContainerRegions(
 		inlineMatchings.set(inline, inlineMatching);
 
 		// Raw or preformatted text may extend beyond the Markdown block where
-		// it starts. Keep the rest of the container in the rejected region
+		// it starts. Keep the rest of the container in the rejected region.
 		if (leftOpen.length > 0) {
 			spans.push([inline.index, children.length]);
 
@@ -471,7 +472,7 @@ async function findContainerRegions(
 		return region;
 	};
 
-	// Each HTML block belongs to the smallest run around it
+	// Each HTML block belongs to the smallest run around it.
 	for (const fragment of container.blocks) {
 		const region = getRunRegion(fragment.index);
 
@@ -494,7 +495,7 @@ async function findContainerRegions(
 	}
 
 	// Each run is the smallest around its first block, so sorting by first
-	// index puts each run after the runs around it
+	// index puts each run after the runs around it.
 	const blockRegions = [...regionsByKey.values()].toSorted(
 		(a, b) => a.firstIndex - b.firstIndex
 	);
@@ -540,7 +541,7 @@ async function findContainerRegions(
 		// The region that runs from a paragraph, heading, or table cell to the
 		// end of the container starts there, after the table cells before it.
 		// When the run starts earlier, an enclosing element’s region takes in
-		// the run, so the cells before share its decision
+		// the run, so the cells before share its decision.
 		if (
 			firstLeftOpen &&
 			parent === getRunRegion(inline.index) &&
@@ -630,7 +631,7 @@ function findSpans(
 		}
 	}
 
-	// Raw text that continues past its fragment belongs to its element
+	// Raw text that continues past its fragment belongs to its element.
 	for (const fragment of container.blocks) {
 		for (const token of fragment.tokens) {
 			if (

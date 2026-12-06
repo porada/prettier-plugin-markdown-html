@@ -6,7 +6,7 @@ import {
 	reportRejectedRegion,
 } from '../report-error/index.ts';
 
-// The notices that appear individually before a count of the rest
+// List this many notices individually before summarizing the rest.
 const MAX_LISTED_NOTICES = 5;
 
 /**
@@ -32,7 +32,7 @@ export default function reportNotices(
 	}
 
 	for (const { problem } of notices.slice(0, MAX_LISTED_NOTICES)) {
-		// Notices go to standard error, as Prettier’s own warnings do
+		// Notices go to standard error, as Prettier’s own warnings do.
 		/* oxlint-disable-next-line eslint/no-console */
 		console.warn(
 			describeRejectedRegion(describeProblem(problem), filepath)

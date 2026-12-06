@@ -15,7 +15,7 @@ import preprocessMarkdown, {
 import printTrial from './print-trial/index.ts';
 import reportNotices from './report-notices/index.ts';
 
-// Keep this printer separate from Prettier’s other users of `mdast`
+// Keep this printer separate from Prettier’s other users of `mdast`.
 const MARKDOWN_HTML_AST_FORMAT = 'markdown-html-mdast';
 const htmlOptions = (pluginHTML as Plugin).options!;
 const markdownOptions = (pluginMarkdown as Plugin).options!;
@@ -50,7 +50,7 @@ function trimFormattedHTML(
 		}
 
 		// Empty literal lines inherit container padding. Trim that padding
-		// without removing whitespace from nonempty HTML lines
+		// without removing whitespace from nonempty HTML lines.
 		const trimmed = doc.utils.mapDoc(printed, (region) =>
 			region === '' ? doc.builders.trim : region
 		);
@@ -78,15 +78,14 @@ const mdastPrinter: Printer<AST.Node> = {
 	...nativePrinter,
 
 	async preprocess(ast, options) {
-		// Measure the parsed tree, since preprocessing splits text into more
-		// levels
+		// Measure depth before preprocessing adds levels to the Markdown tree.
 		const deepNode = findNodeBeyondDepth(ast, MAX_MARKDOWN_DEPTH);
 		const prepared = (await nativePrinter.preprocess!(
 			ast,
 			options
 		)) as AST.Node;
 
-		// Embedded Markdown keeps Prettier’s ordinary formatting
+		// Embedded Markdown keeps Prettier’s ordinary formatting.
 		if (options.parentParser !== undefined) {
 			return prepared;
 		}
@@ -107,7 +106,7 @@ const mdastPrinter: Printer<AST.Node> = {
 			return prepared;
 		}
 
-		// Analysis and notice positions use the source columns
+		// Analysis and notice positions use the source columns.
 		const laidOut = await preprocessMarkdown(
 			prepared,
 			options,

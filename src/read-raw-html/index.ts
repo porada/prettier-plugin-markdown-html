@@ -4,14 +4,14 @@ import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import scanRawHTML from '../scan-raw-html/index.ts';
 import { recordHTMLBlockText } from '../slice-markdown-source/index.ts';
 
-// The blocks whose inline HTML forms one region
+// Inline HTML forms a single region within each of these block types.
 const INLINE_BLOCK_TYPES: ReadonlySet<string | undefined> = new Set([
 	'heading',
 	'paragraph',
 	'tableCell',
 ]);
 
-// Line start offsets for document source and fragment HTML
+// Cache line start offsets for the Markdown source and fragment HTML.
 const lineStarts = new WeakMap<Regions.Document | Regions.Fragment, number[]>();
 
 type ReadState = {
@@ -56,7 +56,7 @@ export function locateFragmentOffset(
 	const start = node.position?.start.offset;
 
 	// A syntax tree from another plugin can omit positions, which then all
-	// count as the start of the document
+	// count as the start of the document.
 	if (start === undefined) {
 		return { column: 1, line: 1, offset: 0 };
 	}
@@ -74,7 +74,7 @@ export function locateFragmentOffset(
 
 	// A tab before the first line’s HTML can leave spaces in the value that the
 	// source lacks after the node’s start, so that line also matches from its
-	// end once its value outgrows the source
+	// end once its value outgrows the source.
 	if (valueLine === 0) {
 		return locateOffset(
 			document,
@@ -266,7 +266,7 @@ function readContainers(root: Regions.Container, state: ReadState): void {
 		const { container, index, node } = pending.pop()!;
 
 		// Only a container holds HTML blocks, since other blocks with HTML
-		// children form inline regions
+		// children form inline regions.
 		if (node.type === 'html') {
 			const fragment = readFragment(
 				node as AST.HTMLNode,
@@ -303,8 +303,8 @@ function readContainers(root: Regions.Container, state: ReadState): void {
 }
 
 /**
- * Reads the inline HTML of a paragraph, heading, table cell, or other block
- * that holds HTML.
+ * Reads inline HTML from a paragraph, heading, table cell, or another block
+ * with HTML children.
  */
 function readInlineBlock(
 	node: AST.Node,
@@ -372,8 +372,8 @@ function findHTMLNodes(block: AST.Node): AST.HTMLNode[] {
 }
 
 /**
- * Lists the block quotes and list items around a container and the container
- * itself, outermost first.
+ * Lists the enclosing block quotes and list items from the outside in,
+ * including the container itself.
  */
 function listContainerNodes(container: Regions.Container): AST.Node[] {
 	const nodes: AST.Node[] = [];

@@ -26,11 +26,11 @@ export default async function printTrial(
 		...printer,
 		preprocess(ast, printOptions) {
 			// The outer tree is ready to print. Restore the original plugin
-			// list so Prettier can select hooks for each embedded tree
+			// list so Prettier can select hooks for each embedded tree.
 			printOptions.plugins = options.plugins;
 			return ast;
 		},
-		// Locate fragments and their surrounding paragraph boundaries
+		// Locate fragments and their surrounding paragraph boundaries.
 		print(path, printOptions, print, args) {
 			const printed = printer.print(path, printOptions, print, args);
 			const sentinel = markers.get(path.node);
@@ -65,6 +65,6 @@ export default async function printTrial(
 		plugins: [...options.plugins, trialPlugin],
 	});
 
-	// The role check reparses the result, which needs line feeds
+	// The role check reparses the result, which needs line feeds.
 	return formatted.replaceAll(/\r\n?/g, '\n');
 }

@@ -7,20 +7,20 @@ type ScannedToken =
 	Regions.ClosingTagToken | Regions.OpaqueToken | Regions.OpeningTagToken;
 
 type ScanResult = {
-	// Where scanning continues, or `undefined` if the HTML ends first
+	// An undefined offset means the HTML ended before scanning could resume.
 	end: number | undefined;
 	state?: ScanState | undefined;
 	tokens: ScannedToken[];
 };
 
-// What a fragment leaves for the next one: an opaque construct that continues
-// to the end of the container or the raw text of an element with this name
+// A fragment can leave an opaque construct open to the end of its container or
+// leave raw text open inside the named element.
 export type ScanState =
 	| { construct: Regions.OpaqueConstruct; kind: 'opaque' }
 	| { kind: 'raw-text'; name: string };
 
-// Opaque delimiters in the order Prettier’s HTML parser tries them. The first
-// `>` closes a declaration or processing instruction
+// Try opaque delimiters in the same order as Prettier’s HTML parser. The first
+// `>` closes a declaration or processing instruction.
 const OPAQUE_DELIMITERS: ReadonlyArray<
 	readonly [start: string, end: string, construct: Regions.OpaqueConstruct]
 > = [
@@ -32,14 +32,14 @@ const OPAQUE_DELIMITERS: ReadonlyArray<
 
 // Prettier’s HTML lexer ends a tag name at whitespace, a quote, `/`, `<`, `=`,
 // or `>`. Opening names start with an ASCII letter. Closing names allow leading
-// whitespace and any character allowed in a tag name
+// whitespace and any character allowed in a tag name.
 const TAG_NAME = String.raw`[^\0${HTML_WHITESPACE}/<=>"']`;
 const TAG_START_PATTERN = new RegExp(
 	String.raw`<(?:(\/[${HTML_WHITESPACE}]*)(${TAG_NAME}*)|([a-z]${TAG_NAME}*))`,
 	'iy'
 );
 
-// A closing tag ends at `>` after its name and any whitespace
+// A closing tag ends at `>` after its name and any whitespace.
 const CLOSING_TAG_END_PATTERN = new RegExp(
 	String.raw`[${HTML_WHITESPACE}]*>`,
 	'y'
@@ -136,7 +136,7 @@ function scanToken(html: string, index: number): ScanResult {
 			? CLOSING_TAG_END_PATTERN.lastIndex
 			: undefined;
 
-		// Text in another form is no tag, so scanning resumes after `</`
+		// Text in another form is no tag, so scanning resumes after `</`.
 		if (end === undefined && html.includes('>', index)) {
 			return { end: index + 2, tokens: [] };
 		}
@@ -177,7 +177,7 @@ function scanToken(html: string, index: number): ScanResult {
 		start: index,
 	};
 
-	// Prettier’s parser closes a raw text element at self-closing syntax
+	// Prettier’s parser closes a raw text element at self-closing syntax.
 	if (!isRawTextTag(name) || isSelfClosing) {
 		return { end, tokens: [opening] };
 	}
@@ -200,7 +200,7 @@ function scanRawText(html: string, start: number, name: string): ScanResult {
 	const textEnd = match?.index ?? html.length;
 	const tokens: ScannedToken[] = [];
 
-	// Raw text left open continues into the next fragment
+	// Raw text left open continues into the next fragment.
 	if (textEnd > start) {
 		tokens.push({
 			construct: 'raw-text',

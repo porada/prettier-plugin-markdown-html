@@ -12,7 +12,7 @@ export default async function decideCorrections(
 	document: Regions.Document,
 	isRead?: ContainerFilter
 ): Promise<Regions.Corrections> {
-	// Documents without source offsets receive no corrections
+	// Documents without source offsets receive no corrections.
 	if (
 		!hasSourceOffsets(document.root) ||
 		!document.fragments.every(({ node }) => hasOffsets(node))
@@ -35,8 +35,7 @@ function startsWithName(tag: Regions.ClosingTag): boolean {
 }
 
 /**
- * Decides the void closing tags that formatting rewrites as `<br />` or drops,
- * mapped to their replacement text.
+ * Maps the void closing tags that formatting rewrites as `<br />` or drops.
  */
 function decideVoidClosingTags(
 	regions: ReadonlyArray<Regions.Region>

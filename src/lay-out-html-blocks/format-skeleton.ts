@@ -20,10 +20,10 @@ type FragmentPiece = {
 type MarkerPiece = {
 	end: number;
 	id: number;
-	// Whether the marker separates adjacent fragments without Markdown
+	// A separator marks adjacent fragments with no Markdown between them.
 	isSeparator: boolean;
 	kind: 'marker';
-	// The Markdown block that the marker stands for
+	// A marker for a Markdown block refers back to that node.
 	node?: AST.Node;
 	start: number;
 	text: string;
@@ -42,7 +42,7 @@ type Skeleton = {
 	text: string;
 };
 
-// The start of a raw `p` element’s opening tag
+// Match the start of an opening `p` tag in raw HTML.
 const RAW_P_PATTERN = /<p(?=[\t\n\f\r />]|$)/i;
 
 export type SkeletonFormatter = (
@@ -199,7 +199,7 @@ async function findParagraphContent(
 	}
 
 	const skeleton = buildSkeleton(scope, marker, brokenFragments, () => true);
-	// Each fragment belongs to an accepted region, so Prettier can parse them
+	// Each fragment belongs to an accepted region, so Prettier can parse them.
 	const root = (await pluginHTML.parsers.html.parse(skeleton.text, {
 		parser: 'html',
 	} as ParserOptions)) as NativeHTMLNode;
@@ -300,7 +300,7 @@ function buildSkeleton(
 		if (isFragment(scope, child)) {
 			// A complete comment needs no separator unless it matches an ignore
 			// directive after trimming. The separator keeps Prettier’s HTML
-			// printer from applying a directive beyond its own HTML block
+			// printer from applying a directive beyond its own HTML block.
 			const isSeparated =
 				isFragment(scope, previous) &&
 				(!isComment(previous.value) ||
@@ -384,7 +384,7 @@ function createMarker(scope: AST.BlockScope): Marker {
 
 	// Markers contain no quotes, so they can stand inside a quoted attribute
 	// value that spans several fragments. Prettier may break a marker’s tags
-	// across lines when the print width is narrow
+	// across lines when the print width is narrow.
 	const markerPattern = new RegExp(
 		String.raw`<([a-z][a-z0-9]*)\s+${name}-(\d+)\s*>(?:\s*<\/\1\s*>)?|<!--${name}-(\d+)-->`,
 		'g'
@@ -418,7 +418,7 @@ function createMarker(scope: AST.BlockScope): Marker {
 			}
 
 			// Keep the source’s line structure so Prettier preserves no extra
-			// blank line around the break
+			// blank line around the break.
 			const rest = html.slice(tagEnd);
 			return `${html.slice(0, tagEnd)}\n<div ${name}-break></div>${/^[\t ]*\n/.test(rest) ? '' : '\n'}${rest}`;
 		},
@@ -529,7 +529,7 @@ function scanMarkup(html: string): MarkupToken[] {
 			tokens.push({ end: next, kind: 'tag', start: index });
 		} else if (/^<[!/?]/.test(html.slice(index, index + 2))) {
 			// Declarations, processing instructions, and closing tags end at
-			// the first `>`, regardless of quotes
+			// the first `>`, regardless of quotes.
 			const markupEnd = html.indexOf('>', index);
 			next =
 				markupEnd === -1
@@ -540,7 +540,7 @@ function scanMarkup(html: string): MarkupToken[] {
 			next = index + 1;
 		}
 
-		// Prettier’s parser closes self-closing tags of any element
+		// Prettier’s parser closes self-closing tags of any element.
 		if (
 			name &&
 			(isRawTextTag(name) || name.toLowerCase() === 'pre') &&

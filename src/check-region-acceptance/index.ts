@@ -54,9 +54,8 @@ export default async function checkRegionAcceptance(
 }
 
 /**
- * Decides whether to format a region once the regions nested in it have
- * verdicts. An embedded ignore comment or foreign tag rules it out before HTML
- * validation.
+ * Evaluates a region after its children have verdicts. An embedded ignore
+ * comment or foreign tag rules out the region before HTML validation.
  */
 async function decideRegion(
 	region: Regions.Region,
@@ -109,7 +108,7 @@ async function decideRegion(
 function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	const problems: Regions.Problem[] = [];
 	// An unfinished construct or open raw text or `pre` element can consume
-	// later closing tags. Skip its unclosed ancestors to report the cause
+	// later closing tags. Skip its unclosed ancestors to report the cause.
 	const aroundOpenContent = new Set<Regions.Element>();
 	const unfinishedOffsets = region.fragments
 		.filter(({ isBlock }) => isBlock)
@@ -151,14 +150,14 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 		const { position } = opening;
 
 		// Self-closing syntax leaves an HTML element open where Prettier closes
-		// it, so the two can pair a later closing tag differently
+		// it, so the two can pair a later closing tag differently.
 		if (opening.isSelfClosing && end !== 'opening-tag') {
 			problems.push({ kind: 'input', position });
 		}
 
 		// An element left open at the end of its HTML block needs its own
 		// closing tag in a later block, so an enclosing element’s closing tag
-		// can end it only within its block. Inline tags pair by name alone
+		// can end it only within its block. Inline tags pair by name alone.
 		if (
 			(end === 'unclosed' && !aroundOpenContent.has(element)) ||
 			(end === 'enclosing' &&
@@ -242,8 +241,8 @@ function findRangeCommentProblems(
 
 	const visit = (
 		node: NativeHTMLNode,
-		// The fragment of each enclosing element’s opening tag, or `undefined`
-		// for an element open around the region
+		// Each entry identifies the fragment where an enclosing element opened.
+		// An undefined entry marks an element already open around the region.
 		openedIn: ReadonlyArray<Regions.Fragment | undefined>
 	): void => {
 		for (const child of node.children!) {
@@ -257,7 +256,7 @@ function findRangeCommentProblems(
 			if (child.kind === 'comment') {
 				const { fragment, fragmentOffset } = segment!;
 
-				// Accepted child regions check their own comments
+				// Accepted child regions check their own comments.
 				if (
 					region.fragments.includes(fragment) &&
 					!IGNORE_COMMENT_PATTERN.test(fragment.node.value) &&
@@ -290,8 +289,8 @@ function findRangeCommentProblems(
 }
 
 /**
- * Parses a region’s raw HTML, after corrections, inside the raw elements open
- * around the region, and describes the error if Prettier’s HTML parser throws.
+ * Parses the region’s corrected HTML inside its open ancestors and describes
+ * any error from Prettier’s HTML parser.
  */
 async function parseRegion(
 	region: Regions.Region,

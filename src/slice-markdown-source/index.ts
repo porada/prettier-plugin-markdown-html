@@ -3,7 +3,7 @@ import type { AST } from '../types/index.d.ts';
 type LineCursor = {
 	column: number;
 	index: number;
-	// Columns that a partly read tab before `index` still covers
+	// A partially consumed tab before `index` can still cover columns.
 	pending: number;
 };
 
@@ -167,7 +167,7 @@ function getListItemIndentation(
 	/* v8 ignore next -- @preserve */
 	const start = item.position?.start.offset ?? 0;
 	const lineStart = source.lastIndexOf('\n', start - 1) + 1;
-	// Later lines follow, so a line break ends the item’s first line
+	// Later lines follow, so a line break ends the item’s first line.
 	const line = source.slice(lineStart, source.indexOf('\n', start));
 	const contentStart = readPrefixes(
 		source,
@@ -212,7 +212,7 @@ function readListMarker(line: string, cursor: LineCursor): void {
 
 	const spaces = column - cursor.column;
 
-	// The implied space has no source character for `skipColumns` to consume
+	// The implied space has no source character for `skipColumns` to consume.
 	if (index === line.length && spaces === 0) {
 		cursor.column += 1;
 		return;
@@ -243,7 +243,7 @@ function readQuoteMarker(line: string, cursor: LineCursor): boolean {
 	cursor.index = index + 1;
 	cursor.pending = 0;
 
-	// A tab after the marker may extend beyond its optional space
+	// A tab after the marker may extend beyond its optional space.
 	if (line[cursor.index] === ' ' || line[cursor.index] === '\t') {
 		cursor.pending =
 			advance(line[cursor.index]!, cursor.column) - cursor.column;
@@ -255,8 +255,8 @@ function readQuoteMarker(line: string, cursor: LineCursor): boolean {
 }
 
 /**
- * Moves the cursor past up to a number of whitespace columns. A tab that covers
- * more columns than remain leaves the rest pending.
+ * Consumes up to the requested width in whitespace. Part of a tab can remain
+ * for the next read.
  */
 function skipColumns(line: string, cursor: LineCursor, width: number): void {
 	let remaining = width;

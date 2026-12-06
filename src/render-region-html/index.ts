@@ -1,16 +1,16 @@
 import type { AST, Regions } from '../types/index.d.ts';
 import { locateFragmentOffset } from '../read-raw-html/index.ts';
 
-// A region’s HTML, with the stretches copied from its fragments
+// Segments map the copied parts of a region’s HTML back to their fragments.
 type RegionHTML = { html: string; segments: Segment[] };
 
-// A stretch of a region’s HTML copied from a fragment
+// Each segment represents text copied from one fragment into the region’s HTML.
 type Segment = {
 	fragment: Regions.Fragment;
-	// Where the copied HTML starts in the fragment
+	// This offset is relative to the start of the fragment.
 	fragmentOffset: number;
 	length: number;
-	// Where the copied HTML starts in the region’s HTML
+	// This offset is relative to the start of the region’s HTML.
 	start: number;
 };
 
@@ -115,7 +115,7 @@ function listFragments(
 	const fragments: Regions.Fragment[] = [];
 	const pending = [region];
 
-	// Nested regions can be thousands deep, so collect them without recursion
+	// Nested regions can be thousands deep, so collect them without recursion.
 	for (const current of pending) {
 		fragments.push(...current.fragments);
 
