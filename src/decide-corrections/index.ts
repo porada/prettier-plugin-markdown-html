@@ -1,13 +1,16 @@
+import type { ContainerFilter } from '../find-document-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import findDocumentRegions from '../find-document-regions/index.ts';
 import { findForeignTag, isVoidTag } from '../html-tags/index.ts';
 import { findEmbeddedIgnore } from '../markdown-ignore/index.ts';
 
 /**
- * Decides which void closing tags formatting rewrites or drops in place.
+ * Decides which void closing tags formatting rewrites or drops in place. The
+ * optional filter limits the decisions to the containers it reads.
  */
 export default async function decideCorrections(
-	document: Regions.Document
+	document: Regions.Document,
+	isRead?: ContainerFilter
 ): Promise<Regions.Corrections> {
 	// Documents without source offsets receive no corrections
 	if (
@@ -17,7 +20,7 @@ export default async function decideCorrections(
 		return {};
 	}
 
-	const { regions } = await findDocumentRegions(document);
+	const { regions } = await findDocumentRegions(document, {}, isRead);
 	const closingTags = decideVoidClosingTags(listCorrectableRegions(regions));
 
 	return { closingTags };
@@ -105,23 +108,47 @@ function followsOwnOpeningTag(
 function listCorrectableRegions(
 	regions: ReadonlyArray<Regions.Region>
 ): Regions.Region[] {
-	return regions.flatMap((region) =>
-		(findEmbeddedIgnore(region) ?? findForeignTag(region))
-			? []
-			: [region, ...listCorrectableRegions(region.regions)]
-	);
+	const correctable: Regions.Region[] = [];
+	// Visit nested regions in source order without recursion.
+	const pending = regions.toReversed();
+
+	while (pending.length > 0) {
+		const region = pending.pop()!;
+
+		if (findEmbeddedIgnore(region) ?? findForeignTag(region)) {
+			continue;
+		}
+
+		correctable.push(region);
+
+		for (let index = region.regions.length - 1; index >= 0; index--) {
+			pending.push(region.regions[index]!);
+		}
+	}
+
+	return correctable;
 }
 
 /**
- * Checks whether a Markdown container, its blocks, and the containers nested in
- * it record where they start and end in the source.
+ * Checks for start and end offsets on every container and its block children.
  */
-function hasSourceOffsets(container: Regions.Container): boolean {
-	return (
-		hasOffsets(container.node) &&
-		container.node.children.every((child) => hasOffsets(child)) &&
-		container.containers.every((nested) => hasSourceOffsets(nested))
-	);
+function hasSourceOffsets(root: Regions.Container): boolean {
+	const pending = [root];
+
+	for (const container of pending) {
+		if (
+			!hasOffsets(container.node) ||
+			!container.node.children.every((child) => hasOffsets(child))
+		) {
+			return false;
+		}
+
+		for (const nested of container.containers) {
+			pending.push(nested);
+		}
+	}
+
+	return true;
 }
 
 /**

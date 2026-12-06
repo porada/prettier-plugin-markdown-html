@@ -3,6 +3,10 @@ import type { AST, Regions } from '../types/index.d.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
 import decideCorrections from '../decide-corrections/index.ts';
 import findDocumentRegions from '../find-document-regions/index.ts';
+import {
+	findEmbeddedIgnore,
+	getIgnoreCommentKind,
+} from '../markdown-ignore/index.ts';
 import readRawHTML from '../read-raw-html/index.ts';
 import { isFormatterFailure } from '../report-error/index.ts';
 
@@ -15,6 +19,12 @@ export type LayoutProblem = {
 export type LayoutRejection =
 	Extract<Regions.Problem, { kind: 'unformattable' }> | LayoutProblem;
 
+// The Markdown tree exceeds the depth limit for HTML formatting.
+export type NestingProblem = {
+	kind: 'nesting';
+	position: AST.Point | undefined;
+};
+
 export type RegionDecisions = {
 	documentRegions: Regions.DocumentRegions;
 	// Why each region was rejected during acceptance, formatting, or layout
@@ -26,7 +36,7 @@ export type RegionDecisions = {
 
 export type Rejection = Notice | Regions.Suppression;
 
-export type Notice = LayoutProblem | Regions.Problem;
+export type Notice = LayoutProblem | NestingProblem | Regions.Problem;
 
 // The innermost region that owns each fragment of a document’s regions
 const fragmentOwners = new WeakMap<
@@ -59,6 +69,91 @@ export default async function decideRegions(
 	}
 
 	return decisions;
+}
+
+/**
+ * Checks whether any outermost region warrants a notice when the Markdown tree
+ * exceeds the depth limit. Ignore directives can suppress the notice.
+ */
+export async function hasUnprotectedRegion(
+	root: AST.RootNode,
+	source: string
+): Promise<boolean> {
+	const document = readRawHTML(root, source);
+	// Skip enclosed containers to keep the HTML passed to tag matching shallow.
+	// Revisit any container that a closing tag correction exposes.
+	const uncovered = new Set<Regions.Container>();
+
+	for (;;) {
+		const readWithoutCorrections = new Set<Regions.Container>();
+		const corrections = await decideCorrections(
+			document,
+			(container, isEnclosed) => {
+				const isRead = !isEnclosed || uncovered.has(container);
+
+				if (isRead) {
+					readWithoutCorrections.add(container);
+				}
+
+				return isRead;
+			}
+		);
+		const read = new Set<Regions.Container>();
+		const { regions } = await findDocumentRegions(
+			document,
+			corrections,
+			(container, isEnclosed) => {
+				if (!isEnclosed) {
+					read.add(container);
+				}
+
+				return !isEnclosed;
+			}
+		);
+
+		// Both reads find the same containers when no closing tags change.
+		const newlyUncovered = corrections.closingTags?.size
+			? [...read].filter(
+					(container) => !readWithoutCorrections.has(container)
+				)
+			: [];
+
+		if (newlyUncovered.length === 0) {
+			return regions.some(
+				(region) =>
+					!region.isProtected &&
+					!findEmbeddedIgnore(region) &&
+					hasFormattableHTML(region)
+			);
+		}
+
+		for (const container of newlyUncovered) {
+			uncovered.add(container);
+		}
+	}
+}
+
+/**
+ * Checks this region and its descendants for HTML beyond ignore directives.
+ */
+function hasFormattableHTML(region: Regions.Region): boolean {
+	const pending = [region];
+
+	for (const current of pending) {
+		if (
+			current.fragments.some(
+				({ node }) => getIgnoreCommentKind(node) === undefined
+			)
+		) {
+			return true;
+		}
+
+		for (const nested of current.regions) {
+			pending.push(nested);
+		}
+	}
+
+	return false;
 }
 
 /**

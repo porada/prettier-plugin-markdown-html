@@ -1,8 +1,10 @@
 import type { ParserOptions } from 'prettier';
 import type { AST } from '../types/index.d.ts';
+import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
-import { expect, test } from 'vite-plus/test';
+import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import decideRegions, {
+	hasUnprotectedRegion,
 	isRejected,
 	listContainerAncestors,
 	listNotices,
@@ -15,6 +17,32 @@ async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 		originalText: markdown,
 	} as unknown as ParserOptions)) as AST.RootNode;
 }
+
+function nestOpenElements(depth: number): string {
+	return Array.from({ length: depth }, (_, index) => {
+		const prefix = '> '.repeat(index);
+
+		return `${prefix}<div>\n${prefix}\n`;
+	}).join('');
+}
+
+// Each input nests HTML the given number of levels deep
+const NESTING_CASES = [
+	{
+		nest: (depth: number) => `${'> '.repeat(depth)}<b>foo</b>\n`,
+		nesting: 'block quotes',
+	},
+	{
+		nest: (depth: number) => `${'- '.repeat(depth)}<b>foo</b>\n`,
+		nesting: 'lists',
+	},
+	{
+		nest: (depth: number) =>
+			`${'*foo '.repeat(depth)}<b>bar</b>${'*'.repeat(depth)}\n`,
+		nesting: 'emphasis',
+	},
+	{ nest: nestOpenElements, nesting: 'raw elements in block quotes' },
+];
 
 async function decideMarkdown(
 	markdown: string
@@ -71,4 +99,94 @@ test('names the raw elements open around a Markdown container', async () => {
 		'div',
 	]);
 	expect(listContainerAncestors(decisions, root)).toStrictEqual([]);
+});
+
+test.each(NESTING_CASES)(
+	'reads regions with a fixed stack depth however deeply $nesting nest',
+	async ({ nest }) => {
+		// V8 limits how many frames a stack trace lists, and a custom format
+		// can read each frame’s call site
+		const v8Error = Error as ErrorConstructor & {
+			stackTraceLimit: number;
+			prepareStackTrace?: (
+				error: Error,
+				callSites: Array<{ isAsync: () => boolean }>
+			) => unknown;
+		};
+		const { stackTraceLimit } = v8Error;
+		v8Error.stackTraceLimit = Number.POSITIVE_INFINITY;
+		onTestFinished(() => {
+			v8Error.stackTraceLimit = stackTraceLimit;
+		});
+
+		const countFrames = async (markdown: string): Promise<number> => {
+			const root = await parseMarkdown(markdown);
+			const nodes: AST.Node[] = [root];
+			let frameCount = 0;
+
+			// A function resumes on a fresh stack after an `await`, so V8 lists
+			// the functions awaiting it only as asynchronous call sites
+			const recordFrames = (): void => {
+				const { prepareStackTrace } = v8Error;
+				v8Error.prepareStackTrace = (_, callSites) =>
+					callSites.filter((callSite) => !callSite.isAsync()).length;
+
+				try {
+					frameCount = Math.max(
+						frameCount,
+						new Error('foo').stack as unknown as number
+					);
+				} finally {
+					v8Error.prepareStackTrace = prepareStackTrace;
+				}
+			};
+
+			// Count the frames on the stack at each read of a node’s children
+			for (const node of nodes) {
+				const { children } = node;
+
+				if (!children) {
+					continue;
+				}
+
+				nodes.push(...children);
+				Object.defineProperty(node, 'children', {
+					get() {
+						recordFrames();
+
+						return children;
+					},
+				});
+			}
+
+			await hasUnprotectedRegion(root, markdown);
+
+			return frameCount;
+		};
+
+		const frameCount = await countFrames(nest(110));
+
+		await expect(countFrames(nest(210))).resolves.toBe(frameCount);
+	}
+);
+
+test('parses the same HTML however many containers raw elements enclose', async () => {
+	const parse = vi.spyOn(pluginHTML.parsers.html, 'parse');
+	onTestFinished(() => {
+		parse.mockRestore();
+	});
+
+	const listParsedHTML = async (markdown: string): Promise<unknown[]> => {
+		parse.mockClear();
+		await hasUnprotectedRegion(await parseMarkdown(markdown), markdown);
+
+		return parse.mock.calls.map(([text]) => text);
+	};
+
+	const parsedHTML = await listParsedHTML(nestOpenElements(110));
+
+	expect(parsedHTML).not.toStrictEqual([]);
+	await expect(listParsedHTML(nestOpenElements(210))).resolves.toStrictEqual(
+		parsedHTML
+	);
 });

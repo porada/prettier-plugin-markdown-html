@@ -1,4 +1,5 @@
 import type { Notice } from '../decide-regions/index.ts';
+import { MAX_MARKDOWN_DEPTH } from '../markdown-depth/index.ts';
 import {
 	describeFormatterError,
 	describeRejectedRegion,
@@ -70,6 +71,12 @@ function describeProblem(problem: Notice): {
 			return {
 				position,
 				reason: 'The plugin can’t format this markup in its Markdown context.',
+			};
+
+		case 'nesting':
+			return {
+				position,
+				reason: `The Markdown syntax tree is more than ${MAX_MARKDOWN_DEPTH} levels deep.`,
 			};
 
 		case 'unformattable':

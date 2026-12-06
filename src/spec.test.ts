@@ -68,7 +68,7 @@ describe('Overview', () => {
 
 describe('Formatting Scope', () => {
 	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats raw HTML at any nesting depth while leaving code spans literal with the `%s` parser',
+		'formats HTML in prose and block quotes but not code spans with the `%s` parser',
 		async (parser) => {
 			const input = `Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 

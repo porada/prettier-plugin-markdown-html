@@ -39,7 +39,7 @@ In the guide’s README, the logo and heading each fit on one line. The tagline 
 
 ## Formatting Scope
 
-Within the top-level Markdown document, Prettier’s Markdown parser identifies raw HTML at any nesting depth, including inline tags and comments, HTML blocks, and HTML inside block quotes and list items.
+Within the top-level Markdown document, Prettier’s Markdown parser identifies raw HTML at any nesting depth, including inline tags and comments, HTML blocks, and HTML inside block quotes and list items. The plugin skips HTML formatting when the document’s Markdown syntax tree exceeds the [depth limit](#limits).
 
 The `kbd` tags in the first paragraph and the `p` in the block quote receive HTML formatting. The code span contains literal text, so even its single quotes survive.
 
@@ -724,7 +724,7 @@ Recognizing tags does not validate the HTML. Text that starts with `</` but form
 The plugin decides what to format from Prettier’s Markdown syntax tree and the region’s own source. To decide whether its layout introduces any of the Markdown constructs named in [Line Breaks](#line-breaks), it tests the lines it prints against the construct’s start conditions. It also checks whether a printed line starts indented code and whether an HTML block has ended. The [reference renderer](#gfm-profile) checks documents and examples in tests.
 
 - The [limits on replacement parsers and printers](#supported-syntax) apply throughout, including to the [guarantees for every input and the layout rules](#conformance).
-- Deeply nested Markdown can exhaust the call stack even when plain Prettier formats the same input.
+- In a document whose Markdown syntax tree is more than 100 levels deep, the plugin formats no HTML, and every region takes plain Prettier’s text. Each node on the path from the document root through the deepest leaf counts as one level. A nested list adds two levels, and a block quote or an inline element such as emphasis adds one.
 - For the rendering comparison, Prettier’s Markdown parser and the reference renderer must read the same source text in the input region as raw HTML, in the same inline or block role and in the same Markdown container. First-pass stability is independent of this agreement.
 - Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. In a formatted paragraph, each [inline tag](#line-breaks) must stay inline where it lands after wrapping.
 - <a id="rejected-regions-on-later-passes"></a>A rejected region takes plain Prettier’s text. On the next pass, the plugin reads that text anew and may accept what it previously rejected.

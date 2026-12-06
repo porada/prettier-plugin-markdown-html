@@ -16,6 +16,18 @@ const UNKNOWN_POINT: Regions.Location['position'] = {
 	offset: 0,
 };
 
+/**
+ * Selects nested Markdown containers and their subtrees. An enclosed container
+ * lies within an HTML region of an outer container.
+ */
+export type ContainerFilter = (
+	container: Regions.Container,
+	isEnclosed: boolean
+) => boolean;
+
+// Follow enclosing elements from the innermost source tag outward.
+type ElementPath = { element: Regions.Element; outer: ElementPath } | undefined;
+
 type Matching = {
 	elements: Regions.Element[];
 	// Elements still open after each block, outermost first, indexed by the
@@ -27,10 +39,12 @@ type Matching = {
 /**
  * Pairs the raw tags of a document in source order, applying any corrections,
  * and divides the document into the regions that the plugin formats or rejects.
+ * The optional filter skips nested containers and their regions.
  */
 export default async function findDocumentRegions(
 	document: Regions.Document,
-	corrections: Regions.Corrections = {}
+	corrections: Regions.Corrections = {},
+	isRead?: ContainerFilter
 ): Promise<Regions.DocumentRegions> {
 	return {
 		corrections,
@@ -40,7 +54,8 @@ export default async function findDocumentRegions(
 			undefined,
 			[],
 			document,
-			corrections
+			corrections,
+			isRead
 		),
 	};
 }
@@ -267,16 +282,16 @@ async function readBlockStructure(
 	// Enclosing elements that Prettier closes at a descendant’s closing tag
 	// because it read the descendant’s opening tag as self-closing
 	const closedByTag = new Set<Regions.Element>();
+	// Carry the enclosing source tags with each node so deeply nested HTML can
+	// be visited without recursion.
+	const pending: Array<{ node: NativeHTMLNode; path: ElementPath }> = [
+		{ node: root, path: undefined },
+	];
 
-	/**
-	 * Visits the parsed elements, giving each element of the block the nearest
-	 * enclosing element that corresponds to a source tag as its parent.
-	 */
-	const visit = (
-		node: NativeHTMLNode,
-		parent: Regions.Element | undefined,
-		path: ReadonlyArray<Regions.Element>
-	): void => {
+	// Use the nearest enclosing element with a source tag as the parent.
+	while (pending.length > 0) {
+		const { node, path } = pending.pop()!;
+
 		// The root and elements always have children
 		for (const child of node.children!) {
 			const start = child.sourceSpan.start.offset;
@@ -286,7 +301,12 @@ async function readBlockStructure(
 			}
 
 			if (start === markerOffset) {
-				markerPath = new Set(path);
+				markerPath = new Set();
+
+				for (let link = path; link; link = link.outer) {
+					markerPath.add(link.element);
+				}
+
 				continue;
 			}
 
@@ -296,12 +316,12 @@ async function readBlockStructure(
 			// since the scan reads tags as Prettier does
 			/* v8 ignore next 4 -- @preserve */
 			if (!element) {
-				visit(child, parent, path);
+				pending.push({ node: child, path });
 				continue;
 			}
 
 			if (element.opening.fragment === fragment) {
-				element.parent = parent;
+				element.parent = path?.element;
 
 				if (
 					child.endSourceSpan &&
@@ -311,11 +331,9 @@ async function readBlockStructure(
 				}
 			}
 
-			visit(child, element, [...path, element]);
+			pending.push({ node: child, path: { element, outer: path } });
 		}
-	};
-
-	visit(root, undefined, []);
+	}
 
 	// Blocks that end inside a tag or another opaque construct go unread, so
 	// the marker follows complete content
@@ -331,7 +349,7 @@ async function readBlockStructure(
 		element.opening.fragment !== fragment ||
 		element.opening.isSelfClosing ||
 		closedByTag.has(element) ||
-		markerPath!.has(element);
+		markerPath.has(element);
 
 	for (const element of unpairedElements.filter(
 		(candidate) => !isOpen(candidate)
@@ -354,7 +372,8 @@ async function findContainerRegions(
 	enclosing: Regions.Region | undefined,
 	ancestors: ReadonlyArray<Regions.Element>,
 	document: Regions.Document,
-	corrections: Regions.Corrections
+	corrections: Regions.Corrections,
+	isRead: ContainerFilter | undefined
 ): Promise<Regions.Region[]> {
 	const children = container.node.children ?? [];
 	const matching = await matchRawTags(
@@ -543,12 +562,17 @@ async function findContainerRegions(
 	for (const nested of container.containers) {
 		const parent = findInnermostRegion(nested.index!);
 
+		if (isRead && !isRead(nested, (parent ?? enclosing) !== undefined)) {
+			continue;
+		}
+
 		for (const region of await findContainerRegions(
 			nested,
 			parent ?? enclosing,
 			findAncestors(nested.index!),
 			document,
-			corrections
+			corrections,
+			isRead
 		)) {
 			(parent?.regions ?? outerRegions).push(region);
 		}

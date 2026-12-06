@@ -63,6 +63,28 @@ async function formatWithNotices(
 	}
 }
 
+// Include the root, paragraph, and text node in the requested depth.
+const NESTING_CASES = [
+	{
+		nest: (depth: number) => `${'> '.repeat(depth - 3)}baz\n`,
+		nesting: 'block quotes',
+	},
+	{
+		nest: (depth: number) =>
+			`${'> '.repeat((depth - 3) % 2)}${'- '.repeat(Math.floor((depth - 3) / 2))}baz\n`,
+		nesting: 'lists',
+	},
+	{
+		nest: (depth: number) =>
+			`${'*foo '.repeat(depth - 3)}baz${'*'.repeat(depth - 3)}\n`,
+		nesting: 'emphasis',
+	},
+];
+
+function nestInBlockQuotes(depth: number): string {
+	return NESTING_CASES[0]!.nest(depth);
+}
+
 // Characters that the plugin can use to mark fragments in its trial print
 const MARKER_CHARACTERS = [
 	...Array.from({ length: 31 }, (_, index) =>
@@ -3447,6 +3469,357 @@ test('reports rejected regions with and without a file path', async () => {
 	]);
 	expect(resultWithoutSource.output).toBe(resultWithSource.output);
 	expect(resultWithoutSource.notices).toHaveLength(1);
+});
+
+test.each(NESTING_CASES)(
+	'formats HTML in a syntax tree 100 levels deep through $nesting',
+	async ({ nest }) => {
+		const input = `<div   class="foo">bar</div>\n\n${nest(100)}`;
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const plainOutput = await format(input, { parser: 'markdown' });
+		const expectedOutput = plainOutput.replace(
+			'<div   class="foo">',
+			'<div class="foo">'
+		);
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	}
+);
+
+test.each(NESTING_CASES)(
+	'leaves HTML to plain Prettier 101 levels deep through $nesting',
+	async ({ nest }) => {
+		const input = `<div   class="foo">bar</div>\n\n${nest(101)}`;
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const expectedOutput = await format(input, { parser: 'markdown' });
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(1);
+	}
+);
+
+test.each([
+	{ content: 'no HTML', head: '' },
+	{ content: 'literal markup', head: '`<b   >foo</b>`\n\n' },
+	{
+		content: 'protected HTML',
+		head: '<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\n',
+	},
+	{
+		content: 'HTML after an inline ignore comment',
+		head: 'Press <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n',
+	},
+	{
+		content: 'split HTML with an ignore comment',
+		head: "<div class='download'><!-- prettier-ignore -->\n\nRead *this*.\n\n</div>\n\n",
+	},
+	{
+		content: 'split HTML in one ignored range',
+		head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
+	},
+	{
+		// Prettier can’t parse `</br>`. Without corrections, the `</p>` after
+		// it closes a paragraph in its block rather than the paragraph with the
+		// ignore comment, and the other paragraph stays open around the block
+		// quote
+		content: 'HTML that corrections join to ignore comments',
+		head: [
+			'<div>',
+			'',
+			'<p>Draft<!-- prettier-ignore -->',
+			'',
+			'</div>',
+			'',
+			'<p>Line</br><p>Line</br><div></div>',
+			'',
+			'</p>',
+			'',
+			'> <div>',
+			'>',
+			'> <p>Draft<!-- prettier-ignore -->',
+			'>',
+			'> </div>',
+			'>',
+			'> <p>Line</br><p>Line</br><div></div>',
+			'>',
+			'> </p>',
+			'',
+			'',
+		].join('\n'),
+	},
+])('reports nothing beyond the depth limit for $content', async ({ head }) => {
+	const input = `${head}${nestInBlockQuotes(101)}`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+	};
+
+	const expectedOutput = await format(input, { parser: 'markdown' });
+	const { notices, output } = await formatWithNotices(input, options);
+	const secondPass = await formatWithNotices(output, options);
+
+	expect(output).toBe(expectedOutput);
+	expect(secondPass.output).toBe(output);
+	expect(notices).toStrictEqual([]);
+	expect(secondPass.notices).toStrictEqual([]);
+});
+
+test.each([
+	{
+		content: 'protected HTML beside independent HTML',
+		head: '<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\nSee <a   href="#baz">baz</a>.\n\nPress <kbd   >S</kbd>.\n\n',
+	},
+	{
+		content: 'split HTML with a directive before its opening block',
+		head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n",
+	},
+	{
+		content: 'split HTML with a directive before each block',
+		head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n<!-- prettier-ignore -->\n</div>\n\n",
+	},
+	{
+		content: 'split HTML with an ignored range around each block',
+		head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\n<!-- prettier-ignore-end -->\n\nRead *this*.\n\n<!-- prettier-ignore-start -->\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
+	},
+	{
+		content: 'ignore comment text in an attribute',
+		head: '<div title="<!-- prettier-ignore -->">bar</div>\n\n',
+	},
+	{
+		content: 'ignore comment text in a script',
+		head: '<script>\n<!-- prettier-ignore -->\n</script>\n\n',
+	},
+	{
+		content: 'raw text that a paragraph leaves open',
+		head: 'Run <script>\n\nfoo\n\n',
+	},
+])(
+	'reports skipped HTML once beyond the depth limit for $content',
+	async ({ head }) => {
+		const input = `${head}${nestInBlockQuotes(101)}`;
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const expectedOutput = await format(input, { parser: 'markdown' });
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toHaveLength(1);
+		expect(secondPass.notices).toHaveLength(1);
+	}
+);
+
+test.each(['auto', 'off'] as const)(
+	'prints front matter beyond the depth limit with `%s` embedded formatting',
+	async (embeddedLanguageFormatting) => {
+		const input = `---\ntitle:   foo\n---\n\n<div   class="bar">baz</div>\n\n${nestInBlockQuotes(101)}`;
+		const baseline = {
+			embeddedLanguageFormatting,
+			parser: 'markdown' as const,
+		};
+		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+
+		const expectedOutput = await format(input, baseline);
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(1);
+	}
+);
+
+test('reports nothing for embedded Markdown beyond the depth limit', async () => {
+	const input = `<div   class="foo">bar</div>\n\n\`\`\`md\n${nestInBlockQuotes(101)}\`\`\`\n`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+	};
+
+	const plainOutput = await format(input, { parser: 'markdown' });
+	const expectedOutput = plainOutput.replace(
+		'<div   class="foo">',
+		'<div class="foo">'
+	);
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test('reports nothing beyond the depth limit for a partial range', async () => {
+	const input = `<div   class="foo">bar</div>\n\n${nestInBlockQuotes(101)}`;
+	const range = { rangeEnd: 10, rangeStart: 0 };
+	const options = {
+		...range,
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+	};
+
+	const expectedOutput = await format(input, {
+		...range,
+		parser: 'markdown',
+	});
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(expectedOutput);
+	expect(notices).toStrictEqual([]);
+});
+
+test('throws for HTML beyond the depth limit when `PRETTIER_DEBUG` is set', async () => {
+	vi.stubEnv('PRETTIER_DEBUG', '1');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const input = `<div   class="foo">bar</div>\n\n${nestInBlockQuotes(101)}`;
+
+	await expect(
+		format(input, { parser: 'markdown', plugins: [pluginMarkdownHTML] })
+	).rejects.toThrowErrorMatchingInlineSnapshot(
+		`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (3:197). The Markdown syntax tree is more than 100 levels deep.]`
+	);
+});
+
+test('reports plain Prettier’s error beyond the depth limit when `PRETTIER_DEBUG` is set', async () => {
+	vi.stubEnv('PRETTIER_DEBUG', '1');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const input = `<div   class="foo">bar</div>\n\n\`\`\`js\nconst =\n\`\`\`\n\n${nestInBlockQuotes(101)}`;
+	const baseline = { parser: 'markdown' };
+	const options = { ...baseline, plugins: [pluginMarkdownHTML] };
+
+	let expectedError: unknown;
+
+	try {
+		await format(input, baseline);
+	} catch (error: unknown) {
+		expectedError = error;
+	}
+
+	let result: unknown;
+
+	try {
+		await format(input, options);
+	} catch (error: unknown) {
+		result = error;
+	}
+
+	assert.instanceOf(expectedError, Error);
+	assert.instanceOf(result, Error);
+
+	expect(result.message).toBe(expectedError.message);
+});
+
+test('reports nothing beyond the depth limit when Prettier’s printer fails', async () => {
+	const error = new Error('foo');
+	const print = vi
+		.spyOn(markdownPrinters.mdast, 'print')
+		.mockImplementation(() => {
+			throw error;
+		});
+	onTestFinished(() => {
+		print.mockRestore();
+	});
+	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+	onTestFinished(() => {
+		warn.mockRestore();
+	});
+
+	// A fresh plugin copies the failing print function into its printer
+	vi.resetModules();
+	const plugin: Plugin = await import('./index.ts');
+	const input = `<div   class="foo">bar</div>\n\n${nestInBlockQuotes(101)}`;
+
+	await expect(
+		format(input, { parser: 'markdown', plugins: [plugin] })
+	).rejects.toBe(error);
+	expect(warn).not.toHaveBeenCalled();
+});
+
+test('prints without formatted HTML using plain Prettier’s frames per level', async () => {
+	// V8 limits how many frames a stack trace lists
+	const v8Error = Error as ErrorConstructor & { stackTraceLimit: number };
+	const { stackTraceLimit } = v8Error;
+	v8Error.stackTraceLimit = Number.POSITIVE_INFINITY;
+	onTestFinished(() => {
+		v8Error.stackTraceLimit = stackTraceLimit;
+	});
+	const { print: nativePrint } = markdownPrinters.mdast;
+	let frameCount = 0;
+	const print = vi
+		.spyOn(markdownPrinters.mdast, 'print')
+		.mockImplementation(function (this: unknown, ...params) {
+			frameCount = Math.max(
+				frameCount,
+				new Error('foo').stack!.split('\n').length
+			);
+
+			return nativePrint.apply(this, params);
+		});
+	onTestFinished(() => {
+		print.mockRestore();
+	});
+
+	// Reload the plugin so its printer picks up the spy.
+	vi.resetModules();
+	const plugin: Plugin = await import('./index.ts');
+	const nativePlugin: Plugin = {
+		parsers: {
+			markdown: { ...markdownParsers.markdown, astFormat: 'foo' },
+		},
+		printers: { foo: { ...markdownPrinters.mdast } },
+	};
+
+	const countFrames = async (input: string, countedPlugin: Plugin) => {
+		frameCount = 0;
+		await format(input, { parser: 'markdown', plugins: [countedPlugin] });
+
+		return frameCount;
+	};
+
+	const html = '<div   class="foo">bar</div>\n\n';
+	const nativeGrowth =
+		(await countFrames(nestInBlockQuotes(111), nativePlugin)) -
+		(await countFrames(nestInBlockQuotes(101), nativePlugin));
+	const growthWithinLimit =
+		(await countFrames(nestInBlockQuotes(100), plugin)) -
+		(await countFrames(nestInBlockQuotes(90), plugin));
+	const growthBeyondLimit =
+		(await countFrames(`${html}${nestInBlockQuotes(111)}`, plugin)) -
+		(await countFrames(`${html}${nestInBlockQuotes(101)}`, plugin));
+
+	expect(growthWithinLimit).toBe(nativeGrowth);
+	expect(growthBeyondLimit).toBe(nativeGrowth);
+});
+
+test('formats block quotes 300 levels deep as plain Prettier does', async () => {
+	const input = `${'> '.repeat(300)}<b   >hello</b>\n`;
+
+	const expectedOutput = await format(input, { parser: 'markdown' });
+	const output = await format(input, {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+	});
+
+	expect(output).toBe(expectedOutput);
 });
 
 test('formats in standalone mode', async () => {

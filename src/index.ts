@@ -1,12 +1,18 @@
-import type { Plugin, Printer } from 'prettier';
+import type { ParserOptions, Plugin, Printer } from 'prettier';
+import type { NestingProblem } from './decide-regions/index.ts';
 import type { AST, PluginOptions } from './types/index.d.ts';
 import { doc } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
+import { hasUnprotectedRegion } from './decide-regions/index.ts';
+import findNodeBeyondDepth, {
+	MAX_MARKDOWN_DEPTH,
+} from './markdown-depth/index.ts';
 import preprocessMarkdown, {
 	formattedHTMLNodesByRoot,
 } from './preprocess-markdown/index.ts';
 import printTrial from './print-trial/index.ts';
+import reportNotices from './report-notices/index.ts';
 
 // Keep this printer separate from Prettier’s other users of `mdast`
 const MARKDOWN_HTML_AST_FORMAT = 'markdown-html-mdast';
@@ -26,31 +32,17 @@ export const parsers: Plugin['parsers'] = {
 	},
 };
 
-const mdastPrinter: Printer<AST.Node> = {
-	...nativePrinter,
+type PrinterOptions = ParserOptions & { printer: Printer<AST.Node> };
 
-	async preprocess(ast, options) {
-		const prepared = (await nativePrinter.preprocess!(
-			ast,
-			options
-		)) as AST.Node;
-
-		// Embedded Markdown keeps Prettier’s ordinary formatting
-		if (options.parentParser !== undefined) {
-			return prepared;
-		}
-
-		// Analysis and notice positions use the source columns
-		return preprocessMarkdown(
-			prepared,
-			options,
-			async (laidOut, sentinels) =>
-				printTrial(laidOut, options, sentinels, mdastPrinter)
-		);
-	},
-
-	print(path, options, print, args) {
-		const printed = nativePrinter.print(path, options, print, args);
+/**
+ * Wraps a print function to trim the container padding that Prettier adds to
+ * the empty lines of formatted HTML.
+ */
+function trimFormattedHTML(
+	print: Printer<AST.Node>['print']
+): Printer<AST.Node>['print'] {
+	return (path, options, printChild, args) => {
+		const printed = print(path, options, printChild, args);
 
 		if (!formattedHTMLNodesByRoot.get(path.root)?.has(path.node)) {
 			return printed;
@@ -61,8 +53,95 @@ const mdastPrinter: Printer<AST.Node> = {
 		return doc.utils.mapDoc(printed, (region) =>
 			region === '' ? doc.builders.trim : region
 		);
+	};
+}
+
+// Trial prints see the formatted HTML as the final print does
+const formattedHTMLPrinter: Printer<AST.Node> = {
+	...nativePrinter,
+	print: trimFormattedHTML(nativePrinter.print),
+};
+
+// Prettier prepares this printer like its own Markdown printer. Its output
+// matches plain Prettier unless preprocessing selects a different printer.
+const mdastPrinter: Printer<AST.Node> = {
+	...nativePrinter,
+
+	async preprocess(ast, options) {
+		// Measure the parsed tree, since preprocessing splits text into more
+		// levels
+		const deepNode = findNodeBeyondDepth(ast, MAX_MARKDOWN_DEPTH);
+		const prepared = (await nativePrinter.preprocess!(
+			ast,
+			options
+		)) as AST.Node;
+
+		// Embedded Markdown keeps Prettier’s ordinary formatting
+		if (options.parentParser !== undefined) {
+			return prepared;
+		}
+
+		if (deepNode) {
+			if (
+				await hasUnprotectedRegion(
+					prepared as AST.RootNode,
+					options.originalText
+				)
+			) {
+				reportAfterPrinting(options as PrinterOptions, {
+					kind: 'nesting',
+					position: deepNode.position?.start,
+				});
+			}
+
+			return prepared;
+		}
+
+		// Analysis and notice positions use the source columns
+		const laidOut = await preprocessMarkdown(
+			prepared,
+			options,
+			async (tree, sentinels) =>
+				printTrial(tree, options, sentinels, formattedHTMLPrinter)
+		);
+
+		if (formattedHTMLNodesByRoot.has(laidOut)) {
+			const printerOptions = options as PrinterOptions;
+			const { printer } = printerOptions;
+
+			printerOptions.printer = {
+				...printer,
+				print: trimFormattedHTML(printer.print),
+			};
+		}
+
+		return laidOut;
 	},
 };
+
+/**
+ * Reports the depth-limit notice after the root prints, so printing errors take
+ * precedence. Child nodes use the printer Prettier prepared.
+ */
+function reportAfterPrinting(
+	options: PrinterOptions,
+	problem: NestingProblem
+): void {
+	const { printer } = options;
+
+	options.printer = {
+		...printer,
+		print(path, printOptions, print, args) {
+			options.printer = printer;
+
+			const printed = printer.print(path, printOptions, print, args);
+
+			reportNotices([{ problem }], options);
+
+			return printed;
+		},
+	};
+}
 
 export const printers: Plugin['printers'] = {
 	[MARKDOWN_HTML_AST_FORMAT]: mdastPrinter,

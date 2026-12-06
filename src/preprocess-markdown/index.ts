@@ -151,6 +151,15 @@ export default async function preprocessMarkdown(
 		}
 	}
 
+	// Printing needs the formatted nodes only when HTML was formatted
+	if (
+		!decisions.documentRegions.document.fragments.some(({ node }) =>
+			formattedNodes.has(node)
+		)
+	) {
+		formattedHTMLNodesByRoot.delete(root);
+	}
+
 	reportNotices(listNotices(decisions), options);
 
 	return root;

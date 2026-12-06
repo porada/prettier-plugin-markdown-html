@@ -22,6 +22,7 @@ type ReadState = {
 /**
  * Locates raw HTML fragments and their tokens within Markdown containers. Skips
  * footnote definitions and reads setext headings only to find open text spans.
+ * Walks the tree without recursion, so its depth can’t exhaust the call stack.
  */
 export default function readRawHTML(
 	root: AST.RootNode,
@@ -31,15 +32,12 @@ export default function readRawHTML(
 	const document: Regions.Document = {
 		fragments: [],
 		protections,
-		root: undefined as never,
+		root: createContainer(root, 'root', undefined, undefined),
 		source,
 	};
 
-	collectProtections(root, undefined, protections);
-	document.root = readContainer(root, 'root', undefined, undefined, {
-		document,
-		protections,
-	});
+	collectProtections(root, protections);
+	readContainers(document.root, { document, protections });
 
 	return document;
 }
@@ -157,64 +155,68 @@ function findLine(starts: ReadonlyArray<number>, offset: number): number {
  * node. Only closed ranges at the document root count.
  */
 function collectProtections(
-	node: AST.Node,
-	protection: Regions.Protection | undefined,
+	root: AST.RootNode,
 	protections: Map<AST.Node, Regions.Protection>
 ): void {
-	const children = node.children ?? [];
 	const ranges = new Map<AST.Node, Regions.Protection>();
+	let rangeStart: number | undefined;
 
-	if (node.type === 'root') {
-		let rangeStart: number | undefined;
+	for (const [index, child] of root.children.entries()) {
+		const kind = getIgnoreCommentKind(child);
 
-		for (const [index, child] of children.entries()) {
-			const kind = getIgnoreCommentKind(child);
+		if (rangeStart === undefined && kind === 'start') {
+			rangeStart = index;
+		} else if (rangeStart !== undefined && kind === 'end') {
+			const range: Regions.Protection = {
+				kind: 'range',
+				nodes: root.children.slice(rangeStart, index + 1),
+			};
 
-			if (rangeStart === undefined && kind === 'start') {
-				rangeStart = index;
-			} else if (rangeStart !== undefined && kind === 'end') {
-				const range: Regions.Protection = {
-					kind: 'range',
-					nodes: children.slice(rangeStart, index + 1),
-				};
-
-				for (const ignored of range.nodes) {
-					ranges.set(ignored, range);
-				}
-
-				rangeStart = undefined;
+			for (const ignored of range.nodes) {
+				ranges.set(ignored, range);
 			}
+
+			rangeStart = undefined;
 		}
 	}
 
-	for (const [index, child] of children.entries()) {
-		const previous = children[index - 1];
-		const childProtection =
-			protection ??
-			ranges.get(child) ??
-			(previous && getIgnoreCommentKind(previous) === 'next'
-				? { kind: 'next', nodes: [child] }
-				: undefined);
+	const pending: Array<{
+		node: AST.Node;
+		protection: Regions.Protection | undefined;
+	}> = [{ node: root, protection: undefined }];
 
-		if (childProtection) {
-			protections.set(child, childProtection);
+	while (pending.length > 0) {
+		const { node, protection } = pending.pop()!;
+		const children = node.children ?? [];
+
+		for (const [index, child] of children.entries()) {
+			const previous = children[index - 1];
+			const childProtection =
+				protection ??
+				ranges.get(child) ??
+				(previous && getIgnoreCommentKind(previous) === 'next'
+					? { kind: 'next', nodes: [child] }
+					: undefined);
+
+			if (childProtection) {
+				protections.set(child, childProtection);
+			}
+
+			pending.push({ node: child, protection: childProtection });
 		}
-
-		collectProtections(child, childProtection, protections);
 	}
 }
 
 /**
- * Reads a Markdown container’s HTML blocks, inline HTML, and nested containers.
+ * Creates an empty record of a Markdown container.
  */
-function readContainer(
+function createContainer(
 	node: AST.ParentNode,
 	kind: Regions.Container['kind'],
 	parent: Regions.Container | undefined,
-	index: number | undefined,
-	state: ReadState
+	index: number | undefined
 ): Regions.Container {
-	const container: Regions.Container = {
+	return {
 		blocks: [],
 		containers: [],
 		index,
@@ -223,68 +225,93 @@ function readContainer(
 		node,
 		parent,
 	};
-	let scanState: ScanState | undefined;
-
-	for (const [childIndex, child] of (node.children ?? []).entries()) {
-		if (child.type === 'html') {
-			const fragment = readFragment(
-				child as AST.HTMLNode,
-				container,
-				childIndex,
-				undefined,
-				scanState,
-				state
-			);
-			scanState = fragment.state;
-			container.blocks.push(fragment.fragment);
-			state.document.fragments.push(fragment.fragment);
-		} else {
-			readBlock(child, container, childIndex, state);
-		}
-	}
-
-	return container;
 }
 
 /**
- * Reads the raw HTML in a block other than an HTML block, at any depth.
+ * Records nested containers and reads block and inline HTML in source order.
  */
-function readBlock(
+function readContainers(root: Regions.Container, state: ReadState): void {
+	// Resume each container’s HTML scan where its previous block left off.
+	const scanStates = new Map<Regions.Container, ScanState | undefined>();
+	// Keep the containing block’s index when descending through its children.
+	const pending: Array<{
+		container: Regions.Container;
+		index: number;
+		node: AST.Node;
+	}> = [];
+
+	const addChildren = (
+		node: AST.Node,
+		container: Regions.Container,
+		index?: number
+	): void => {
+		const children = node.children ?? [];
+
+		for (
+			let childIndex = children.length - 1;
+			childIndex >= 0;
+			childIndex--
+		) {
+			pending.push({
+				container,
+				index: index ?? childIndex,
+				node: children[childIndex]!,
+			});
+		}
+	};
+
+	addChildren(root.node, root);
+
+	while (pending.length > 0) {
+		const { container, index, node } = pending.pop()!;
+
+		// Only a container holds HTML blocks, since other blocks with HTML
+		// children form inline regions
+		if (node.type === 'html') {
+			const fragment = readFragment(
+				node as AST.HTMLNode,
+				container,
+				index,
+				undefined,
+				scanStates.get(container),
+				state
+			);
+			scanStates.set(container, fragment.state);
+			container.blocks.push(fragment.fragment);
+			state.document.fragments.push(fragment.fragment);
+		} else if (node.type === 'blockquote' || node.type === 'listItem') {
+			const nested = createContainer(
+				node as AST.ParentNode,
+				node.type,
+				container,
+				index
+			);
+			container.containers.push(nested);
+			addChildren(node, nested);
+		} else if (node.type !== 'footnoteDefinition') {
+			// Read HTML in unfamiliar blocks as inline content.
+			if (
+				INLINE_BLOCK_TYPES.has(node.type) ||
+				node.children?.some(({ type }) => type === 'html')
+			) {
+				readInlineBlock(node, container, index, state);
+			} else {
+				addChildren(node, container, index);
+			}
+		}
+	}
+}
+
+/**
+ * Reads the inline HTML of a paragraph, heading, table cell, or other block
+ * that holds HTML.
+ */
+function readInlineBlock(
 	node: AST.Node,
 	container: Regions.Container,
 	index: number,
 	state: ReadState
 ): void {
-	if (node.type === 'footnoteDefinition') {
-		return;
-	}
-
-	if (node.type === 'blockquote' || node.type === 'listItem') {
-		container.containers.push(
-			readContainer(
-				node as AST.ParentNode,
-				node.type,
-				container,
-				index,
-				state
-			)
-		);
-		return;
-	}
-
-	// HTML inside other syntax, such as a plugin’s, forms an inline region with
-	// the node that holds it
-	if (
-		!INLINE_BLOCK_TYPES.has(node.type) &&
-		!node.children?.some(({ type }) => type === 'html')
-	) {
-		for (const child of node.children ?? []) {
-			readBlock(child, container, index, state);
-		}
-
-		return;
-	}
-
 	const inline: Regions.InlineBlock = {
 		container,
 		fragments: [],
@@ -319,12 +346,29 @@ function readBlock(
 }
 
 /**
- * Lists the HTML nodes inside a node, in source order.
+ * Lists the HTML nodes inside a block, in source order.
  */
-function findHTMLNodes(node: AST.Node): AST.HTMLNode[] {
-	return (node.children ?? []).flatMap((child) =>
-		child.type === 'html' ? [child as AST.HTMLNode] : findHTMLNodes(child)
-	);
+function findHTMLNodes(block: AST.Node): AST.HTMLNode[] {
+	const nodes: AST.HTMLNode[] = [];
+	// Blocks with inline content have children. Visit them in source order.
+	const pending = block.children!.toReversed();
+
+	while (pending.length > 0) {
+		const child = pending.pop()!;
+
+		if (child.type === 'html') {
+			nodes.push(child as AST.HTMLNode);
+			continue;
+		}
+
+		const children = child.children ?? [];
+
+		for (let index = children.length - 1; index >= 0; index--) {
+			pending.push(children[index]!);
+		}
+	}
+
+	return nodes;
 }
 
 /**
