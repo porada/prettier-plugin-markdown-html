@@ -336,6 +336,43 @@ test('rejects raw HTML that Prettier can’t parse, where Prettier fails', async
 	]);
 });
 
+test('formats the stack trace of a parser error kept for a rejected region', async () => {
+	const markdown = '<p>\n\n<div>qux</div>\n\n</p>\n';
+	const root = (await pluginMarkdown.parsers.markdown.parse(markdown, {
+		originalText: markdown,
+	} as unknown as ParserOptions)) as AST.RootNode;
+	const documentRegions = await findDocumentRegions(
+		readRawHTML(root, markdown)
+	);
+	const formatted = new Set<Error>();
+	// TypeScript’s library doesn’t declare V8’s stack trace hook
+	const V8Error = Error as ErrorConstructor & {
+		prepareStackTrace?: (error: Error, callSites: unknown[]) => unknown;
+	};
+	const { prepareStackTrace } = V8Error;
+
+	// V8 calls this when it formats a stack trace and then releases the
+	// objects on the stack where the error was thrown
+	V8Error.prepareStackTrace = (error, callSites) => {
+		formatted.add(error);
+		return prepareStackTrace?.(error, callSites) ?? String(error);
+	};
+
+	onTestFinished(() => {
+		V8Error.prepareStackTrace = prepareStackTrace;
+	});
+
+	const verdicts = await checkRegionAcceptance(documentRegions);
+	const causes = [...verdicts.values()].flatMap((verdict) =>
+		!verdict.isAccepted && verdict.problem.kind === 'unformattable'
+			? [verdict.problem.cause]
+			: []
+	);
+
+	expect(causes).toStrictEqual([expect.any(SyntaxError)]);
+	expect(formatted).toContain(causes[0]);
+});
+
 test('leaves nested regions that fail out of the HTML that Prettier parses', async () => {
 	await expect(
 		decideRegions('<details>\n\n<div></span></div>\n\n</details>\n')
@@ -556,4 +593,47 @@ test('locates the first foreign tag in each affected region', async () => {
 		'    inline 5: accepted',
 		'  inline 9: input at 9:5',
 	]);
+});
+
+test('decides regions nested 10,000 deep, each after the regions inside it', async () => {
+	const source = '<div><!-- prettier-ignore -->';
+	const regions = Array.from(
+		{ length: 10_000 },
+		(_, index) =>
+			({
+				fragments: [
+					{
+						isBlock: true,
+						source,
+						tokens: [
+							{
+								construct: 'comment',
+								end: source.length,
+								kind: 'opaque',
+								start: 5,
+							},
+						],
+					},
+				],
+				position: { offset: index },
+				regions: [],
+			}) as unknown as Regions.Region
+	);
+
+	for (const [index, region] of regions.entries()) {
+		region.regions = regions.slice(index + 1, index + 2);
+	}
+
+	const verdicts = await checkRegionAcceptance({
+		regions: regions.slice(0, 1),
+	} as unknown as Regions.DocumentRegions);
+
+	expect(
+		[...verdicts.keys()].map(({ position }) => position.offset)
+	).toStrictEqual(
+		regions.map(({ position }) => position.offset).toReversed()
+	);
+	expect(new Set(verdicts.values().map(describeVerdict))).toStrictEqual(
+		new Set(['embedded-ignore'])
+	);
 });

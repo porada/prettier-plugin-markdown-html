@@ -29,27 +29,40 @@ export default async function checkRegionAcceptance(
 	documentRegions: Regions.DocumentRegions
 ): Promise<Map<Regions.Region, Regions.Verdict>> {
 	const verdicts = new Map<Regions.Region, Regions.Verdict>();
+	// Regions can nest thousands deep. Use an explicit stack to decide nested
+	// regions before their parents.
+	const pending = documentRegions.regions
+		.toReversed()
+		.map((region) => ({ isExpanded: false, region }));
 
-	for (const region of documentRegions.regions) {
-		await decideRegion(region, documentRegions, verdicts);
+	for (let entry = pending.pop(); entry; entry = pending.pop()) {
+		const { isExpanded, region } = entry;
+
+		if (isExpanded) {
+			await decideRegion(region, documentRegions, verdicts);
+			continue;
+		}
+
+		pending.push({ isExpanded: true, region });
+
+		for (const nested of region.regions.toReversed()) {
+			pending.push({ isExpanded: false, region: nested });
+		}
 	}
 
 	return verdicts;
 }
 
 /**
- * Decides whether to format a region after checking its children. An embedded
- * ignore comment or foreign tag rules it out before HTML validation.
+ * Decides whether to format a region once the regions nested in it have
+ * verdicts. An embedded ignore comment or foreign tag rules it out before HTML
+ * validation.
  */
 async function decideRegion(
 	region: Regions.Region,
 	documentRegions: Regions.DocumentRegions,
 	verdicts: Map<Regions.Region, Regions.Verdict>
 ): Promise<void> {
-	for (const nested of region.regions) {
-		await decideRegion(nested, documentRegions, verdicts);
-	}
-
 	if (findEmbeddedIgnore(region)) {
 		verdicts.set(region, {
 			isAccepted: false,
@@ -302,7 +315,14 @@ async function parseRegion(
 			} as ParserOptions)) as NativeHTMLNode,
 		};
 	} catch (error: unknown) {
-		const start = (error as ParseError).loc?.start;
+		const parseError = error as ParseError;
+
+		// Read the stack trace before retaining the error in the verdict so V8
+		// can release the parser’s partial tree.
+		/* oxlint-disable-next-line no-unused-expressions */
+		parseError.stack;
+
+		const start = parseError.loc?.start;
 
 		return {
 			problem: {

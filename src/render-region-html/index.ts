@@ -112,15 +112,21 @@ function listFragments(
 		return region.fragments;
 	}
 
-	const fragments = [...region.fragments];
+	const fragments: Regions.Fragment[] = [];
+	const pending = [region];
 
-	for (const nested of region.regions) {
-		if (
-			nested.kind === 'block' &&
-			nested.container === region.container &&
-			isIncluded(nested)
-		) {
-			fragments.push(...listFragments(nested, isIncluded));
+	// Nested regions can be thousands deep, so collect them without recursion
+	for (const current of pending) {
+		fragments.push(...current.fragments);
+
+		for (const nested of current.regions) {
+			if (
+				nested.kind === 'block' &&
+				nested.container === region.container &&
+				isIncluded(nested)
+			) {
+				pending.push(nested);
+			}
 		}
 	}
 

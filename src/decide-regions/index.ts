@@ -161,17 +161,14 @@ function hasFormattableHTML(region: Regions.Region): boolean {
  */
 export function listRegions(decisions: RegionDecisions): Regions.Region[] {
 	const regions: Regions.Region[] = [];
+	const pending = decisions.documentRegions.regions.toReversed();
 
-	const visit = (region: Regions.Region): void => {
+	for (let region = pending.pop(); region; region = pending.pop()) {
 		regions.push(region);
 
-		for (const nested of region.regions) {
-			visit(nested);
+		for (const nested of region.regions.toReversed()) {
+			pending.push(nested);
 		}
-	};
-
-	for (const region of decisions.documentRegions.regions) {
-		visit(region);
 	}
 
 	return regions;
@@ -202,11 +199,12 @@ export function isRejected(
  */
 export function listRejectedNodes(decisions: RegionDecisions): Set<AST.Node> {
 	const nodes: AST.Node[] = [];
+	const pending = decisions.documentRegions.regions
+		.toReversed()
+		.map((region) => ({ isInRejectedRegion: false, region }));
 
-	const visit = (
-		region: Regions.Region,
-		isInRejectedRegion: boolean
-	): void => {
+	for (let entry = pending.pop(); entry; entry = pending.pop()) {
+		const { isInRejectedRegion, region } = entry;
 		const isRejectedRegion =
 			isInRejectedRegion || decisions.problems.has(region);
 
@@ -214,13 +212,12 @@ export function listRejectedNodes(decisions: RegionDecisions): Set<AST.Node> {
 			nodes.push(...region.fragments.map(({ node }) => node));
 		}
 
-		for (const nested of region.regions) {
-			visit(nested, isRejectedRegion);
+		for (const nested of region.regions.toReversed()) {
+			pending.push({
+				isInRejectedRegion: isRejectedRegion,
+				region: nested,
+			});
 		}
-	};
-
-	for (const region of decisions.documentRegions.regions) {
-		visit(region, false);
 	}
 
 	return new Set(
@@ -280,8 +277,9 @@ export function listNotices(
 	decisions: RegionDecisions
 ): Array<{ problem: Notice; region: Regions.Region }> {
 	const notices: Array<{ problem: Notice; region: Regions.Region }> = [];
+	const pending = decisions.documentRegions.regions.toReversed();
 
-	const visit = (region: Regions.Region): void => {
+	for (let region = pending.pop(); region; region = pending.pop()) {
 		const problem = decisions.problems.get(region);
 
 		if (problem) {
@@ -289,16 +287,12 @@ export function listNotices(
 				notices.push({ region, problem });
 			}
 
-			return;
+			continue;
 		}
 
-		for (const nested of region.regions) {
-			visit(nested);
+		for (const nested of region.regions.toReversed()) {
+			pending.push(nested);
 		}
-	};
-
-	for (const region of decisions.documentRegions.regions) {
-		visit(region);
 	}
 
 	return notices;

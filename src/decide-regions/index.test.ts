@@ -1,5 +1,6 @@
 import type { ParserOptions } from 'prettier';
-import type { AST } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.d.ts';
+import type { RegionDecisions } from './index.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
@@ -44,6 +45,34 @@ const NESTING_CASES = [
 	{ nest: nestOpenElements, nesting: 'raw elements in block quotes' },
 ];
 
+// Nest each region in its predecessor and use its depth as its offset.
+function nestRegions(depth: number): Regions.Region[] {
+	const regions = Array.from(
+		{ length: depth },
+		(_, index) =>
+			({
+				fragments: [
+					{
+						node: {
+							position: { start: { offset: index } },
+							type: 'html',
+							value: '<div>',
+						},
+					},
+				],
+				isProtected: false,
+				position: { offset: index },
+				regions: [],
+			}) as unknown as Regions.Region
+	);
+
+	for (const [index, region] of regions.entries()) {
+		region.regions = regions.slice(index + 1, index + 2);
+	}
+
+	return regions;
+}
+
 async function decideMarkdown(
 	markdown: string
 ): Promise<Awaited<ReturnType<typeof decideRegions>>> {
@@ -87,6 +116,62 @@ test('lists visible rejections in document order', async () => {
 	expect(
 		listNotices(decisions).map(({ region }) => region.position.line)
 	).toStrictEqual([3, 7]);
+});
+
+test('parses no HTML twice when no correction applies', async () => {
+	const parse = vi.spyOn(pluginHTML.parsers.html, 'parse');
+	onTestFinished(() => {
+		parse.mockRestore();
+	});
+
+	await decideMarkdown('<div>\n\n<div>\n\nfoo\n\n</div>\n\n</div>\n');
+	const parsedHTML = parse.mock.calls.map(([text]) => text);
+
+	expect(parsedHTML).not.toStrictEqual([]);
+	expect(parsedHTML).toStrictEqual([...new Set(parsedHTML)]);
+});
+
+test('lists regions nested 10,000 deep in document order', () => {
+	const regions = nestRegions(10_000);
+	const decisions = {
+		documentRegions: { regions: regions.slice(0, 1) },
+		problems: new Map(),
+	} as unknown as RegionDecisions;
+
+	expect(
+		listRegions(decisions).map(({ position }) => position.offset)
+	).toStrictEqual(regions.map(({ position }) => position.offset));
+});
+
+test('lists the HTML of rejected regions nested 10,000 deep', () => {
+	const regions = nestRegions(10_000);
+	const decisions = {
+		documentRegions: { regions: regions.slice(0, 1) },
+		problems: new Map([
+			[regions[0], { kind: 'input', position: regions[0]!.position }],
+		]),
+	} as unknown as RegionDecisions;
+
+	expect(
+		[...listRejectedNodes(decisions)].map(
+			(node) => node.position!.start.offset
+		)
+	).toStrictEqual(regions.map(({ position }) => position.offset));
+});
+
+test('lists the notice of a rejected region nested 10,000 deep', () => {
+	const regions = nestRegions(10_000);
+	const region = regions.at(-1)!;
+	const decisions = {
+		documentRegions: { regions: regions.slice(0, 1) },
+		problems: new Map([
+			[region, { kind: 'input', position: region.position }],
+		]),
+	} as unknown as RegionDecisions;
+
+	expect(listNotices(decisions).map((notice) => notice.region)).toStrictEqual(
+		[region]
+	);
 });
 
 test('names the raw elements open around a Markdown container', async () => {

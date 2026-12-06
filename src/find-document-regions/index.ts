@@ -36,6 +36,10 @@ type Matching = {
 	unpairedClosingTags: Regions.ClosingTag[];
 };
 
+// Reuse the complete region tree if the first pass finds no closing tags to
+// correct. Filtered reads need their own traversal.
+const uncorrectedRegions = new WeakMap<Regions.Document, Regions.Region[]>();
+
 /**
  * Pairs the raw tags of a document in source order, applying any corrections,
  * and divides the document into the regions that the plugin formats or rejects.
@@ -46,18 +50,25 @@ export default async function findDocumentRegions(
 	corrections: Regions.Corrections = {},
 	isRead?: ContainerFilter
 ): Promise<Regions.DocumentRegions> {
-	return {
-		corrections,
-		document,
-		regions: await findContainerRegions(
+	const isReused = !corrections.closingTags?.size && !isRead;
+	let regions = isReused ? uncorrectedRegions.get(document) : undefined;
+
+	if (!regions) {
+		regions = await findContainerRegions(
 			document.root,
 			undefined,
 			[],
 			document,
 			corrections,
 			isRead
-		),
-	};
+		);
+
+		if (isReused) {
+			uncorrectedRegions.set(document, regions);
+		}
+	}
+
+	return { corrections, document, regions };
 }
 
 /**

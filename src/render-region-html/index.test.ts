@@ -30,6 +30,29 @@ test('renders a block region’s HTML with the nested regions that it includes',
 	);
 });
 
+test('renders a block region’s HTML with included regions nested 10,000 deep', () => {
+	const container = {};
+	const regions = Array.from(
+		{ length: 10_000 },
+		(_, index) =>
+			({
+				ancestors: [],
+				container,
+				fragments: [{ index, source: '<div>', tokens: [] }],
+				kind: 'block',
+				regions: [],
+			}) as unknown as Regions.Region
+	);
+
+	for (const [index, region] of regions.entries()) {
+		region.regions = regions.slice(index + 1, index + 2);
+	}
+
+	expect(renderRegionHTML(regions[0]!, {}, () => true).html).toBe(
+		Array.from({ length: 10_000 }, () => '<div>').join('\n')
+	);
+});
+
 test('renders corrected closing tags inside the raw elements open around a region', async () => {
 	const { corrections, regions } = await readRegions(
 		'<div>\n\n> <p>Before</br>After</p>\n\n</div>\n'
