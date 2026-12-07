@@ -2351,6 +2351,155 @@ test('rejects a quoted paragraph after a titled link reference definition when f
 	expect(secondNotices).toHaveLength(1);
 });
 
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		(
+			[
+				{
+					context: 'a paragraph',
+					input: 'Press <kbd   class="key"   >Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n',
+					printWidth: 32,
+				},
+				{
+					context: 'a paragraph with a Windows path',
+					input: 'Open <code   class="path"   >Explorer</code> at C:\\Users\\ and pick the folder you want to share.\n',
+					printWidth: 52,
+				},
+				{
+					context: 'a paragraph with a backslash in emphasis',
+					input: 'Press <kbd   class="key"   >Ctrl</kbd> *and \\ together* to split the editor into two side-by-side panes.\n',
+					printWidth: 42,
+				},
+				{
+					context: 'a quoted paragraph',
+					input: '> Press <kbd   class="key"   >Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n',
+					printWidth: 34,
+				},
+				{
+					context: 'a list item paragraph',
+					input: '- Press <kbd   class="key"   >Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n',
+					printWidth: 34,
+				},
+				{
+					context: 'a paragraph with a void tag',
+					input: 'Press <img src="ctrl.svg" alt="Ctrl"> + \\ to split the editor into two side-by-side panes.\n',
+					printWidth: 38,
+				},
+				{
+					context: 'a paragraph with a hard line break',
+					input: 'Open the <b   >Edit</b> menu.\\\nPress <kbd   class="key"   >Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n',
+					printWidth: 37,
+				},
+			] as const
+		).map((row) => ({ ...row, parser }))
+	)
+)(
+	'rejects $context when wrapping adds a hard line break with the `$parser` parser',
+	async ({ input, parser, printWidth }) => {
+		const options = {
+			parser,
+			plugins: [pluginMarkdownHTML],
+			printWidth,
+			proseWrap: 'always' as const,
+		};
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(await format(input, { ...options, plugins: [] }));
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toHaveLength(1);
+	}
+);
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		(
+			[
+				{
+					context: 'that already has a hard line break',
+					input: 'Press <kbd   class="key"   >Ctrl</kbd> + C to copy.\\\nUse the <b   >Edit</b> menu for more options.\n',
+					options: { proseWrap: 'always' },
+					output: 'Press <kbd class="key">Ctrl</kbd> + C to copy.\\\nUse the <b>Edit</b> menu for more options.\n',
+				},
+				{
+					context: 'that wraps after an escaped backslash',
+					input: 'Press <kbd   class="key"   >Ctrl</kbd> + \\\\ to split the editor into two side-by-side panes.\n',
+					options: { printWidth: 33, proseWrap: 'always' },
+					output: 'Press\n<kbd class="key">Ctrl</kbd> + \\\\\nto split the editor into two\nside-by-side panes.\n',
+				},
+				{
+					context: 'that wraps after a backslash in a code span',
+					input: 'Press <kbd   class="key"   >Ctrl</kbd> + `\\` to split the editor into two side-by-side panes.\n',
+					options: { printWidth: 34, proseWrap: 'always' },
+					output: 'Press\n<kbd class="key">Ctrl</kbd> + `\\`\nto split the editor into two\nside-by-side panes.\n',
+				},
+				{
+					context: 'when `proseWrap` is `never`',
+					input: 'Press <kbd   class="key"   >Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n',
+					options: { printWidth: 32, proseWrap: 'never' },
+					output: 'Press <kbd class="key">Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n',
+				},
+				{
+					context: 'when `proseWrap` is `preserve`',
+					input: 'Press <kbd   class="key"   >Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n',
+					options: { printWidth: 32, proseWrap: 'preserve' },
+					output: 'Press <kbd class="key">Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n',
+				},
+			] as const
+		).map((row) => ({ ...row, parser }))
+	)
+)(
+	'formats a paragraph $context with the `$parser` parser',
+	async ({ input, options: overrides, output: expectedOutput, parser }) => {
+		const options = {
+			...overrides,
+			parser,
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+
+		expect(notices).toStrictEqual([]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats other regions when plain Prettier adds a hard break with the `%s` parser',
+	async (parser) => {
+		const input =
+			'> Press <kbd   class="key"   >Ctrl</kbd> + \\ to split the editor into two side-by-side panes.\n\nOpen the <b   >View</b> menu to close a pane.\n';
+		const options = {
+			parser,
+			plugins: [pluginMarkdownHTML],
+			printWidth: 39,
+			proseWrap: 'always' as const,
+		};
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(
+			'> Press\n> <kbd   class="key"   >Ctrl</kbd> + \\\n> to split the editor into two\n> side-by-side panes.\n\nOpen the <b>View</b> menu to close a\npane.\n'
+		);
+		expect(notices).toHaveLength(1);
+
+		// The next pass reads the hard line break in its source and may accept
+		// the rejected paragraph.
+		const { notices: secondNotices, output: secondOutput } =
+			await formatWithNotices(output, options);
+
+		expect(secondOutput).toBe(
+			'> Press <kbd class="key">Ctrl</kbd> + \\\n> to split the editor into two\n> side-by-side panes.\n\nOpen the <b>View</b> menu to close a\npane.\n'
+		);
+		await expect(format(secondOutput, options)).resolves.toBe(secondOutput);
+
+		expect(secondNotices).toStrictEqual([]);
+	}
+);
+
 test.each<{
 	input: string;
 	noticeCount: number;

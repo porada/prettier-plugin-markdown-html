@@ -181,7 +181,8 @@ export function locateRoleSentinels(
 
 /**
  * Finds accepted regions whose inline HTML loses its role on reparse, changes
- * its paragraph or heading, or starts an HTML block in GFM.
+ * its paragraph or heading, adds a hard line break to its paragraph, or starts
+ * an HTML block in GFM.
  */
 export function findChangedRoles(
 	decisions: RegionDecisions,
@@ -197,8 +198,9 @@ export function findChangedRoles(
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
 	const inlineStarts = indexInlineHTML(formattedRoot);
 	const changes = new Map<Regions.Region, LayoutProblem>();
-	// Read each printed paragraph once for all its tags.
+	// Reuse each paragraph’s layout details and hard break count across tags.
 	const paragraphs = new Map<AST.Node, PrintedParagraph>();
+	const hardBreaks = new Map<AST.Node, number>();
 
 	for (const fragment of listCheckedFragments(decisions)) {
 		const region = findFragmentRegion(decisions, fragment);
@@ -228,13 +230,15 @@ export function findChangedRoles(
 			});
 		} else if (
 			fragment.block?.type === 'paragraph' &&
-			changesParagraph(
+			(changesParagraph(
 				inline,
 				text,
 				paragraphStarts.get(fragment.block),
 				offsets.get(fragment.block),
 				paragraphs
-			)
+			) ||
+				countHardBreaks(inline.block, hardBreaks) >
+					countHardBreaks(fragment.block, hardBreaks))
 		) {
 			changes.set(region, {
 				kind: 'unsafe-layout',
@@ -268,6 +272,37 @@ function changesParagraph(
 		/[^\t ]/.test(text.slice(printedEnd, end)) ||
 		startsGFMParagraphBlock(text, inline, paragraphs)
 	);
+}
+
+/**
+ * Counts hard line breaks throughout a Markdown paragraph. Changing a tag’s
+ * width can create a hard break by wrapping just after a literal backslash.
+ */
+function countHardBreaks(
+	paragraph: AST.Node,
+	counts: Map<AST.Node, number>
+): number {
+	let count = counts.get(paragraph);
+
+	if (count === undefined) {
+		count = 0;
+		const pending = [paragraph];
+
+		for (const node of pending) {
+			if (node.type === 'break') {
+				count += 1;
+			}
+
+			// A node can have more children than `push` accepts in one call.
+			for (const child of node.children ?? []) {
+				pending.push(child);
+			}
+		}
+
+		counts.set(paragraph, count);
+	}
+
+	return count;
 }
 
 /**
