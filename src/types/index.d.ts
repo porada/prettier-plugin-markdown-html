@@ -114,8 +114,15 @@ export namespace Regions {
 		// Within the container’s children, the first and last indices mark the
 		// inclusive bounds of this run of sibling blocks.
 		firstIndex: number;
+		// When an unclosed element or construct extends a run to the end of its
+		// container, this list identifies the outermost regions its own blocks
+		// would otherwise form, in source order.
+		joinedRegions?: JoinedRegion[];
 		kind: 'block';
 		lastIndex: number;
+		// An extended run lists its nested regions outside the joined regions
+		// in source order.
+		laterRegions?: Region[];
 		nodes: AST.Node[];
 		// When present, this is the first open element beyond the limit, and
 		// the region spans the container and its descendants.
@@ -225,6 +232,18 @@ export namespace Regions {
 		kind: 'inline';
 		// This node holds the inline HTML in Markdown.
 		node: AST.Node;
+	};
+
+	// A joined region spans sibling blocks within an extended region. No closed
+	// element crosses its boundaries.
+	export type JoinedRegion = {
+		// Within the container’s children, the first and last indices mark the
+		// inclusive bounds of this run of sibling blocks.
+		firstIndex: number;
+		// The fragments exclude those of runs nested inside this one.
+		fragments: Fragment[];
+		isProtected: boolean;
+		lastIndex: number;
 	};
 
 	// A location ties a token to its fragment and its Markdown source position.

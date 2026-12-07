@@ -9,7 +9,7 @@ export const IGNORE_COMMENT_PATTERN =
  * Markdown printer handles directives that occupy an entire HTML block.
  */
 export function findEmbeddedIgnore(
-	region: Regions.Region
+	region: Pick<Regions.Region, 'fragments'>
 ): Regions.OpaqueSource | undefined {
 	for (const { isBlock, source, tokens } of region.fragments) {
 		for (const token of tokens) {

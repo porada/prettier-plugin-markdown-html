@@ -22,12 +22,12 @@ const UNKNOWN_POINT: Regions.Location['position'] = {
 };
 
 /**
- * Selects nested Markdown containers and their subtrees. An enclosed container
- * lies within an HTML region of an outer container.
+ * Selects nested Markdown containers and their subtrees. Each call receives the
+ * nearest enclosing block region, if one exists.
  */
 export type ContainerFilter = (
 	container: Regions.Container,
-	isEnclosed: boolean
+	enclosing: Regions.BlockRegion | undefined
 ) => boolean;
 
 // Follow enclosing elements from the innermost source tag outward.
@@ -395,7 +395,7 @@ async function readBlockStructure(
  */
 async function findContainerRegions(
 	container: Regions.Container,
-	enclosing: Regions.Region | undefined,
+	enclosing: Regions.BlockRegion | undefined,
 	ancestors: ReadonlyArray<Regions.Element>,
 	document: Regions.Document,
 	corrections: Regions.Corrections,
@@ -460,6 +460,9 @@ async function findContainerRegions(
 		}
 	}
 
+	// Open-ended spans extend the same run because they share an endpoint.
+	let extendedRegion = undefined as Regions.BlockRegion | undefined;
+
 	/**
 	 * Returns the region for the smallest run of blocks around a block that no
 	 * span crosses. These runs either nest or don’t overlap. A run that reaches
@@ -494,6 +497,10 @@ async function findContainerRegions(
 			regionsByKey.set(key, region);
 		}
 
+		if (end === children.length) {
+			extendedRegion = region;
+		}
+
 		return region;
 	};
 
@@ -513,6 +520,15 @@ async function findContainerRegions(
 		for (const element of elements) {
 			region.elements.push(element);
 		}
+	}
+
+	// The loops above visit the block where each open-ended span starts.
+	if (extendedRegion) {
+		extendedRegion.joinedRegions = findJoinedRegions(
+			extendedRegion,
+			spans,
+			document
+		);
 	}
 
 	for (const element of matching.elements) {
@@ -602,10 +618,13 @@ async function findContainerRegions(
 		);
 	}
 
+	// Locate nested regions by their container’s index within the extended run.
+	const containerIndices = new Map<Regions.Region, number>();
+
 	for (const nested of container.containers) {
 		const parent = findInnermostRegion(nested.index!);
 
-		if (isRead && !isRead(nested, (parent ?? enclosing) !== undefined)) {
+		if (isRead && !isRead(nested, parent ?? enclosing)) {
 			continue;
 		}
 
@@ -618,11 +637,35 @@ async function findContainerRegions(
 			isRead
 		)) {
 			(parent?.regions ?? outerRegions).push(region);
+
+			if (extendedRegion && parent === extendedRegion) {
+				containerIndices.set(region, nested.index!);
+			}
 		}
 	}
 
 	for (const region of blockRegions) {
 		region.regions = sortRegions(region.regions);
+	}
+
+	if (extendedRegion) {
+		const joinedIndices = new Set<number>();
+
+		for (const { firstIndex, lastIndex } of extendedRegion.joinedRegions!) {
+			for (let index = firstIndex; index <= lastIndex; index++) {
+				joinedIndices.add(index);
+			}
+		}
+
+		extendedRegion.laterRegions = extendedRegion.regions.filter(
+			(region) =>
+				!joinedIndices.has(
+					containerIndices.get(region) ??
+						(region.kind === 'block'
+							? region.firstIndex
+							: region.index)
+				)
+		);
 	}
 
 	return sortRegions(outerRegions);
@@ -688,6 +731,216 @@ function createOverflowRegion(
 		regions: [],
 		unpairedClosingTags: [],
 	};
+}
+
+/**
+ * Finds the outermost regions these blocks would form without the extension.
+ */
+function findJoinedRegions(
+	region: Regions.BlockRegion,
+	spans: ReadonlyArray<[number, number]>,
+	{ protections }: Regions.Document
+): Regions.JoinedRegion[] {
+	// Spans that start before the region also end before it. A span within one
+	// block crosses no run.
+	const runs = findClosedRuns(
+		spans.filter(
+			([start, end]) =>
+				region.firstIndex <= start &&
+				start < end &&
+				end <= region.lastIndex
+		)
+	);
+	// The first block uniquely identifies each run.
+	const runsByStart = new Map<
+		number,
+		Omit<Regions.JoinedRegion, 'isProtected'>
+	>();
+
+	for (const fragment of region.fragments) {
+		const [firstIndex, lastIndex] = runs.get(fragment.index) ?? [
+			fragment.index,
+			fragment.index,
+		];
+		let run = runsByStart.get(firstIndex);
+
+		if (!run) {
+			run = { firstIndex, fragments: [], lastIndex };
+			runsByStart.set(firstIndex, run);
+		}
+
+		run.fragments.push(fragment);
+	}
+
+	const joinedRegions: Regions.JoinedRegion[] = [];
+
+	// Inner runs start inside a run already recorded and can be skipped.
+	for (let index = region.firstIndex; index <= region.lastIndex; index++) {
+		const run = runsByStart.get(index);
+		const previous = joinedRegions.at(-1);
+
+		if (!run || (previous && run.firstIndex <= previous.lastIndex)) {
+			continue;
+		}
+
+		joinedRegions.push({
+			...run,
+			isProtected: region.nodes
+				.slice(
+					run.firstIndex - region.firstIndex,
+					run.lastIndex - region.firstIndex + 1
+				)
+				.every((node) => protections.has(node)),
+		});
+	}
+
+	return joinedRegions;
+}
+
+/**
+ * Maps both endpoints of each span to the smallest run no span crosses. Each
+ * span must cover at least two blocks. Spans that cross or share an endpoint
+ * belong to the same run.
+ */
+export function findClosedRuns(
+	spans: ReadonlyArray<[number, number]>
+): Map<number, [number, number]> {
+	// Joined spans share a representative that holds the bounds of their run.
+	const representatives = spans.map((_, index) => index);
+	const sizes = spans.map(() => 1);
+	const bounds = spans.map(([start, end]): [number, number] => [start, end]);
+
+	const find = (span: number): number => {
+		let current = span;
+
+		while (representatives[current] !== current) {
+			representatives[current] =
+				representatives[representatives[current]!]!;
+			current = representatives[current]!;
+		}
+
+		return current;
+	};
+
+	const join = (a: number, b: number): void => {
+		let first = find(a);
+		let second = find(b);
+
+		if (first === second) {
+			return;
+		}
+
+		// Attaching the smaller set keeps paths short.
+		if (sizes[first]! < sizes[second]!) {
+			[first, second] = [second, first];
+		}
+
+		representatives[second] = first;
+		sizes[first]! += sizes[second]!;
+		bounds[first] = [
+			Math.min(bounds[first]![0], bounds[second]![0]),
+			Math.max(bounds[first]![1], bounds[second]![1]),
+		];
+	};
+
+	const events = new Map<number, { ending: number[]; starting: number[] }>();
+
+	const getEvent = (
+		index: number
+	): { ending: number[]; starting: number[] } => {
+		let event = events.get(index);
+
+		if (!event) {
+			event = { ending: [], starting: [] };
+			events.set(index, event);
+		}
+
+		return event;
+	};
+
+	let firstIndex = Number.POSITIVE_INFINITY;
+	let lastIndex = Number.NEGATIVE_INFINITY;
+
+	for (const [span, [start, end]] of spans.entries()) {
+		getEvent(start).starting.push(span);
+		getEvent(end).ending.push(span);
+		firstIndex = Math.min(firstIndex, start);
+		lastIndex = Math.max(lastIndex, end);
+	}
+
+	// Each group holds open spans that already share a run. A group above
+	// another holds only spans that opened later. The representative of a run
+	// with open spans leads to their group.
+	type Group = { openCount: number; position: number; span: number };
+
+	const groups: Group[] = [];
+	const owners = new Map<number, Group>();
+
+	// Visit the blocks in order rather than sorting the events.
+	for (let index = firstIndex; index <= lastIndex; index++) {
+		const event = events.get(index);
+
+		if (!event) {
+			continue;
+		}
+
+		const { ending, starting } = event;
+		let openGroup: Group | undefined;
+
+		for (const span of ending) {
+			const group = owners.get(find(span))!;
+
+			// A span that opened after this one and is still open crosses it.
+			for (const above of groups.splice(group.position + 1)) {
+				join(group.span, above.span);
+				group.openCount += above.openCount;
+			}
+
+			owners.set(find(group.span), group);
+			group.openCount--;
+			openGroup = group;
+
+			if (group.openCount === 0) {
+				groups.pop();
+				openGroup = undefined;
+			}
+		}
+
+		// Join the spans that start or end at this block.
+		const [first, ...rest] = [...ending, ...starting];
+
+		for (const span of rest) {
+			join(first!, span);
+		}
+
+		if (starting.length > 0) {
+			if (openGroup) {
+				openGroup.openCount += starting.length;
+			} else {
+				openGroup = {
+					openCount: starting.length,
+					position: groups.length,
+					span: starting[0]!,
+				};
+				groups.push(openGroup);
+			}
+		}
+
+		if (openGroup) {
+			owners.set(find(openGroup.span), openGroup);
+		}
+	}
+
+	const runs = new Map<number, [number, number]>();
+
+	for (const [span, [start, end]] of spans.entries()) {
+		const run = bounds[find(span)]!;
+
+		runs.set(start, run);
+		runs.set(end, run);
+	}
+
+	return runs;
 }
 
 /**

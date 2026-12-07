@@ -164,6 +164,28 @@ test('formats HTML blocks in list items without source positions before other it
 	]);
 });
 
+test('reports an extended rejection whose HTML nodes have no source positions', async () => {
+	const root: AST.RootNode = {
+		children: [
+			{ type: 'html', value: '<div><!-- prettier-ignore -->' },
+			{ type: 'html', value: '<p   class="y">later</p>' },
+		],
+		type: 'root',
+	};
+	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+	onTestFinished(() => {
+		warn.mockRestore();
+	});
+
+	await preprocessMarkdown(root, OPTIONS);
+
+	expect(root.children.map(({ value }) => value)).toStrictEqual([
+		'<div><!-- prettier-ignore -->',
+		'<p   class="y">later</p>',
+	]);
+	expect(warn).toHaveBeenCalledTimes(1);
+});
+
 test('skips list items without children', async () => {
 	const item: AST.Node = { type: 'listItem' };
 	const root: AST.RootNode = {

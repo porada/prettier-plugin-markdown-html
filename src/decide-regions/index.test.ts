@@ -58,6 +58,7 @@ function nestRegions(depth: number): Regions.Region[] {
 							type: 'html',
 							value: '<div>',
 						},
+						tokens: [],
 					},
 				],
 				isProtected: false,
@@ -116,6 +117,24 @@ test('lists visible rejections in document order', async () => {
 	expect(
 		listNotices(decisions).map(({ region }) => region.position.line)
 	).toStrictEqual([3, 7]);
+});
+
+test('reports where an extension starts when it reaches HTML past an ignore comment', async () => {
+	const decisions = await decideMarkdown(
+		'<div><!-- prettier-ignore -->\n\nfoo with <pre>\n\n</div>\n\n<b>bar</b>\n'
+	);
+
+	expect(listNotices(decisions).map(({ problem }) => problem)).toStrictEqual([
+		{ kind: 'input', position: { column: 1, line: 1, offset: 0 } },
+	]);
+});
+
+test('gives no notices when ignore comments silence every region an extension covers', async () => {
+	const decisions = await decideMarkdown(
+		'<div><!-- prettier-ignore -->\n\n<p><!-- prettier-ignore -->foo</p>\n'
+	);
+
+	expect(listNotices(decisions)).toStrictEqual([]);
 });
 
 test('parses no HTML twice when no correction applies', async () => {
@@ -295,4 +314,22 @@ test('parses the same HTML however many containers raw elements enclose', async 
 	await expect(listParsedHTML(nestOpenElements(210))).resolves.toStrictEqual(
 		parsedHTML
 	);
+});
+
+test('finds HTML in a container between silenced regions that an extension joins', async () => {
+	const markdown =
+		'<div><!-- prettier-ignore -->\n\n> <b>foo</b>\n\n<section><!-- prettier-ignore -->\n\nbar <pre>\n\n</section>\n';
+
+	await expect(
+		hasUnprotectedRegion(await parseMarkdown(markdown), markdown)
+	).resolves.toBe(true);
+});
+
+test('skips a container within a silenced region that an extension joins', async () => {
+	const markdown =
+		'<div><!-- prettier-ignore -->\n\nfoo <pre>\n\n> <b>bar</b>\n\n</div>\n';
+
+	await expect(
+		hasUnprotectedRegion(await parseMarkdown(markdown), markdown)
+	).resolves.toBe(false);
 });

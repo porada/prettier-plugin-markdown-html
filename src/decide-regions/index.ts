@@ -1,4 +1,5 @@
 import type { ParserOptions } from 'prettier';
+import type { ContainerFilter } from '../find-document-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
 import decideCorrections from '../decide-corrections/index.ts';
@@ -45,6 +46,12 @@ const fragmentOwners = new WeakMap<
 	ReadonlyMap<Regions.Fragment, Regions.Region>
 >();
 
+// Record whether every region that an extended rejection joins is silenced.
+const joinedSilences = new WeakMap<
+	ReadonlyArray<Regions.JoinedRegion>,
+	boolean
+>();
+
 /**
  * Divides the Markdown tree into regions and decides which can be formatted.
  */
@@ -81,16 +88,19 @@ export async function hasUnprotectedRegion(
 	source: string
 ): Promise<boolean> {
 	const document = readRawHTML(root, source);
-	// Skip enclosed containers to keep the HTML passed to tag matching shallow.
-	// Revisit any container that a closing tag correction exposes.
+	// Limit tag matching to containers that could affect the depth notice.
+	// Revisit containers exposed by a closing tag correction.
 	const uncovered = new Set<Regions.Container>();
 
 	for (;;) {
 		const readWithoutCorrections = new Set<Regions.Container>();
+		const isUndecidedWithoutCorrections = createUndecidedFilter();
 		const corrections = await decideCorrections(
 			document,
-			(container, isEnclosed) => {
-				const isRead = !isEnclosed || uncovered.has(container);
+			(container, enclosing) => {
+				const isRead =
+					isUndecidedWithoutCorrections(container, enclosing) ||
+					uncovered.has(container);
 
 				if (isRead) {
 					readWithoutCorrections.add(container);
@@ -100,15 +110,18 @@ export async function hasUnprotectedRegion(
 			}
 		);
 		const read = new Set<Regions.Container>();
+		const isUndecided = createUndecidedFilter();
 		const { regions } = await findDocumentRegions(
 			document,
 			corrections,
-			(container, isEnclosed) => {
-				if (!isEnclosed) {
+			(container, enclosing) => {
+				const isRead = isUndecided(container, enclosing);
+
+				if (isRead) {
 					read.add(container);
 				}
 
-				return !isEnclosed;
+				return isRead;
 			}
 		);
 
@@ -121,10 +134,7 @@ export async function hasUnprotectedRegion(
 
 		if (newlyUncovered.length === 0) {
 			return regions.some(
-				(region) =>
-					!region.isProtected &&
-					!findEmbeddedIgnore(region) &&
-					hasFormattableHTML(region)
+				(region) => !isSilenced(region) && hasFormattableHTML(region)
 			);
 		}
 
@@ -132,6 +142,125 @@ export async function hasUnprotectedRegion(
 			uncovered.add(container);
 		}
 	}
+}
+
+/**
+ * Creates a filter for the depth notice. An ordinary region decides the notice
+ * for its descendants. Within an extended rejection, check containers outside
+ * the joined regions only when all joined regions are silent.
+ */
+function createUndecidedFilter(): ContainerFilter {
+	const isUndecided = new Map<Regions.Container, boolean>();
+	// Containers arrive in source order, so the search can resume at the last
+	// joined region it reached.
+	const nextJoinedRegions = new Map<
+		ReadonlyArray<Regions.JoinedRegion>,
+		number
+	>();
+
+	const isOutsideJoinedRegions = (
+		joinedRegions: ReadonlyArray<Regions.JoinedRegion>,
+		index: number
+	): boolean => {
+		let next = nextJoinedRegions.get(joinedRegions) ?? 0;
+
+		while (
+			next < joinedRegions.length &&
+			joinedRegions[next]!.lastIndex < index
+		) {
+			next++;
+		}
+
+		nextJoinedRegions.set(joinedRegions, next);
+
+		return (
+			next === joinedRegions.length ||
+			index < joinedRegions[next]!.firstIndex
+		);
+	};
+
+	return (container, enclosing) => {
+		// Only the document root has no parent, and it’s always read.
+		const isParentUndecided = isUndecided.get(container.parent!) ?? true;
+		let result = isParentUndecided;
+
+		// An enclosing region from an outer container leaves this container
+		// with its parent’s status.
+		if (enclosing && enclosing.container === container.parent) {
+			const { joinedRegions } = enclosing;
+
+			result &&=
+				joinedRegions !== undefined &&
+				areJoinedRegionsSilenced(joinedRegions) &&
+				isOutsideJoinedRegions(joinedRegions, container.index!);
+		}
+
+		isUndecided.set(container, result);
+
+		return result;
+	};
+}
+
+/**
+ * Checks whether ignore directives silence a rejection. An ordinary region
+ * needs full protection or a `prettier-ignore` comment in its own HTML. Unless
+ * fully protected, an extended rejection needs each outermost region it covers
+ * to qualify separately or contain only ignore directives.
+ */
+function isSilenced(region: Regions.Region): boolean {
+	const pending = [region];
+
+	for (const current of pending) {
+		if (current.isProtected) {
+			continue;
+		}
+
+		if (current.kind === 'block' && current.joinedRegions) {
+			if (!areJoinedRegionsSilenced(current.joinedRegions)) {
+				return false;
+			}
+
+			for (const later of current.laterRegions!) {
+				pending.push(later);
+			}
+
+			continue;
+		}
+
+		if (findEmbeddedIgnore(current)) {
+			continue;
+		}
+
+		if (current === region || hasFormattableHTML(current)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/**
+ * Checks whether each joined region is fully protected, has an embedded
+ * `prettier-ignore` comment, or contains only ignore directives.
+ */
+function areJoinedRegionsSilenced(
+	joinedRegions: ReadonlyArray<Regions.JoinedRegion>
+): boolean {
+	let areSilenced = joinedSilences.get(joinedRegions);
+
+	if (areSilenced === undefined) {
+		areSilenced = joinedRegions.every(
+			(joined) =>
+				joined.isProtected ||
+				findEmbeddedIgnore(joined) !== undefined ||
+				joined.fragments.every(
+					({ node }) => getIgnoreCommentKind(node) !== undefined
+				)
+		);
+		joinedSilences.set(joinedRegions, areSilenced);
+	}
+
+	return areSilenced;
 }
 
 /**
@@ -274,8 +403,7 @@ export function describeLayoutFailure(
 }
 
 /**
- * Lists notices from outermost rejected regions. Embedded ignore comments and
- * Markdown directives that protect the whole region suppress notices.
+ * Lists notices from outermost rejected regions that aren’t silenced.
  */
 export function listNotices(
 	decisions: RegionDecisions
@@ -284,11 +412,19 @@ export function listNotices(
 	const pending = decisions.documentRegions.regions.toReversed();
 
 	for (let region = pending.pop(); region; region = pending.pop()) {
-		const problem = decisions.problems.get(region);
+		const rejection = decisions.problems.get(region);
 
-		if (problem) {
-			if (problem.kind !== 'embedded-ignore' && !region.isProtected) {
-				notices.push({ region, problem });
+		if (rejection) {
+			// An extended rejection can still warrant a notice when an embedded
+			// ignore comment silences only part of it.
+			if (!isSilenced(region)) {
+				notices.push({
+					region,
+					problem:
+						rejection.kind === 'embedded-ignore'
+							? { kind: 'input', position: region.position }
+							: rejection,
+				});
 			}
 
 			continue;
