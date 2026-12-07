@@ -47,6 +47,17 @@ declare module 'prettier' {
 	interface Options extends PluginOptions {}
 }
 
+// Prettier exposes these debugging functions without declaring them.
+export type PrettierWithDebug = {
+	__debug: {
+		formatAST: (
+			ast: unknown,
+			options: PrettierOptions
+		) => Promise<{ formatted: string }>;
+		parse: (text: string, options: PrettierOptions) => Promise<unknown>;
+	};
+};
+
 export namespace AST {
 	export type BlockScope = {
 		ancestors: string[];

@@ -40,9 +40,9 @@ test('reads the fragments of each Markdown container', async () => {
 | <i>corge</i> |
 | --- |
 
-    <s>garply</s>
+    <s>grault</s>
 
-[^1]: <u>grault</u>
+[^1]: <u>garply</u>
 `);
 
 	expect(describeContainer(document.root)).toStrictEqual({
@@ -99,47 +99,47 @@ test('continues raw text across the HTML blocks of a container', async () => {
 });
 
 test('locates tokens in the original Markdown', async () => {
-	const markdown = '> <div>\n>\t<p>foo</p>\n> </div>\n';
-	const document = await readMarkdown(markdown);
+	const input = '> <div>\n>\t<p>foo</p>\n> </div>\n';
+	const document = await readMarkdown(input);
 	const [fragment] = document.root.containers[0]!.blocks;
 
 	expect(fragment!.tokens.map(({ position }) => position)).toStrictEqual([
 		{ column: 3, line: 1, offset: 2 },
-		{ column: 3, line: 2, offset: markdown.indexOf('<p>') },
-		{ column: 9, line: 2, offset: markdown.indexOf('</p>') },
-		{ column: 3, line: 3, offset: markdown.indexOf('</div>') },
+		{ column: 3, line: 2, offset: input.indexOf('<p>') },
+		{ column: 9, line: 2, offset: input.indexOf('</p>') },
+		{ column: 3, line: 3, offset: input.indexOf('</div>') },
 	]);
 	expect(locateFragmentOffset(document, fragment!, 0)).toStrictEqual({
 		column: 3,
 		line: 1,
 		offset: 2,
 	});
-	expect(locateOffset(document, markdown.length)).toStrictEqual({
+	expect(locateOffset(document, input.length)).toStrictEqual({
 		column: 1,
 		line: 4,
-		offset: markdown.length,
+		offset: input.length,
 	});
 });
 
 test('locates tags on later lines of inline HTML', async () => {
-	const markdown = 'foo <a\n  href="bar">baz</a>\n';
-	const document = await readMarkdown(markdown);
+	const input = 'foo <a\n  href="bar">baz</a>\n';
+	const document = await readMarkdown(input);
 	const [fragment] = document.fragments;
 
 	expect(locateFragmentOffset(document, fragment!, 6)).toStrictEqual({
 		column: 4,
 		line: 2,
-		offset: markdown.indexOf('ref'),
+		offset: input.indexOf('ref'),
 	});
 });
 
 test('locates tokens after tabs in list items', async () => {
-	const markdown = '- foo\n\t<details>\n';
-	const document = await readMarkdown(markdown);
+	const input = '- foo\n\t<details>\n';
+	const document = await readMarkdown(input);
 	const [fragment] = document.fragments;
 
 	expect(fragment!.tokens.map(({ position }) => position)).toStrictEqual([
-		{ column: 2, line: 2, offset: markdown.indexOf('<details>') },
+		{ column: 2, line: 2, offset: input.indexOf('<details>') },
 	]);
 });
 

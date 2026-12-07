@@ -1,28 +1,72 @@
-import type { Notice } from '../decide-regions/index.ts';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import reportNotices from './index.ts';
 
 const POSITION = { column: 2, line: 3, offset: 10 };
 
-test.each<Notice>([
-	{ kind: 'input', position: POSITION },
-	{ kind: 'nesting', position: POSITION },
-	{ kind: 'open-elements', position: POSITION },
-	{ kind: 'unsafe-layout', position: POSITION },
-	{
-		cause: new SyntaxError('Foo'),
-		kind: 'unformattable',
-		position: POSITION,
-	},
-])('reports a notice for a $kind rejection', (problem) => {
+function createInputNotices(count: number) {
+	return Array.from({ length: count }, (_, index) => ({
+		problem: {
+			kind: 'input' as const,
+			position: { column: 1, line: index + 1 },
+		},
+	}));
+}
+
+test('reports a notice for each kind of rejection', () => {
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 	onTestFinished(() => {
 		warn.mockRestore();
 	});
 
-	reportNotices([{ problem }], {});
+	reportNotices(
+		[
+			{ problem: { kind: 'input', position: { column: 1, line: 1 } } },
+			{ problem: { kind: 'nesting', position: { column: 1, line: 2 } } },
+			{
+				problem: {
+					kind: 'open-elements',
+					position: { column: 1, line: 3 },
+				},
+			},
+			{
+				problem: {
+					cause: new SyntaxError('Foo'),
+					kind: 'unformattable',
+					position: { column: 1, line: 4 },
+				},
+			},
+			{
+				problem: {
+					cause: new TypeError('Bar'),
+					kind: 'unsafe-layout',
+					position: { column: 1, line: 5 },
+				},
+			},
+		],
+		{ filepath: 'foo.md' }
+	);
 
-	expect(warn).toHaveBeenCalledTimes(1);
+	expect(warn.mock.calls).toMatchInlineSnapshot(`
+		[
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The Markdown syntax tree is more than 100 levels deep.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). More than 100 HTML elements remain open after this block.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (4:1). Prettier couldn’t format the HTML:
+
+		Foo",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin couldn’t verify the formatted Markdown layout.",
+		  ],
+		]
+	`);
 });
 
 test('reports nothing without rejected regions', () => {
@@ -56,45 +100,75 @@ test('lists all five notices without an overflow count', () => {
 	);
 });
 
-test.each([
-	{ count: 6, remaining: 1 },
-	{ count: 8, remaining: 3 },
-])('counts the overflow from $count notices', ({ count, remaining }) => {
+test('counts one notice beyond the first five as a single region', () => {
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 	onTestFinished(() => {
 		warn.mockRestore();
 	});
-	const notices = Array.from({ length: count }, (_, index) => ({
-		problem: {
-			kind: 'input' as const,
-			position: { column: 1, line: index + 1 },
-		},
-	}));
-	const filepath = 'foo.md';
 
-	reportNotices(notices, { filepath });
+	reportNotices(createInputNotices(6), { filepath: 'foo.md' });
 
-	expect(warn).toHaveBeenCalledTimes(6);
-	expect(
-		warn.mock.calls
-			.slice(0, 5)
-			.map(([message]) =>
-				typeof message === 'string'
-					? /\(\d+:\d+\)/.exec(message)?.[0]
-					: undefined
-			)
-	).toStrictEqual(['(1:1)', '(2:1)', '(3:1)', '(4:1)', '(5:1)']);
-	expect(warn).toHaveBeenLastCalledWith(
-		expect.stringMatching(new RegExp(String.raw`\b${remaining}\b`))
-	);
-	expect(warn).toHaveBeenLastCalledWith(expect.stringContaining(filepath));
+	expect(warn.mock.calls).toMatchInlineSnapshot(`
+		[
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (4:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\`. 1 more region.",
+		  ],
+		]
+	`);
+});
+
+test('counts several notices beyond the first five as regions', () => {
+	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+	onTestFinished(() => {
+		warn.mockRestore();
+	});
+
+	reportNotices(createInputNotices(8), { filepath: 'foo.md' });
+
+	expect(warn.mock.calls).toMatchInlineSnapshot(`
+		[
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (4:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin can’t format this markup in its Markdown context.",
+		  ],
+		  [
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\`. 3 more regions.",
+		  ],
+		]
+	`);
 });
 
 test.each([
 	{ cause: new SyntaxError('Foo'), kind: 'unformattable' },
 	{ cause: new TypeError('Foo'), kind: 'unsafe-layout' },
 ] as const)(
-	'throws the first $kind rejection when `PRETTIER_DEBUG` is set',
+	'throws the first `$kind` rejection when `PRETTIER_DEBUG` is set',
 	(problem) => {
 		vi.stubEnv('PRETTIER_DEBUG', 'true');
 		onTestFinished(() => {

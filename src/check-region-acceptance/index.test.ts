@@ -72,28 +72,32 @@ function selectClosingTags(
 	);
 }
 
-test.each([
-	{
-		example: 'Overview',
-		input: `<p align="center"><img src="https://prettier.io/icon.png" alt=""></p>
+test('decides the regions of the Overview example', async () => {
+	await expect(
+		decideRegions(`<p align="center"><img src="https://prettier.io/icon.png" alt=""></p>
 <h1 align="center">Prettier</h1>
 <p align="center">Format code in your editor.<br>Check it on the command line.</p>
-`,
-		output: ['block 1-3: accepted'],
-	},
-	{
-		example: 'Formatting Scope',
-		input: `Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
+`)
+	).resolves.toStrictEqual(['block 1-3: accepted']);
+});
+
+test('decides the regions of the Formatting Scope example', async () => {
+	await expect(
+		decideRegions(`Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 
 > <p align='center'><b>Tip:</b> enable format on save in your editor.</p>
 
 Write \`<kbd class='key'>\` to style a key.
-`,
-		output: ['inline 1: accepted', 'block 3-3 in blockquote: accepted'],
-	},
-	{
-		example: 'Document Regions',
-		input: `<details><summary>Install Prettier</summary>
+`)
+	).resolves.toStrictEqual([
+		'inline 1: accepted',
+		'block 3-3 in blockquote: accepted',
+	]);
+});
+
+test('decides the regions of the Document Regions example', async () => {
+	await expect(
+		decideRegions(`<details><summary>Install Prettier</summary>
 
 In <project-directory>, type \`npm install --save-dev --save-exact prettier\` and press <KBD>Enter</KBD>.
 
@@ -102,29 +106,31 @@ In <project-directory>, type \`npm install --save-dev --save-exact prettier\` an
 </details>
 
 Try the options in the <A href='https://prettier.io/playground'>playground</A>.
-`,
-		output: [
-			'block 1-7: accepted',
-			'  inline 3: input at 3:4',
-			'  block 5-5: accepted',
-			'inline 9: accepted',
-		],
-	},
-	{
-		example: 'Block HTML',
-		input: `## Try the playground
+`)
+	).resolves.toStrictEqual([
+		'block 1-7: accepted',
+		'  inline 3: input at 3:4',
+		'  block 5-5: accepted',
+		'inline 9: accepted',
+	]);
+});
+
+test('decides the regions of the Block HTML example', async () => {
+	await expect(
+		decideRegions(`## Try the playground
 
   <p align="center">
   <a href="https://prettier.io/playground">Open the Prettier playground</a>
   </p>
 
 Paste a snippet to compare the source with the formatted code.
-`,
-		output: ['block 3-5: accepted'],
-	},
-	{
-		example: 'Fragment Indentation',
-		input: `<table>
+`)
+	).resolves.toStrictEqual(['block 3-5: accepted']);
+});
+
+test('decides the regions of the Fragment Indentation example', async () => {
+	await expect(
+		decideRegions(`<table>
 <tr>
 <td>
 
@@ -138,103 +144,115 @@ Paste a snippet to compare the source with the formatted code.
 </td>
 </tr>
 </table>
-`,
-		output: ['block 1-14: accepted'],
-	},
-	{
-		example: 'Blank Lines',
-		input: `Start with the defaults and adjust them for your project.
+`)
+	).resolves.toStrictEqual(['block 1-14: accepted']);
+});
+
+test('decides the regions of the Blank Lines example', async () => {
+	await expect(
+		decideRegions(`Start with the defaults and adjust them for your project.
 <div><a href="https://prettier.io/docs/options">Formatting options</a></div>
-`,
-		output: ['block 2-2: accepted'],
-	},
-	{
-		example: 'Blank Lines in a tight list',
-		input: `1. Choose the options your project needs
+`)
+	).resolves.toStrictEqual(['block 2-2: accepted']);
+});
+
+test('decides the regions of the Blank Lines in a tight list example', async () => {
+	await expect(
+		decideRegions(`1. Choose the options your project needs
    <div><a href='https://prettier.io/docs/options'>Formatting options</a></div>
 2. Save them in \`.prettierrc\`
-`,
-		output: ['block 2-2 in listItem: accepted'],
-	},
-	{
-		example: 'Block Boundaries',
-		input: `<a href="https://opencollective.com/prettier" title="Support Prettier on Open Collective">
+`)
+	).resolves.toStrictEqual(['block 2-2 in listItem: accepted']);
+});
+
+test('decides the regions of the Block Boundaries example', async () => {
+	await expect(
+		decideRegions(`<a href="https://opencollective.com/prettier" title="Support Prettier on Open Collective">
   <img src="https://prettier.io/icon.png" width="48" alt="Sponsor Prettier">
 </a>
-`,
-		output: ['block 1-3: accepted'],
-	},
-	{
-		example: 'Inline HTML',
-		input: `See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
-`,
-		output: ['inline 1: accepted'],
-	},
-	{
-		example: 'Line Breaks',
-		input: `<img src="https://prettier.io/icon.png" width="16" alt=""> [Read about formatting options](https://prettier.io/docs/options)
-`,
-		output: ['inline 1: accepted'],
-	},
-	{
-		example: 'Single Lines',
-		input: `# <img src="https://prettier.io/icon.png" width="32" alt=""> Editor setup
+`)
+	).resolves.toStrictEqual(['block 1-3: accepted']);
+});
+
+test('decides the regions of the Inline HTML example', async () => {
+	await expect(
+		decideRegions(`See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
+`)
+	).resolves.toStrictEqual(['inline 1: accepted']);
+});
+
+test('decides the regions of the Line Breaks example', async () => {
+	await expect(
+		decideRegions(`<img src="https://prettier.io/icon.png" width="16" alt=""> [Read about formatting options](https://prettier.io/docs/options)
+`)
+	).resolves.toStrictEqual(['inline 1: accepted']);
+});
+
+test('decides the regions of the Single Lines example', async () => {
+	await expect(
+		decideRegions(`# <img src="https://prettier.io/icon.png" width="32" alt=""> Editor setup
 
 | Editor | Setup |
 | --- | --- |
 | VS Code | <a href='https://prettier.io/docs/editors' title='Editor integration'>Setup guide</a> |
-`,
-		output: ['inline 1: accepted', 'inline 5: accepted'],
-	},
-	{
-		example: 'Content Preservation',
-		input: `<a href="https://prettier.io/docs/install">
+`)
+	).resolves.toStrictEqual(['inline 1: accepted', 'inline 5: accepted']);
+});
+
+test('decides the regions of the Content Preservation example', async () => {
+	await expect(
+		decideRegions(`<a href="https://prettier.io/docs/install">
 **Install Prettier locally**
 </a>
-`,
-		output: ['block 1-3: accepted'],
-	},
-	{
-		example: 'Normalization',
-		input: `<ul><li>CSS<li>JavaScript<li>Markdown</ul>
-`,
-		output: ['block 1-1: accepted'],
-	},
-	{
-		example: 'Corrections',
-		input: `Prettier is free to use.</br>Donations support its development.
+`)
+	).resolves.toStrictEqual(['block 1-3: accepted']);
+});
+
+test('decides the regions of the Normalization example', async () => {
+	await expect(
+		decideRegions(`<ul><li>CSS<li>JavaScript<li>Markdown</ul>
+`)
+	).resolves.toStrictEqual(['block 1-1: accepted']);
+});
+
+test('decides the regions of the Corrections example', async () => {
+	await expect(
+		decideRegions(`Prettier is free to use.</br>Donations support its development.
 
 <div align="center">
 
 **[Support Prettier on Open Collective](https://opencollective.com/prettier)**
 
 </section>
-`,
-		output: [
-			'inline 1: input at 1:25',
-			'block 3-7: input at 3:1',
-			'  block 7-7: input at 7:1',
-		],
-	},
-	{
-		example: 'Rejected Regions',
-		input: `Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
+`)
+	).resolves.toStrictEqual([
+		'inline 1: input at 1:25',
+		'block 3-7: input at 3:1',
+		'  block 7-7: input at 7:1',
+	]);
+});
+
+test('decides the regions of the Rejected Regions example', async () => {
+	await expect(
+		decideRegions(`Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
 
 Read the <a href='CONTRIBUTING.md'>contributing guide</a> before opening a pull request.
-`,
-		output: ['inline 1: input at 1:13', 'inline 3: accepted'],
-	},
-	{
-		example: 'Tag Matching',
-		input: `<a href='https://prettier.io'>![Prettier](https://prettier.io/icon.png)</a>
+`)
+	).resolves.toStrictEqual(['inline 1: input at 1:13', 'inline 3: accepted']);
+});
+
+test('decides the regions of the Tag Matching example', async () => {
+	await expect(
+		decideRegions(`<a href='https://prettier.io'>![Prettier](https://prettier.io/icon.png)</a>
 
 Run Prettier locally<SUP>[install guide](https://prettier.io/docs/install)</SUP>.
-`,
-		output: ['inline 1: accepted', 'inline 3: accepted'],
-	},
-	{
-		example: 'Tag Matching across HTML blocks',
-		input: `<ul>
+`)
+	).resolves.toStrictEqual(['inline 1: accepted', 'inline 3: accepted']);
+});
+
+test('decides the regions of the Tag Matching across HTML blocks example', async () => {
+	await expect(
+		decideRegions(`<ul>
 <li>Editor setup
 
 Enable **format on save** for this project.
@@ -242,12 +260,13 @@ Enable **format on save** for this project.
 </ul>
 
 On macOS, press <KBD>⌘</KBD>+<KBD>S</KBD> to save the file.
-`,
-		output: ['block 1-6: input at 2:1', 'inline 8: accepted'],
-	},
-	{
-		example: 'Comments, Scripts, Preformatted Text',
-		input: `<table>
+`)
+	).resolves.toStrictEqual(['block 1-6: input at 2:1', 'inline 8: accepted']);
+});
+
+test('decides the regions of the Comments, Scripts, Preformatted Text example', async () => {
+	await expect(
+		decideRegions(`<table>
 <tr>
 <td>
 <pre>
@@ -260,27 +279,28 @@ npm install --save-dev --save-exact prettier
 </table>
 
 Press <KBD>Enter</KBD> to run it.
-`,
-		output: ['block 1-11: input at 4:1', 'inline 13: accepted'],
-	},
-	{
-		example: 'Ignore Directives',
-		input: `<!-- prettier-ignore-start -->
+`)
+	).resolves.toStrictEqual([
+		'block 1-11: input at 4:1',
+		'inline 13: accepted',
+	]);
+});
+
+test('decides the regions of the Ignore Directives example', async () => {
+	await expect(
+		decideRegions(`<!-- prettier-ignore-start -->
 <table><tr><th>Install</th><th>Try online</th></tr><tr><td><a href="https://prettier.io/docs/install">Local setup</a></td><td><a href="https://prettier.io/playground">Playground</a></td></tr></table>
 
 <!-- prettier-ignore-end -->
 
 See the <a href='https://prettier.io/docs/cli'>CLI reference</a> for options.
-`,
-		output: [
-			'block 1-1 protected: accepted',
-			'block 2-2 protected: accepted',
-			'block 4-4 protected: accepted',
-			'inline 6: accepted',
-		],
-	},
-])('decides the regions of the $example example', async ({ input, output }) => {
-	await expect(decideRegions(input)).resolves.toStrictEqual(output);
+`)
+	).resolves.toStrictEqual([
+		'block 1-1 protected: accepted',
+		'block 2-2 protected: accepted',
+		'block 4-4 protected: accepted',
+		'inline 6: accepted',
+	]);
 });
 
 test('accepts the Corrections examples once their corrections apply', async () => {
@@ -320,7 +340,7 @@ test('rejects elements that no closing tag pairs within their boundaries', async
 
 test('accepts elements that a later tag closes within their HTML block', async () => {
 	await expect(
-		decideRegions('<p>Intro\n<div>Box</div>\n')
+		decideRegions('<p>foo\n<div>bar</div>\n')
 	).resolves.toStrictEqual(['block 1-2: accepted']);
 });
 
@@ -337,14 +357,13 @@ test('rejects raw HTML that Prettier can’t parse, where Prettier fails', async
 });
 
 test('formats the stack trace of a parser error kept for a rejected region', async () => {
-	const markdown = '<p>\n\n<div>qux</div>\n\n</p>\n';
-	const root = (await pluginMarkdown.parsers.markdown.parse(markdown, {
-		originalText: markdown,
+	const input = '<p>\n\n<div>qux</div>\n\n</p>\n';
+	const root = (await pluginMarkdown.parsers.markdown.parse(input, {
+		originalText: input,
 	} as unknown as ParserOptions)) as AST.RootNode;
-	const documentRegions = await findDocumentRegions(
-		readRawHTML(root, markdown)
-	);
+	const documentRegions = await findDocumentRegions(readRawHTML(root, input));
 	const formatted = new Set<Error>();
+
 	// TypeScript’s library doesn’t declare V8’s stack trace hook.
 	const V8Error = Error as ErrorConstructor & {
 		prepareStackTrace?: (error: Error, callSites: unknown[]) => unknown;
@@ -548,7 +567,7 @@ test.each([
 			'| Key | Action |\n| --- | --- |\n| <kbd   >\\|</kbd> | Splits cells |\n';
 		const root = (await pluginMarkdown.parsers.markdown.parse(input, {
 			originalText: input,
-		} as ParserOptions)) as AST.RootNode;
+		} as unknown as ParserOptions)) as AST.RootNode;
 		const pipe =
 			root.children[0]!.children![1]!.children![0]!.children![1]!;
 
@@ -595,22 +614,21 @@ test('locates the first foreign tag in each affected region', async () => {
 	]);
 });
 
-test.each([
-	{ head: '<div><svg></svg>', verdict: 'open-elements at 201:1' },
-	{
-		head: '<div><!-- prettier-ignore --><svg></svg>',
-		verdict: 'embedded-ignore',
-	},
-])(
-	'decides a container with more than 100 open elements as $verdict',
-	async ({ head, verdict }) => {
-		await expect(
-			decideRegions(
-				`${head}\n\n${'<div>\n\n'.repeat(100)}foo <b></i>\n\n${'</div>\n\n'.repeat(101)}`
-			)
-		).resolves.toStrictEqual([`block 1-405: ${verdict}`]);
-	}
-);
+test('rejects a container with more than 100 open elements', async () => {
+	await expect(
+		decideRegions(
+			`<div><svg></svg>\n\n${'<div>\n\n'.repeat(100)}foo <b></i>\n\n${'</div>\n\n'.repeat(101)}`
+		)
+	).resolves.toStrictEqual(['block 1-405: open-elements at 201:1']);
+});
+
+test('skips a container beyond the open element limit with an embedded ignore comment', async () => {
+	await expect(
+		decideRegions(
+			`<div><!-- prettier-ignore --><svg></svg>\n\n${'<div>\n\n'.repeat(100)}foo <b></i>\n\n${'</div>\n\n'.repeat(101)}`
+		)
+	).resolves.toStrictEqual(['block 1-405: embedded-ignore']);
+});
 
 test('decides regions nested 10,000 deep, each after the regions inside it', async () => {
 	const source = '<div><!-- prettier-ignore -->';

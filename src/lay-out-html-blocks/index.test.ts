@@ -7,8 +7,13 @@ import * as pluginMarkdownHTML from '../index.ts';
 import { getLayoutNode, isFormatterFailure } from '../report-error/index.ts';
 import layOutHTMLBlocks from './index.ts';
 
-const MARKDOWN_PARSER_NAMES = ['markdown', 'remark'] as const;
-const OPTIONS = { printWidth: 80, tabWidth: 4 } as ParserOptions;
+const FORMAT_OPTIONS = {
+	parser: 'markdown',
+	plugins: [pluginMarkdownHTML],
+	printWidth: 80,
+	tabWidth: 4,
+} satisfies Options;
+const OPTIONS = { printWidth: 80, tabWidth: 4 } as unknown as ParserOptions;
 
 async function formatWithNotices(
 	input: string
@@ -23,13 +28,6 @@ async function formatWithNotices(
 		warn.mockRestore();
 	}
 }
-
-const FORMAT_OPTIONS = {
-	parser: 'markdown',
-	plugins: [pluginMarkdownHTML],
-	printWidth: 80,
-	tabWidth: 4,
-} satisfies Options;
 
 function createScope(
 	children: AST.Node[],
@@ -173,11 +171,10 @@ test('rejects elements that ignored fragments leave open', async () => {
 	const input =
 		'<ul   class="foo">\n\n<!-- prettier-ignore -->\n<li><li>bar\n\n</ul>\n';
 
-	const { notices: actualNotices, output: formatted } =
-		await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input);
 
-	expect(formatted).toBe(input);
-	expect(actualNotices).toHaveLength(1);
+	expect(output).toBe(input);
+	expect(notices).toHaveLength(1);
 });
 
 test('keeps less-than signs that start no markup', async () => {
@@ -198,14 +195,13 @@ test('keeps HTML paragraphs open around link reference definitions', async () =>
 	await expect(format(output, FORMAT_OPTIONS)).resolves.toBe(output);
 });
 
-test('rejects elements that close only through Prettier’s supplied closing tags across HTML blocks', async () => {
+test('rejects elements closed across HTML blocks only by Prettier’s supplied tags', async () => {
 	const input = '<ruby>\nfoo\n\n<rp>\n\n<rt>\nbar\n</rt>\n</ruby>\n';
 
-	const { notices: actualNotices, output: formatted } =
-		await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input);
 
-	expect(formatted).toBe(input);
-	expect(actualNotices).toHaveLength(1);
+	expect(output).toBe(input);
+	expect(notices).toHaveLength(1);
 });
 
 test('keeps first tags on one line when Prettier breaks their attribute values', async () => {
@@ -225,14 +221,16 @@ test.each([
 		input: '<div   >foo</div>',
 		sibling: '<p   >bar</p>',
 		siblingEnd: 2,
+		start: 'an element',
 	},
 	{
 		input: '<!-- foo --><div>bar</div>',
 		sibling: '<!-- baz -->\n\n<div>qux</div>',
 		siblingEnd: 4,
+		start: 'a comment',
 	},
 ])(
-	'rejects a continuing block before an adjacent HTML sibling in $input',
+	'rejects a continuing block starting with $start before an adjacent HTML block',
 	async ({ input, sibling, siblingEnd }) => {
 		const node: AST.HTMLNode = {
 			position: { end: point(1), start: point(1) },
@@ -252,6 +250,8 @@ test.each([
 		} catch (error: unknown) {
 			result = error;
 		}
+
+		assert.instanceOf(result, Error);
 
 		expect(getLayoutNode(result)).toBe(node);
 		expect(result).toHaveProperty('loc.start', point(1));
@@ -285,19 +285,18 @@ test.each([
 	}
 );
 
-test('rejects HTML paragraphs that their HTML blocks leave open before footnote definitions', async () => {
+test('rejects HTML paragraphs that HTML blocks leave open before footnote definitions', async () => {
 	const input = '<div   id="foo"><p>bar\n\n[^1]: baz\n\n    qux\n\n</div>\n';
 
-	const { notices: actualNotices, output: formatted } =
-		await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input);
 
-	expect(formatted).toBe(input);
-	expect(actualNotices).toHaveLength(1);
+	expect(output).toBe(input);
+	expect(notices).toHaveLength(1);
 });
 
-test('rejects an HTML block that formatting would leave open before a Markdown ignore directive', async () => {
+test('rejects HTML that formatting would leave open before a Markdown ignore directive', async () => {
 	const input =
-		'<!-- Install --><div><p   >Run it</p></div>\n<!-- prettier-ignore -->\n<p   >Then</p>\n';
+		'<!-- foo --><div><p   >bar</p></div>\n<!-- prettier-ignore -->\n<p   >baz</p>\n';
 
 	const { notices, output } = await formatWithNotices(input);
 
@@ -312,9 +311,9 @@ test('rejects an HTML block that formatting would leave open before a Markdown i
 	expect(secondNotices).toHaveLength(1);
 });
 
-test('rejects an HTML block whose formatting would separate an attribute ignore directive from its target', async () => {
+test('rejects formatting that separates an attribute ignore directive from its target', async () => {
 	const input =
-		'<pre>Install</pre><!-- prettier-ignore-attribute --><p   class = "note">Run it</p>\n';
+		'<pre>foo</pre><!-- prettier-ignore-attribute --><p   class = "bar">baz</p>\n';
 
 	const { notices, output } = await formatWithNotices(input);
 
@@ -333,23 +332,18 @@ test('rejects elements that close in HTML that a Markdown ignore directive prote
 	const input =
 		'<DIV   class="foo">\n\nbar\n\n<!-- prettier-ignore -->\n</DIV>\n';
 
-	const { notices: actualNotices, output: formatted } =
-		await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input);
 
-	expect(formatted).toBe(input);
-	expect(actualNotices).toHaveLength(1);
+	expect(output).toBe(input);
+	expect(notices).toHaveLength(1);
 });
 
-test.each(
-	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-		['<!-- bar -->', '<!-- bar --><!-- foo -->'].map((printedComment) => ({
-			parser,
-			printedComment,
-		}))
-	)
-)(
-	'formats accepted neighbors of a comment printed as `$printedComment` with the `$parser` parser',
-	async ({ parser, printedComment }) => {
+test.each([
+	{ printed: 'a different comment', printedComment: '<!-- bar -->' },
+	{ printed: 'two comments', printedComment: '<!-- bar --><!-- foo -->' },
+])(
+	'formats accepted neighbors of a comment printed as $printed',
+	async ({ printedComment }) => {
 		const { html: printer } = pluginHTML.printers;
 		const commentRewritingPlugin: Plugin = {
 			parsers: { html: pluginHTML.parsers.html },
@@ -381,14 +375,11 @@ test.each(
 
 <div class="last">last</div>
 `;
-
 		const options = {
 			...FORMAT_OPTIONS,
-			parser,
 			plugins: [commentRewritingPlugin, pluginMarkdownHTML],
 		};
 		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-
 		onTestFinished(() => {
 			warn.mockRestore();
 		});
@@ -431,7 +422,6 @@ test('rejects a region whose Markdown markers the configured HTML printer reorde
 		},
 	};
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-
 	onTestFinished(() => {
 		warn.mockRestore();
 	});

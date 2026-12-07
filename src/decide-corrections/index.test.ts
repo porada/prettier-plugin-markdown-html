@@ -30,7 +30,7 @@ function describeTag(tag: Regions.ClosingTag): string {
 test('corrects only closing tags whose name directly follows `</`', async () => {
 	await expect(
 		decideMarkdownCorrections(
-			'<p>foo</ br>bar</br >baz<img src="a.png"></ img></p>\n'
+			'<p>foo</ br>bar</br >baz<img src="qux.png"></ img></p>\n'
 		)
 	).resolves.toStrictEqual(['</br > 1:16 → <br />']);
 });
@@ -134,7 +134,7 @@ test('corrects nothing in source that a Markdown ignore directive protects', asy
 	).resolves.toStrictEqual([]);
 });
 
-test('skips closing tag corrections throughout a block with an embedded ignore comment', async () => {
+test('skips all closing tag corrections in a block with an embedded ignore comment', async () => {
 	await expect(
 		decideMarkdownCorrections(
 			'<div></br><!-- prettier-ignore --><p><img src="foo.png"></img></p></div>\n'
@@ -142,7 +142,7 @@ test('skips closing tag corrections throughout a block with an embedded ignore c
 	).resolves.toStrictEqual([]);
 });
 
-test('skips closing tag corrections throughout a paragraph with an embedded ignore comment', async () => {
+test('skips all closing tag corrections in a paragraph with an embedded ignore comment', async () => {
 	await expect(
 		decideMarkdownCorrections(
 			'foo</br> <!-- prettier-ignore --> </br> bar\n'

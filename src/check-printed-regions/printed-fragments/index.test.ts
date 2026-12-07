@@ -34,10 +34,10 @@ async function decideMarkdown(
 ): Promise<Awaited<ReturnType<typeof decideRegions>>> {
 	return decideRegions(await parseMarkdown(markdown), {
 		originalText: markdown,
-	} as ParserOptions);
+	} as unknown as ParserOptions);
 }
 
-test('finds inline fragments that the formatted document no longer reads in their source role', async () => {
+test('finds inline fragments whose role changes in the formatted document', async () => {
 	const decisions = await decideMarkdown(
 		'<div>foo</div>\n\n<p>bar</p>\n\nbaz <b>qux</b>\n'
 	);
@@ -267,7 +267,7 @@ test('distinguishes a terminating line feed from Markdown absorbed by an HTML bl
 	const locate = (suffix: string) =>
 		locateRoleSentinels(`${sentinel}${formatted}${suffix}`, sentinels);
 	const atEnd = locate('\n');
-	const followedByText = locate('\nx\n');
+	const followedByText = locate('\nfoo\n');
 
 	const endChanges = findChangedBlocks(
 		decisions,
@@ -335,7 +335,7 @@ test('defers a following fragment when an HTML block absorbs it', async () => {
 	]);
 });
 
-test('finds HTML blocks that the formatted document no longer reads with the same lines in the same container', async () => {
+test('finds HTML blocks whose lines or container change in the formatted document', async () => {
 	const decisions = await decideMarkdown(
 		'- foo\n\n  <div>bar</div>\n\n- <p>baz</p>\n'
 	);
@@ -381,7 +381,7 @@ test('finds HTML blocks that the formatted document no longer reads with the sam
 	).resolves.toStrictEqual([]);
 });
 
-test('reports the first HTML block of a region that the formatted document no longer reads the same', async () => {
+test('reports the first HTML block of a region that formatting reads differently', async () => {
 	const decisions = await decideMarkdown('<div>\n\n<p>foo</p>\n\n</div>\n');
 	const sentinels = createRoleSentinels(decisions);
 	const [opening, p, closing] = [...sentinels.markers.values()];
@@ -404,14 +404,14 @@ test('reports the first HTML block of a region that the formatted document no lo
 	).resolves.toStrictEqual([[1, 'unsafe-layout']]);
 });
 
-test('defers a block absorbed by a split fragment and reports independently moved blocks', async () => {
+test('defers blocks a split fragment absorbs and reports independently moved blocks', async () => {
 	const input =
-		'- <!-- a --><div>foo</div>\n  - <p>nested</p>\n\n- <p>independent</p>\n';
+		'- <!-- bar --><div>foo</div>\n  - <p>nested</p>\n\n- <p>independent</p>\n';
 	const decisions = await decideMarkdown(input);
 	const sentinels = createRoleSentinels(decisions);
 	const [outer, nested, independent] = [...sentinels.markers];
 	const value =
-		'<!-- a -->\n<div onclick="md`# Heading\n\n<div>Text</div>`">foo</div>';
+		'<!-- bar -->\n<div onclick="md`# Heading\n\n<div>Text</div>`">foo</div>';
 	outer![0].value = value;
 	const printed = `- ${outer![1]}${value.replaceAll('\n', '\n  ')}\n    - ${nested![1]}<p>nested</p>\n\n${independent![1]}<p>independent</p>\n`;
 	const located = locateRoleSentinels(printed, sentinels);
@@ -424,6 +424,6 @@ test('defers a block absorbed by a split fragment and reports independently move
 
 	expect(changes.map(({ problem }) => problem)).toStrictEqual([
 		{ kind: 'unsafe-layout', position: { column: 3, line: 1, offset: 2 } },
-		{ kind: 'unsafe-layout', position: { column: 3, line: 4, offset: 48 } },
+		{ kind: 'unsafe-layout', position: { column: 3, line: 4, offset: 50 } },
 	]);
 });

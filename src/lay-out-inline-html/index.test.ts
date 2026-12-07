@@ -7,7 +7,7 @@ import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';
 import layOutInlineHTML from './index.ts';
 
-const OPTIONS = { printWidth: 30, tabWidth: 4 } as ParserOptions;
+const OPTIONS = { printWidth: 30, tabWidth: 4 } as unknown as ParserOptions;
 
 async function parseParagraph(source: string): Promise<{
 	fragment: AST.Fragment;
@@ -15,7 +15,7 @@ async function parseParagraph(source: string): Promise<{
 }> {
 	const root = (await pluginMarkdown.parsers.markdown.parse(
 		source,
-		{} as ParserOptions
+		{} as unknown as ParserOptions
 	)) as AST.Node;
 	const paragraph = root.children![0]!;
 	const node = paragraph.children!.find(
@@ -74,7 +74,7 @@ test('reuses closing tags with the same case in each inline formatting call', as
 		parse.mockRestore();
 	});
 	const values = ['</X-foo>', '</x-foo>', '</X-foo >', '</x-foo>'];
-	const expected = ['</X-foo>', '</x-foo>', '</X-foo>', '</x-foo>'];
+	const expectedResult = ['</X-foo>', '</x-foo>', '</X-foo>', '</x-foo>'];
 	const first = values.map((value) => createFragment(value));
 	const second = values.map((value) => createFragment(value));
 
@@ -86,8 +86,8 @@ test('reuses closing tags with the same case in each inline formatting call', as
 		new WeakSet()
 	);
 
-	expect(first.map(({ node }) => node.value)).toStrictEqual(expected);
-	expect(second.map(({ node }) => node.value)).toStrictEqual(expected);
+	expect(first.map(({ node }) => node.value)).toStrictEqual(expectedResult);
+	expect(second.map(({ node }) => node.value)).toStrictEqual(expectedResult);
 	expect(
 		parse.mock.calls.map(([text, options]) => [
 			text,
@@ -145,7 +145,7 @@ test.each([
 );
 
 test.each(['div', 'span'])(
-	'keeps a literal list marker after a hard break when laying out a task item’s %s tag',
+	'keeps a literal list marker after a hard break in a task item’s `%s` tag',
 	async (tag) => {
 		const options = {
 			parser: 'markdown',
@@ -221,40 +221,36 @@ test.each([
 	}
 );
 
-test.each(
-	(['markdown', 'remark'] as const).flatMap((parser) =>
-		[
-			{
-				context: 'after a hard break made of spaces in a block quote',
-				input: "> See <a href='docs'>guide</a>  \n--\n",
-			},
-			{
-				context: 'after a hard break made of spaces in a list item',
-				input: "- See <a href='docs'>guide</a>  \n==\n",
-			},
-			{
-				context: 'after a hard break made of a backslash',
-				input: "> See <a href='docs'>guide</a>\\\n==\n",
-			},
-			{
-				context: 'with a tab-indented underline',
-				input: "> See <a href='docs'>guide</a>  \n\t==\n",
-			},
-			{
-				context: 'with one attribute per line enabled',
-				input: "> See <a href='docs' title='Guide'>guide</a>  \n--\n",
-				overrides: { htmlFragmentSingleAttributePerLine: true },
-			},
-		].map((row) => ({ ...row, parser }))
-	)
-)(
-	'leaves a source paragraph to plain Prettier when the trial prints a setext heading $context with the $parser parser',
-	async ({ input, overrides, parser }) => {
+test.each([
+	{
+		context: 'after a hard break made of spaces in a block quote',
+		input: "> See <a href='docs'>guide</a>  \n--\n",
+	},
+	{
+		context: 'after a hard break made of spaces in a list item',
+		input: "- See <a href='docs'>guide</a>  \n==\n",
+	},
+	{
+		context: 'after a hard break made of a backslash',
+		input: "> See <a href='docs'>guide</a>\\\n==\n",
+	},
+	{
+		context: 'with a tab-indented underline',
+		input: "> See <a href='docs'>guide</a>  \n\t==\n",
+	},
+	{
+		context: 'with one attribute per line enabled',
+		input: "> See <a href='docs' title='Guide'>guide</a>  \n--\n",
+		overrides: { htmlFragmentSingleAttributePerLine: true },
+	},
+])(
+	'rejects a paragraph whose trial prints a setext heading $context',
+	async ({ input, overrides }) => {
 		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 		onTestFinished(() => {
 			warn.mockRestore();
 		});
-		const baseline = { ...overrides, parser };
+		const baseline = { ...overrides, parser: 'markdown' };
 		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
 		const plain = await format(input, baseline);
 		const nextPlain = await format(plain, baseline);
@@ -297,6 +293,7 @@ test.each([
 			plugins: [pluginMarkdownHTML],
 		});
 
+		// Plain Prettier’s second pass differs, so check only the first.
 		expect(output).toBe(await format(input, options));
 		expect(warn).toHaveBeenCalledTimes(1);
 	}
@@ -304,19 +301,22 @@ test.each([
 
 test.each([
 	{
+		detail: 'before other text',
 		input: "> See <a href='docs' title='Guide'>the guide</a>.  \n-- The editors\n",
 		output: '> See <a href="docs" title="Guide">the guide</a>.  \n> -- The editors\n',
 	},
 	{
+		detail: 'after a backslash',
 		input: "> See <a href='docs' title='The document' target='_self'>docs</a>  \n\\--\n",
 		output: '> See <a href="docs" title="The document" target="_self">docs</a>  \n> \\--\n',
 	},
 	{
+		detail: 'in a character reference',
 		input: "> See <a href='docs' title='The document' target='_self'>docs</a>  \n&#45;-\n",
 		output: '> See <a href="docs" title="The document" target="_self">docs</a>  \n> &#45;-\n',
 	},
 ])(
-	'lays out tags when hyphens after a hard line break are part of the text in $input',
+	'lays out tags when hyphens after a hard break are text $detail',
 	async ({ input, output: expectedOutput }) => {
 		const options = {
 			htmlFragmentSingleAttributePerLine: true,
@@ -385,6 +385,7 @@ test('rejects paragraphs whose wrapping would open a math block on a later line'
 		plugins: [pluginMarkdownHTML],
 	});
 
+	// Plain Prettier’s second pass differs, so check only the first.
 	expect(output).toBe(await format(input, { ...options, plugins: [] }));
 	expect(warn).toHaveBeenCalledTimes(1);
 });
@@ -436,7 +437,7 @@ test.each([
 		tabWidth: 4,
 	},
 ])(
-	'keeps one-line forms where indented tag lines would have the syntax of delimiter rows $context',
+	'keeps one-line tags where indented lines would read as delimiter rows $context',
 	async ({ input, output: expectedOutput, tabWidth }) => {
 		const options = {
 			parser: 'markdown',
@@ -481,7 +482,7 @@ test.each([
 		type: 'html',
 	},
 ])(
-	'formats inline tags when the first $type node has no position',
+	'formats inline tags when the first `$type` node has no position',
 	async ({ input, output, type }) => {
 		const options = {
 			...OPTIONS,

@@ -25,6 +25,8 @@ test('identifies the node of an attributed layout failure', () => {
 		result = error;
 	}
 
+	assert.instanceOf(result, Error);
+
 	expect(getLayoutNode(result)).toBe(node);
 	expect(result).toHaveProperty('loc.start', { column: 2, line: 3 });
 });
@@ -42,7 +44,7 @@ test('keeps the formatter’s error as the cause', () => {
 	assert.instanceOf(result, SyntaxError);
 
 	expect(isFormatterFailure(result)).toBe(true);
-	expect(isFormatterFailure(new Error('Baz'))).toBe(false);
+	expect(isFormatterFailure(new Error('Bar'))).toBe(false);
 	expect(result.cause).toBe(cause);
 });
 

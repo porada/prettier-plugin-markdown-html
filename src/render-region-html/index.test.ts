@@ -72,12 +72,12 @@ test('renders the HTML of a block region with 200,000 fragments', () => {
 
 test('renders corrected closing tags inside the raw elements open around a region', async () => {
 	const { corrections, regions } = await readRegions(
-		'<div>\n\n> <p>Before</br>After</p>\n\n</div>\n'
+		'<div>\n\n> <p>foo</br>bar</p>\n\n</div>\n'
 	);
 	const [region] = regions[0]!.regions;
 
 	expect(renderRegionHTML(region!, corrections, () => true).html).toBe(
-		'<div><p>Before<br />After</p>'
+		'<div><p>foo<br />bar</p>'
 	);
 });
 

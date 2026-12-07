@@ -28,7 +28,7 @@ test('counts the root and the leaf as levels', () => {
 });
 
 test('counts a list and its item as two levels in the parsed tree', async () => {
-	const input = '> - - - *hello*\n';
+	const input = '> - - - *foo*\n';
 	const root = (await pluginMarkdown.parsers.markdown.parse(input, {
 		originalText: input,
 	} as unknown as ParserOptions)) as AST.Node;
@@ -36,7 +36,7 @@ test('counts a list and its item as two levels in the parsed tree', async () => 
 	expect(findNodeBeyondDepth(root, 11)).toBeUndefined();
 	expect(findNodeBeyondDepth(root, 10)).toMatchObject({
 		type: 'text',
-		value: 'hello',
+		value: 'foo',
 	});
 });
 

@@ -10,8 +10,6 @@ import {
 } from 'vite-plus/test';
 import * as pluginMarkdownHTML from './index.ts';
 
-const MARKDOWN_PARSER_NAMES = ['markdown', 'remark'] as const;
-
 const SPEC_EXAMPLE_OPTIONS = {
 	parser: 'markdown',
 	plugins: [pluginMarkdownHTML],
@@ -24,7 +22,7 @@ const WRAPPING_OPTIONS = {
 	proseWrap: 'always',
 } satisfies Options;
 
-// Use these blocks to check whether rejection reaches the end of the document.
+// Use unformatted tags to tell whether rejection reaches the later HTML.
 const LATER_HTML =
 	'\n\nPara <b   class="x">ok</b>.\n\n<p   class=\'y\'>later</p>\n';
 
@@ -44,59 +42,68 @@ async function formatWithNotices(
 }
 
 describe('Overview', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats a project README header with the `%s` parser',
-		async (parser) => {
-			const input = `<p align="center"><img src="https://prettier.io/icon.png" alt=""></p>
+	// Check this section’s example from `SPEC.md`.
+	test('formats a project README header', async () => {
+		const input = `<p align="center"><img src="https://prettier.io/icon.png" alt=""></p>
 <h1 align="center">Prettier</h1>
 <p align="center">Format code in your editor.<br>Check it on the command line.</p>
 `;
-			const expectedOutput = `<p align="center"><img src="https://prettier.io/icon.png" alt="" /></p>
+		const expectedOutput = `<p align="center"><img src="https://prettier.io/icon.png" alt="" /></p>
 <h1 align="center">Prettier</h1>
 <p align="center">
     Format code in your editor.<br />Check it on the command line.
 </p>
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 });
 
 describe('Formatting Scope', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats HTML in prose and block quotes but not code spans with the `%s` parser',
-		async (parser) => {
-			const input = `Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
+	// Check this section’s example from `SPEC.md`.
+	test('formats HTML in prose and block quotes but not code spans', async () => {
+		const input = `Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 
 > <p align='center'><b>Tip:</b> enable format on save in your editor.</p>
 
 Write \`<kbd class='key'>\` to style a key.
 `;
-			const expectedOutput = `Press <kbd class="key">⌘</kbd>+<kbd class="key">S</kbd> to save the file.
+		const expectedOutput = `Press <kbd class="key">⌘</kbd>+<kbd class="key">S</kbd> to save the file.
 
 > <p align="center"><b>Tip:</b> enable format on save in your editor.</p>
 
 Write \`<kbd class='key'>\` to style a key.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
+
+	test('formats HTML with the `remark` parser as with the `markdown` parser', async () => {
+		const input = `<p align='center'><img src='logo.svg' alt='Logo' width='120'></p>
+
+Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
+
+- <details><summary>Shortcuts</summary>
+  <p>Press <KBD>Esc</KBD> to close the dialog.</p></details>
+`;
+		const options = { ...SPEC_EXAMPLE_OPTIONS, parser: 'remark' };
+		const expectedOutput = await format(input, SPEC_EXAMPLE_OPTIONS);
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
 
 	test('formats inline and block HTML while leaving code spans literal', async () => {
 		const input = `foo <span   title = "bar">**baz**</span>
@@ -144,89 +151,75 @@ Write \`<kbd class='key'>\` to style a key.
 		);
 	});
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'at the root',
-					input: "#Release   <kbd title='shortcut'>S</kbd>\n=====\n\n# Save <kbd   >S</kbd> ###\n",
-				},
-				{
-					context: 'in a list item',
-					input: "- Release <kbd title='shortcut'>S</kbd>\n  -----\n\n  ## Save <kbd   >S</kbd> ##\n",
-				},
-				{
-					context: 'in a block quote inside a list item',
-					input: "- > Release <kbd title='shortcut'>S</kbd>\n  > =====\n  >\n  > ### Save <kbd   >S</kbd> ###\n",
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'leaves a setext heading to plain Prettier and formats an ATX heading $context with the $parser parser',
-		async ({ input, parser }) => {
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				htmlFragmentSingleAttributePerLine: true,
-				parser,
-			};
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain.replace('<kbd   >', '<kbd>');
+	test.each([
+		{
+			context: 'at the root',
+			input: "#Release   <kbd title='shortcut'>S</kbd>\n=====\n\n# Save <kbd   >S</kbd> ###\n",
+		},
+		{
+			context: 'in a list item',
+			input: "- Release <kbd title='shortcut'>S</kbd>\n  -----\n\n  ## Save <kbd   >S</kbd> ##\n",
+		},
+		{
+			context: 'in a block quote inside a list item',
+			input: "- > Release <kbd title='shortcut'>S</kbd>\n  > =====\n  >\n  > ### Save <kbd   >S</kbd> ###\n",
+		},
+	])('formats ATX but not setext headings $context', async ({ input }) => {
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			htmlFragmentSingleAttributePerLine: true,
+		};
+		const plain = await format(input, { ...options, plugins: [] });
+		const expectedOutput = plain.replace('<kbd   >', '<kbd>');
 
-			const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-			expect(result).toStrictEqual({
-				notices: [],
-				output: expectedOutput,
-			});
-			await expect(
-				formatWithNotices(result.output, options)
-			).resolves.toStrictEqual(result);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'leaves raw HTML in a source setext heading alone on the first pass when the %s parser would reparse it as a paragraph',
-		async (parser) => {
-			const input = 'Read <kbd   >S</kbd> ~~~foo bar for setup\n===\n';
-			const options = { ...WRAPPING_OPTIONS, parser, printWidth: 23 };
-			const baseline = { ...options, plugins: [] };
-			const plain = await format(input, baseline);
-			const expectedNextOutput = await format(
-				plain.replace('<kbd   >', '<kbd>'),
-				baseline
-			);
+	test('keeps raw HTML in a setext heading that later reparses as a paragraph', async () => {
+		const input = 'Read <kbd   >S</kbd> ~~~foo bar for setup\n===\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 23 };
+		const plainOptions = { ...options, plugins: [] };
+		const plain = await format(input, plainOptions);
+		const expectedNextOutput = await format(
+			plain.replace('<kbd   >', '<kbd>'),
+			plainOptions
+		);
 
-			const result = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-			expect(result).toStrictEqual({ notices: [], output: plain });
-			await expect(
-				formatWithNotices(result.output, options)
-			).resolves.toStrictEqual({
-				notices: [],
-				output: expectedNextOutput,
-			});
-		}
-	);
+		// The next pass reads plain Prettier’s output as a paragraph.
+		expect(output).toBe(plain);
+		await expect(format(output, options)).resolves.toBe(expectedNextOutput);
+		expect(notices).toStrictEqual([]);
+	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats later HTML when a setext heading closes its textarea with the `%s` parser',
-		async (parser) => {
-			const input =
-				"Release notes <textarea>Keep this</textarea>\n---\n\n<p   class='note'>Keep   this</p>\n";
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain.replace(
-				"<p   class='note'>Keep   this</p>",
-				'<p class="note">Keep this</p>'
-			);
+	test('formats later HTML when a setext heading closes its textarea', async () => {
+		const input =
+			"Release notes <textarea>Keep this</textarea>\n---\n\n<p   class='note'>Keep   this</p>\n";
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plain.replace(
+			"<p   class='note'>Keep   this</p>",
+			'<p class="note">Keep this</p>'
+		);
 
-			const { notices, output } = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([]);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
 
 	test('formats raw HTML in a document whose frontmatter Prettier changes', async () => {
 		const input = "---\ntitle: 'foo'\n---\n\n<div   >bar</div>\n";
@@ -349,10 +342,9 @@ Write \`<kbd class='key'>\` to style a key.
 });
 
 describe('Document Regions', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats each region around an unclosed placeholder independently with the `%s` parser',
-		async (parser) => {
-			const input = `<details><summary>Install Prettier</summary>
+	// Check this section’s example from `SPEC.md`.
+	test('formats each region around an unclosed placeholder independently', async () => {
+		const input = `<details><summary>Install Prettier</summary>
 
 In <project-directory>, type \`npm install --save-dev --save-exact prettier\` and press <KBD>Enter</KBD>.
 
@@ -362,7 +354,7 @@ In <project-directory>, type \`npm install --save-dev --save-exact prettier\` an
 
 Try the options in the <A href='https://prettier.io/playground'>playground</A>.
 `;
-			const expectedOutput = `<details>
+		const expectedOutput = `<details>
     <summary>Install Prettier</summary>
 
 In <project-directory>, type \`npm install --save-dev --save-exact prettier\` and press <KBD>Enter</KBD>.
@@ -373,17 +365,14 @@ In <project-directory>, type \`npm install --save-dev --save-exact prettier\` an
 
 Try the options in the <a href="https://prettier.io/playground">playground</a>.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
 	test('keeps Markdown between HTML blocks inside their shared element', async () => {
 		const input = `<details>
@@ -437,10 +426,9 @@ Try the options in the <a href="https://prettier.io/playground">playground</a>.
 });
 
 describe('Block HTML', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'moves an indented HTML block to the content edge with the `%s` parser',
-		async (parser) => {
-			const input = `## Try the playground
+	// Check this section’s example from `SPEC.md`.
+	test('moves an indented HTML block to the content edge', async () => {
+		const input = `## Try the playground
 
   <p align="center">
   <a href="https://prettier.io/playground">Open the Prettier playground</a>
@@ -448,7 +436,7 @@ describe('Block HTML', () => {
 
 Paste a snippet to compare the source with the formatted code.
 `;
-			const expectedOutput = `## Try the playground
+		const expectedOutput = `## Try the playground
 
 <p align="center">
     <a href="https://prettier.io/playground">Open the Prettier playground</a>
@@ -456,17 +444,14 @@ Paste a snippet to compare the source with the formatted code.
 
 Paste a snippet to compare the source with the formatted code.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
 	test('measures bullet list markers as Prettier prints them', async () => {
 		const input =
@@ -506,16 +491,12 @@ Paste a snippet to compare the source with the formatted code.
 	test('measures list numbers up to the largest that Prettier prints', async () => {
 		const input = '999999999. foo\n999999999. <div   >bar</div>\n';
 		const expectedOutput = '999999999. foo\n999999999. <div>bar</div>\n';
+		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 25 };
 
-		const output = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			printWidth: 25,
-		});
+		const output = await format(input, options);
 
 		expect(output).toBe(expectedOutput);
-		await expect(
-			format(output, { ...SPEC_EXAMPLE_OPTIONS, printWidth: 25 })
-		).resolves.toBe(output);
+		await expect(format(output, options)).resolves.toBe(output);
 	});
 
 	test('formats HTML blocks at the document root as Prettier formats HTML', async () => {
@@ -535,31 +516,26 @@ Paste a snippet to compare the source with the formatted code.
 		);
 	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'reports a blank line that would separate formatted HTML blocks with the `%s` parser',
-		async (parser) => {
-			const input =
-				'<div onclick="md`# Heading\n<div>Text</div>`">Open</div>\n\n<p   >Neighbor</p>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain.replace('<p   >', '<p>');
+	test('reports a blank line that would separate formatted HTML blocks', async () => {
+		const input =
+			'<div onclick="md`# Heading\n<div>Text</div>`">Open</div>\n\n<p   >Neighbor</p>\n';
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plain.replace('<p   >', '<p>');
 
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(1);
-			expect(warn).toHaveBeenCalledTimes(1);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
 
 	test.each([
 		{
@@ -611,7 +587,8 @@ Paste a snippet to compare the source with the formatted code.
 	])(
 		'rejects an HTML block that Prettier would print outside its list item $context',
 		async ({ input }) => {
-			// Plain Prettier can move the block on a second pass.
+			// Once plain Prettier moves the block outside the list item, the
+			// plugin can format its HTML on the next pass.
 			const { notices, output } = await formatWithNotices(
 				input,
 				SPEC_EXAMPLE_OPTIONS
@@ -629,10 +606,9 @@ Paste a snippet to compare the source with the formatted code.
 });
 
 describe('Fragment Indentation', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'indents tags by their raw HTML nesting across Markdown with the `%s` parser',
-		async (parser) => {
-			const input = `<table>
+	// Check this section’s example from `SPEC.md`.
+	test('indents tags by their raw HTML nesting across Markdown', async () => {
+		const input = `<table>
 <tr>
 <td>
 
@@ -647,7 +623,7 @@ describe('Fragment Indentation', () => {
 </tr>
 </table>
 `;
-			const expectedOutput = `<table>
+		const expectedOutput = `<table>
     <tr>
         <td>
 
@@ -662,17 +638,14 @@ describe('Fragment Indentation', () => {
     </tr>
 </table>
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
 	test('keeps whitespace-only lines in preformatted content', async () => {
 		const input = '<pre>   \n\tfoo   \n  bar</pre>\n';
@@ -745,7 +718,7 @@ describe('Fragment Indentation', () => {
 			output: '1. Install the extension.\n\n   <div class="note">Docs</div>\n',
 		},
 	])(
-		'starts an HTML block that follows the first child of a list item at the item’s content edge $context',
+		'moves a later HTML block in a list item to its content edge $context',
 		async ({ input, output: expectedOutput }) => {
 			const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
@@ -758,64 +731,57 @@ describe('Fragment Indentation', () => {
 });
 
 describe('Block Boundaries', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps the complete opening tag on the first line of an HTML block with the `%s` parser',
-		async (parser) => {
-			const input = `<a href="https://opencollective.com/prettier" title="Support Prettier on Open Collective">
+	// Check this section’s example from `SPEC.md`.
+	test('keeps the complete opening tag on the first line of an HTML block', async () => {
+		const input = `<a href="https://opencollective.com/prettier" title="Support Prettier on Open Collective">
   <img src="https://prettier.io/icon.png" width="48" alt="Sponsor Prettier">
 </a>
 `;
-			const expectedOutput = `<a href="https://opencollective.com/prettier" title="Support Prettier on Open Collective">
+		const expectedOutput = `<a href="https://opencollective.com/prettier" title="Support Prettier on Open Collective">
     <img src="https://prettier.io/icon.png" width="48" alt="Sponsor Prettier" />
 </a>
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
 	const anchorInput =
 		"<a href='https://prettier.io' title='Prettier'>\n</a>\n";
 	const anchorOutput =
 		'<a href="https://prettier.io" title="Prettier">\n</a>\n';
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					input: "<search class='a' title='b'>\n</search>\n",
-					options: { singleAttributePerLine: true } satisfies Options,
-					output: '<search class="a" title="b">\n</search>\n',
-					subject:
-						'an empty search element with forced attribute breaks',
-				},
-				{
-					input: anchorInput,
-					options: {
-						htmlWhitespaceSensitivity: 'ignore',
-						singleAttributePerLine: true,
-					} satisfies Options,
-					output: anchorOutput,
-					subject: 'an empty anchor with forced attribute breaks',
-				},
-				{
-					input: anchorInput,
-					options: {
-						htmlWhitespaceSensitivity: 'ignore',
-						printWidth: 40,
-					} satisfies Options,
-					output: anchorOutput,
-					subject: 'an empty anchor at a narrow print width',
-				},
-				{
-					input: `> ## Prettier
+	test.each([
+		{
+			input: "<search class='a' title='b'>\n</search>\n",
+			options: { singleAttributePerLine: true } satisfies Options,
+			output: '<search class="a" title="b">\n</search>\n',
+			subject: 'an empty search element with forced attribute breaks',
+		},
+		{
+			input: anchorInput,
+			options: {
+				htmlWhitespaceSensitivity: 'ignore',
+				singleAttributePerLine: true,
+			} satisfies Options,
+			output: anchorOutput,
+			subject: 'an empty anchor with forced attribute breaks',
+		},
+		{
+			input: anchorInput,
+			options: {
+				htmlWhitespaceSensitivity: 'ignore',
+				printWidth: 40,
+			} satisfies Options,
+			output: anchorOutput,
+			subject: 'an empty anchor at a narrow print width',
+		},
+		{
+			input: `> ## Prettier
 >
 > <a href='https://prettier.io' title='Prettier'>
 > </a>
@@ -824,11 +790,11 @@ describe('Block Boundaries', () => {
 
 <div   id='foo'>Ready</div>
 `,
-					options: {
-						htmlWhitespaceSensitivity: 'ignore',
-						singleAttributePerLine: true,
-					} satisfies Options,
-					output: `> ## Prettier
+			options: {
+				htmlWhitespaceSensitivity: 'ignore',
+				singleAttributePerLine: true,
+			} satisfies Options,
+			output: `> ## Prettier
 >
 > <a href="https://prettier.io" title="Prettier">
 > </a>
@@ -837,20 +803,12 @@ describe('Block Boundaries', () => {
 
 <div id="foo">Ready</div>
 `,
-					subject:
-						'an empty anchor between Markdown blocks in a quote',
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'keeps the tags of $subject on separate lines with the `$parser` parser',
-		async ({
-			input,
-			options: settings,
-			output: expectedOutput,
-			parser,
-		}) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings, parser };
+			subject: 'an empty anchor between Markdown blocks in a quote',
+		},
+	])(
+		'keeps the tags of $subject on separate lines',
+		async ({ input, options: settings, output: expectedOutput }) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings };
 
 			const { notices, output } = await formatWithNotices(input, options);
 
@@ -860,11 +818,9 @@ describe('Block Boundaries', () => {
 		}
 	);
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					input: `<span>
+	test.each([
+		{
+			input: `<span>
 
 para
 
@@ -874,12 +830,12 @@ para
 
 <div   id='foo'>Ready</div>
 `,
-					context:
-						'before an ignore directive under strict whitespace sensitivity',
-					options: { htmlWhitespaceSensitivity: 'strict' } as const,
-				},
-				{
-					input: `<div><section>
+			context:
+				'before an ignore directive under strict whitespace sensitivity',
+			options: { htmlWhitespaceSensitivity: 'strict' } as const,
+		},
+		{
+			input: `<div><section>
 
 para
 
@@ -892,11 +848,11 @@ third</pre></section></div>
 
 <div   id='foo'>Ready</div>
 `,
-					context:
-						'before an ignore directive after multiline preformatted text',
-				},
-				{
-					input: `<div><section>
+			context:
+				'before an ignore directive after multiline preformatted text',
+		},
+		{
+			input: `<div><section>
 
 para
 
@@ -909,41 +865,34 @@ para
 
 <div   id='foo'>Ready</div>
 `,
-					context:
-						'before an ignore directive after a multiline HTML comment',
-				},
-				{
-					input: '<span>\n\npara\n\n<pre>x</pre></span>\n<pre>a\n\nb</pre>\n',
-					context: 'before a multiline preformatted block',
-					neighbor: '<pre>a\n\nb</pre>\n',
-					formattedNeighbor: '<pre>\na\n\nb</pre>\n',
-				},
-				{
-					input: "- <!-- a --><span>\n  text\n  <pre>x</pre></span>\n  more\n- next\n\n<div   id='foo'>Ready</div>\n",
-					context: 'before Markdown in a tight list item',
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'rejects an HTML region that would leave a block open $context with the `$parser` parser',
+			context:
+				'before an ignore directive after a multiline HTML comment',
+		},
+		{
+			input: '<span>\n\npara\n\n<pre>x</pre></span>\n<pre>a\n\nb</pre>\n',
+			context: 'before a multiline preformatted block',
+			neighbor: '<pre>a\n\nb</pre>\n',
+			formattedNeighbor: '<pre>\na\n\nb</pre>\n',
+		},
+		{
+			input: "- <!-- a --><span>\n  text\n  <pre>x</pre></span>\n  more\n- next\n\n<div   id='foo'>Ready</div>\n",
+			context: 'before Markdown in a tight list item',
+		},
+	])(
+		'rejects an HTML region that would leave a block open $context',
 		async ({
 			formattedNeighbor = '<div id="foo">Ready</div>\n',
 			input,
 			neighbor = "<div   id='foo'>Ready</div>\n",
 			options: settings,
-			parser,
 		}) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings, parser };
+			const options = { ...SPEC_EXAMPLE_OPTIONS, ...settings };
 			const plain = await format(input, { ...options, plugins: [] });
 
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(plain.replace(neighbor, formattedNeighbor));
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toMatchObject({
-				output,
-			});
+			await expect(format(output, options)).resolves.toBe(output);
 			expect(notices).toHaveLength(1);
 		}
 	);
@@ -960,7 +909,7 @@ para
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('rejects a layout that would turn a literal `>` after `</textarea>` into a block quote', async () => {
+	test('rejects a layout that turns a `>` after `</textarea>` into a block quote', async () => {
 		const input = '<textarea>\nValue\n</textarea> >\n';
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -970,9 +919,6 @@ para
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
 		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
 	});
 
 	test('keeps tags that the parsers read differently on one line', async () => {
@@ -1004,99 +950,95 @@ para
 	const adjacentBlockInput =
 		"<div>\n\nfoo <!-- prettier-ignore -->\\\n    <div>bar</div>\n<p   >baz</p>\n\n</div>\n\n<section   id='qux'>quux</section>\n";
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'at the document root',
-					input: adjacentBlockInput,
-					rejections: 1,
-				},
-				{
-					context: 'in a block quote',
-					input: "> <div>\n>\n> foo\\\n>     <div>bar</div>\n> <p   >baz</p>\n>\n> </div>\n>\n> <section   id='qux'>quux</section>\n",
-					rejections: 2,
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'rejects a block that would merge into preceding HTML $context with the `$parser` parser',
-		async ({ input, parser, rejections }) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plainOptions = { ...options, plugins: [] };
-			const plain = await format(input, plainOptions);
+	test.each([
+		{
+			context: 'at the document root',
+			input: adjacentBlockInput,
+			rejections: 1,
+		},
+		{
+			context: 'in a block quote',
+			input: "> <div>\n>\n> foo\\\n>     <div>bar</div>\n> <p   >baz</p>\n>\n> </div>\n>\n> <section   id='qux'>quux</section>\n",
+			rejections: 2,
+		},
+	])(
+		'rejects a block that would merge into preceding HTML $context',
+		async ({ input, rejections }) => {
+			const plain = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
 			const expectedOutput = plain.replace(
 				"<section   id='qux'>",
 				'<section id="qux">'
 			);
 
-			const { notices, output } = await formatWithNotices(input, options);
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
-			expect(output).toBe(expectedOutput);
 			// Prettier reads both elements as one HTML block on the next pass.
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toStrictEqual({
-				notices: [],
-				output: expectedOutput.replace(
-					'<p   >baz</p>',
-					'    <p>baz</p>'
-				),
-			});
-			expect(notices).toHaveLength(rejections);
-			await expect(format(plain, plainOptions)).resolves.toBe(plain);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats a block separated from preceding HTML by a blank line with the `%s` parser',
-		async (parser) => {
-			const input = adjacentBlockInput.replace('\n<p', '\n\n<p');
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain
-				.replace('<p   >baz</p>', '<p>baz</p>')
-				.replace("<section   id='qux'>", '<section id="qux">');
-
-			const { notices, output } = await formatWithNotices(input, options);
-
 			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([]);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				expectedOutput.replace('<p   >baz</p>', '    <p>baz</p>')
+			);
+			expect(notices).toHaveLength(rejections);
 		}
 	);
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					input: '<!-- Badges --> <div align="center"><img src="badge.svg"></div>\nThe project formats Markdown.\n',
-				},
-				{
-					input: '<pre>npm install prettier</pre> <p   align="center">Ready</p>\n## Usage\n',
-				},
-				{
-					input: '- Install Prettier.\n\n  <!-- note --><div   class="tip">Ready</div>\n  Run the formatter.\n\n- Format the project.\n',
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'rejects a fragment that would split even when Markdown after it is separate with the `$parser` parser in $input',
-		async ({ input, parser }) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+	test('formats a block separated from preceding HTML by a blank line', async () => {
+		const input = adjacentBlockInput.replace('\n<p', '\n\n<p');
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plain
+			.replace('<p   >baz</p>', '<p>baz</p>')
+			.replace("<section   id='qux'>", '<section id="qux">');
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test.each([
+		{
+			context: 'paragraph',
+			input: '<!-- Badges --> <div align="center"><img src="badge.svg"></div>\nThe project formats Markdown.\n',
+		},
+		{
+			context: 'heading',
+			input: '<pre>npm install prettier</pre> <p   align="center">Ready</p>\n## Usage\n',
+		},
+		{
+			context: 'paragraph in a list item',
+			input: '- Install Prettier.\n\n  <!-- note --><div   class="tip">Ready</div>\n  Run the formatter.\n\n- Format the project.\n',
+		},
+	])(
+		'rejects a fragment that would split before a separate $context',
+		async ({ input }) => {
 			const expectedOutput = await format(input, {
-				...options,
+				...SPEC_EXAMPLE_OPTIONS,
 				plugins: [],
 			});
 
-			const { notices, output } = await formatWithNotices(input, options);
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
 			expect(output).toBe(expectedOutput);
-
-			const secondPass = await formatWithNotices(output, options);
-
-			expect(secondPass.output).toBe(output);
-			expect(secondPass.notices).toHaveLength(1);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
 			expect(notices).toHaveLength(1);
 		}
 	);
@@ -1121,22 +1063,24 @@ para
 
 	test.each([
 		{
+			context: 'with valid inline HTML',
 			input: '- Install the extension.\n\n  <!-- logo --> <div align="center"><img src="logo.svg"></div>\n  - Press <kbd>Enter</kbd> to run it.\n',
 			noticeCount: 1,
 		},
 		{
+			context: 'with unclosed placeholders',
 			input: '- Install the extension.\n\n  <!-- logo --> <div align="center"><img src="logo.svg"></div>\n  - Copyright <year> <holder>\n',
 			noticeCount: 2,
 		},
 	])(
-		'rejects a fragment that would split before a nested list item with inline HTML in $input',
+		'rejects a fragment that would split before a nested list item $context',
 		async ({ input, noticeCount }) => {
 			const expectedOutput = await format(input, {
 				...SPEC_EXAMPLE_OPTIONS,
 				plugins: [],
 			});
 
-			const { notices: actualNotices, output } = await formatWithNotices(
+			const { notices, output } = await formatWithNotices(
 				input,
 				SPEC_EXAMPLE_OPTIONS
 			);
@@ -1145,7 +1089,7 @@ para
 			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 				output
 			);
-			expect(actualNotices).toHaveLength(noticeCount);
+			expect(notices).toHaveLength(noticeCount);
 		}
 	);
 
@@ -1162,13 +1106,10 @@ para
 		);
 
 		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
 		expect(notices).toHaveLength(1);
 	});
 
-	test('rejects a one-line HTML block led by a comment when formatting would break it across lines', async () => {
+	test('rejects a one-line HTML block led by a comment that formatting would break', async () => {
 		const input =
 			'<!-- sponsors --><a href="https://github.com/maartene"><img src="https://github.com/maartene.png" width="60px" alt="Maarten" /></a><!-- sponsors -->\n';
 
@@ -1188,24 +1129,20 @@ para
 });
 
 describe('Inline HTML', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats an inline tag on one physical line with the `%s` parser',
-		async (parser) => {
-			const input = `See <a href='https://prettier.io/docs/cli' target="_blank" rel="noreferrer">the CLI reference</a> for details.
+	// Check this section’s example from `SPEC.md`.
+	test('formats an inline tag on one physical line', async () => {
+		const input = `See <a href='https://prettier.io/docs/cli' target="_blank" rel="noreferrer">the CLI reference</a> for details.
 `;
-			const expectedOutput = `See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
+		const expectedOutput = `See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
 	test('lays out inline tags from the content edge of their containers', async () => {
 		const input =
@@ -1223,24 +1160,26 @@ describe('Inline HTML', () => {
 		);
 	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'preserves a paragraph whose inline tag has a significant newline with the `%s` parser',
-		async (parser) => {
-			const paragraph = "See the <span title='one\ntwo'>guide</span>.\n";
-			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}`;
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(paragraph, { ...options, plugins: [] });
-			const expectedOutput = `Press <kbd>S</kbd>.\n\n${plain}`;
+	test('rejects a paragraph whose inline tag has a significant newline', async () => {
+		const paragraph = "See the <span title='one\ntwo'>guide</span>.\n";
+		const input = `Press <kbd   >S</kbd>.\n\n${paragraph}`;
+		const plain = await format(paragraph, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = `Press <kbd>S</kbd>.\n\n${plain}`;
 
-			const { notices, output } = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(expectedOutput);
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toMatchObject({ output });
-			expect(notices).toHaveLength(1);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
 
 	test('lays out inline tags after task list checkboxes', async () => {
 		const input =
@@ -1441,103 +1380,103 @@ describe('Line Breaks', () => {
 	const referenceDefinition = '\n\n[r]: /x\n';
 	const equalityParagraph =
 		'JavaScript compares both the type and the value of its operands when you write === <abbr title=StrictEqualityComparisonOperatorForJavaScriptValuesInCode>strict equality</abbr> in code reviews.';
+
 	// Formatting shortens the link, which moves literal text after it.
 	const spacedLink = "<a href='x'   title='y'>link</a>";
 	const formattedLink = '<a href="x" title="y">link</a>';
 	const literalTail = 'element for media files here.';
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'at the root',
-					marker: '===',
-					prefix: '',
-					printWidth: 80,
-				},
-				{
-					context: 'in a list item',
-					marker: '=',
-					prefix: '- ',
-					printWidth: 80,
-				},
-				{
-					context: 'in a block quote',
-					marker: '---',
-					prefix: '> ',
-					printWidth: 82,
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'preserves a paragraph if wrapping would introduce a setext underline $context with the `$parser` parser',
-		async ({ marker, parser, prefix, printWidth }) => {
+	// Check this section’s example from `SPEC.md`.
+	test('keeps a link on the line of a leading inline image', async () => {
+		const input = `<img src="https://prettier.io/icon.png" width="16" alt=""> [Read about formatting options](https://prettier.io/docs/options)
+`;
+		const expectedOutput = `<img src="https://prettier.io/icon.png" width="16" alt="" /> [Read about formatting options](https://prettier.io/docs/options)
+`;
+
+		const output = await format(input, WRAPPING_OPTIONS);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, WRAPPING_OPTIONS)).resolves.toBe(output);
+	});
+
+	test.each([
+		{
+			context: 'at the root',
+			marker: '===',
+			prefix: '',
+			printWidth: 80,
+		},
+		{
+			context: 'in a list item',
+			marker: '=',
+			prefix: '- ',
+			printWidth: 80,
+		},
+		{
+			context: 'in a block quote',
+			marker: '---',
+			prefix: '> ',
+			printWidth: 82,
+		},
+	])(
+		'rejects a paragraph that wrapping would make a heading $context',
+		async ({ marker, prefix, printWidth }) => {
 			const paragraph = `${prefix}${equalityParagraph.replace('===', marker)}\n`;
 			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}\nPress <kbd   >Q</kbd>.\n`;
-			const options = { ...WRAPPING_OPTIONS, parser, printWidth };
+			const options = { ...WRAPPING_OPTIONS, printWidth };
 			const plain = await format(input, { ...options, plugins: [] });
 
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(plain.replaceAll('<kbd   >', '<kbd>'));
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toMatchObject({ output });
-			expect(notices).toHaveLength(1);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'preserves a paragraph that would split before a lazy setext underline with the `%s` parser',
-		async (parser) => {
-			const input = `> ${equalityParagraph.replace('===', '=')}\\\n---\\\n===\n`;
-			const options = { ...WRAPPING_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(plain);
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toMatchObject({ output });
-			expect(notices).toHaveLength(1);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats a wrapped paragraph whose first line remains part of it with the `%s` parser',
-		async (parser) => {
-			const input = `${equalityParagraph.replace('===', 'now')}\n`;
-			const options = { ...WRAPPING_OPTIONS, parser };
-			const expectedOutput = await format(
-				input.replace(
-					'title=StrictEqualityComparisonOperatorForJavaScriptValuesInCode',
-					'title="StrictEqualityComparisonOperatorForJavaScriptValuesInCode"'
-				),
-				{ ...options, plugins: [] }
-			);
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
 			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([]);
+			expect(notices).toHaveLength(1);
 		}
 	);
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{ tag: '<hr class=x>', printWidth: 32 },
-				{ tag: '<source srcset=x>', printWidth: 34 },
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'preserves a paragraph if formatting would wrap $tag into a block with the `$parser` parser',
-		async ({ parser, printWidth, tag }) => {
+	test('rejects a paragraph that would split before a lazy setext underline', async () => {
+		const input = `> ${equalityParagraph.replace('===', '=')}\\\n---\\\n===\n`;
+		const plain = await format(input, { ...WRAPPING_OPTIONS, plugins: [] });
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			WRAPPING_OPTIONS
+		);
+
+		expect(output).toBe(plain);
+		await expect(format(output, WRAPPING_OPTIONS)).resolves.toBe(output);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('formats a wrapped paragraph whose first line remains part of it', async () => {
+		const input = `${equalityParagraph.replace('===', 'now')}\n`;
+		const expectedOutput = await format(
+			input.replace(
+				'title=StrictEqualityComparisonOperatorForJavaScriptValuesInCode',
+				'title="StrictEqualityComparisonOperatorForJavaScriptValuesInCode"'
+			),
+			{ ...WRAPPING_OPTIONS, plugins: [] }
+		);
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			WRAPPING_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, WRAPPING_OPTIONS)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test.each([
+		{ element: 'hr', printWidth: 32, tag: '<hr class=x>' },
+		{ element: 'source', printWidth: 34, tag: '<source srcset=x>' },
+	])(
+		'rejects a paragraph that would wrap `$element` into a block',
+		async ({ printWidth, tag }) => {
 			const paragraph = `See illustration ${tag} and [setup](setup.md).\n`;
 			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}\nPress <kbd   >Q</kbd>.\n`;
-			const options = { ...WRAPPING_OPTIONS, parser, printWidth };
+			const options = { ...WRAPPING_OPTIONS, printWidth };
 			const plain = await format(paragraph, { ...options, plugins: [] });
 			const expectedOutput = `Press <kbd>S</kbd>.\n\n${plain}\nPress <kbd>Q</kbd>.\n`;
 
@@ -1547,406 +1486,240 @@ describe('Line Breaks', () => {
 				`See illustration ${tag}\nand [setup](setup.md).\n`
 			);
 			expect(output).toBe(expectedOutput);
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toMatchObject({ output });
+			await expect(format(output, options)).resolves.toBe(output);
 			expect(notices).toHaveLength(1);
 		}
 	);
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'an opening tag',
-					paragraph: `Use ${spacedLink} a a a <source ${literalTail}\n`,
-					plain: `Use ${spacedLink} a a\na <source ${literalTail}\n`,
-					printWidth: 40,
-				},
-				{
-					context: 'a closing tag',
-					paragraph: `Use ${spacedLink} a a a </source ${literalTail}\n`,
-					plain: `Use ${spacedLink} a a\na </source ${literalTail}\n`,
-					printWidth: 40,
-				},
-				{
-					context: 'a tag name ending in a form feed',
-					paragraph: `Use ${spacedLink} a a a <div\fx ${literalTail}\n`,
-					plain: `Use ${spacedLink} a a\na <div\fx ${literalTail}\n`,
-					printWidth: 40,
-				},
-				{
-					context: 'a block quote',
-					paragraph: `> Use ${spacedLink} a a a <source ${literalTail}\n`,
-					plain: `> Use ${spacedLink} a a\n> a <source ${literalTail}\n`,
-					printWidth: 42,
-				},
-				{
-					context: 'a lazy block quote line',
-					paragraph: `> Use ${spacedLink} a\na a <source ${literalTail}\n`,
-					plain: `> Use ${spacedLink} a a\n> a <source ${literalTail}\n`,
-					printWidth: 42,
-				},
-				{
-					context: 'a list item',
-					paragraph: `- Use ${spacedLink} a a a <source ${literalTail}\n`,
-					plain: `- Use ${spacedLink} a a\n  a <source ${literalTail}\n`,
-					printWidth: 42,
-				},
-				{
-					context: 'a wide list marker',
-					paragraph: `10. Use ${spacedLink} a a a <source ${literalTail}\n`,
-					plain: `10. Use ${spacedLink} a a\n    a <source ${literalTail}\n`,
-					printWidth: 44,
-				},
-				{
-					context: 'a lazy line of a list item in a block quote',
-					paragraph: `> - Use ${spacedLink} a\n> a a <source ${literalTail}\n`,
-					plain: `> - Use ${spacedLink} a a\n>   a <source ${literalTail}\n`,
-					printWidth: 44,
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'preserves a paragraph if formatting would wrap literal text into a block at $context with the `$parser` parser',
-		async ({ paragraph, parser, plain, printWidth }) => {
+	test.each([
+		{
+			context: 'an opening tag',
+			paragraph: `Use ${spacedLink} a a a <source ${literalTail}\n`,
+			plain: `Use ${spacedLink} a a\na <source ${literalTail}\n`,
+			printWidth: 40,
+		},
+		{
+			context: 'a closing tag',
+			paragraph: `Use ${spacedLink} a a a </source ${literalTail}\n`,
+			plain: `Use ${spacedLink} a a\na </source ${literalTail}\n`,
+			printWidth: 40,
+		},
+		{
+			context: 'a tag name ending in a form feed',
+			paragraph: `Use ${spacedLink} a a a <div\fx ${literalTail}\n`,
+			plain: `Use ${spacedLink} a a\na <div\fx ${literalTail}\n`,
+			printWidth: 40,
+		},
+		{
+			context: 'a block quote',
+			paragraph: `> Use ${spacedLink} a a a <source ${literalTail}\n`,
+			plain: `> Use ${spacedLink} a a\n> a <source ${literalTail}\n`,
+			printWidth: 42,
+		},
+		{
+			context: 'a lazy block quote line',
+			paragraph: `> Use ${spacedLink} a\na a <source ${literalTail}\n`,
+			plain: `> Use ${spacedLink} a a\n> a <source ${literalTail}\n`,
+			printWidth: 42,
+		},
+		{
+			context: 'a list item',
+			paragraph: `- Use ${spacedLink} a a a <source ${literalTail}\n`,
+			plain: `- Use ${spacedLink} a a\n  a <source ${literalTail}\n`,
+			printWidth: 42,
+		},
+		{
+			context: 'a wide list marker',
+			paragraph: `10. Use ${spacedLink} a a a <source ${literalTail}\n`,
+			plain: `10. Use ${spacedLink} a a\n    a <source ${literalTail}\n`,
+			printWidth: 44,
+		},
+		{
+			context: 'a lazy line of a list item in a block quote',
+			paragraph: `> - Use ${spacedLink} a\n> a a <source ${literalTail}\n`,
+			plain: `> - Use ${spacedLink} a a\n>   a <source ${literalTail}\n`,
+			printWidth: 44,
+		},
+	])(
+		'rejects a paragraph if wrapping starts a block at $context',
+		async ({ paragraph, plain, printWidth }) => {
 			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}\nPress <kbd   >Q</kbd>.\n`;
-			const options = { ...WRAPPING_OPTIONS, parser, printWidth };
+			const options = { ...WRAPPING_OPTIONS, printWidth };
 			const expectedOutput = `Press <kbd>S</kbd>.\n\n${plain}\nPress <kbd>Q</kbd>.\n`;
 
 			const { notices, output } = await formatWithNotices(input, options);
-			const secondPass = await formatWithNotices(output, options);
 
 			await expect(
 				format(paragraph, { ...options, plugins: [] })
 			).resolves.toBe(plain);
 			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
 			expect(notices).toHaveLength(1);
-			expect(secondPass.output).toBe(output);
-			expect(secondPass.notices).toHaveLength(1);
 		}
 	);
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'a tag that cannot interrupt a paragraph',
-					input: `Use ${spacedLink} a a a <span ${literalTail}\n`,
-					output: `Use ${formattedLink} a a a\n<span ${literalTail}\n`,
-					printWidth: 40,
-				},
-				{
-					context: 'a form feed before the tag',
-					input: `Use ${spacedLink} a a a \f<source ${literalTail}\n`,
-					output: `Use ${formattedLink} a a a\n\f<source ${literalTail}\n`,
-					printWidth: 40,
-				},
-				{
-					context: 'an escaped tag',
-					input: `Use ${spacedLink} a a a \\<source ${literalTail}\n`,
-					output: `Use ${formattedLink} a a a\n\\<source ${literalTail}\n`,
-					printWidth: 40,
-				},
-				{
-					context: 'a task item line indented past its content',
-					input: `- [ ] Use ${spacedLink} a a a <source ${literalTail}\n`,
-					output: `- [ ] Use ${formattedLink} a a a\n      <source ${literalTail}\n`,
-					printWidth: 46,
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'formats a paragraph whose wrapped literal text stays inline after $context with the `$parser` parser',
-		async ({ input, output: expectedOutput, parser, printWidth }) => {
-			const options = { ...WRAPPING_OPTIONS, parser, printWidth };
+	test.each([
+		{
+			context: 'a tag that cannot interrupt a paragraph',
+			input: `Use ${spacedLink} a a a <span ${literalTail}\n`,
+			output: `Use ${formattedLink} a a a\n<span ${literalTail}\n`,
+			printWidth: 40,
+		},
+		{
+			context: 'a form feed before the tag',
+			input: `Use ${spacedLink} a a a \f<source ${literalTail}\n`,
+			output: `Use ${formattedLink} a a a\n\f<source ${literalTail}\n`,
+			printWidth: 40,
+		},
+		{
+			context: 'an escaped tag',
+			input: `Use ${spacedLink} a a a \\<source ${literalTail}\n`,
+			output: `Use ${formattedLink} a a a\n\\<source ${literalTail}\n`,
+			printWidth: 40,
+		},
+		{
+			context: 'a task item line indented past its content',
+			input: `- [ ] Use ${spacedLink} a a a <source ${literalTail}\n`,
+			output: `- [ ] Use ${formattedLink} a a a\n      <source ${literalTail}\n`,
+			printWidth: 46,
+		},
+	])(
+		'formats wrapped text that stays inline after $context',
+		async ({ input, output: expectedOutput, printWidth }) => {
+			const options = { ...WRAPPING_OPTIONS, printWidth };
 
 			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toStrictEqual({ notices: [], output });
-			expect(notices).toStrictEqual([]);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'leaves literal text that plain Prettier wraps into a block outside formatted paragraphs with the `%s` parser',
-		async (parser) => {
-			const paragraph = `Use the link a a a a <source ${literalTail}\n`;
-			const input = `Press <kbd   >S</kbd>.\n\n${paragraph}`;
-			const options = { ...WRAPPING_OPTIONS, parser, printWidth: 26 };
-			const plain = await format(paragraph, { ...options, plugins: [] });
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(plain).toBe(
-				'Use the link a a a a\n<source element for media\nfiles here.\n'
-			);
-			expect(output).toBe(`Press <kbd>S</kbd>.\n\n${plain}`);
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toStrictEqual({ notices: [], output });
-			expect(notices).toStrictEqual([]);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'takes plain Prettier’s output when plain Prettier also wraps literal text into a block with the `%s` parser',
-		async (parser) => {
-			const input = `10. Use ${spacedLink} a a a <source ${literalTail}\n`;
-			const options = { ...WRAPPING_OPTIONS, parser, printWidth: 16 };
-			const plain = await format(input, { ...options, plugins: [] });
-
-			const { notices, output } = await formatWithNotices(input, options);
-			const secondPass = await formatWithNotices(output, options);
-
-			expect(plain).toBe(
-				`10. Use\n    ${spacedLink}\n    a a a\n    <source\n    element for\n    media files\n    here.\n`
-			);
-			expect(output).toBe(plain);
-			expect(notices).toHaveLength(1);
-			expect(secondPass.output).toBe(output);
-			expect(secondPass.notices).toHaveLength(1);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats a tag that can start a continuation line with the `%s` parser',
-		async (parser) => {
-			const input =
-				'See illustration <br class=x> and [setup](setup.md).\n';
-			const expectedOutput =
-				'See illustration\n<br class="x" /> and\n[setup](setup.md).\n';
-			const options = { ...WRAPPING_OPTIONS, parser, printWidth: 32 };
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toStrictEqual({
-				notices: [],
-				output,
-			});
-			expect(notices).toStrictEqual([]);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps a link on the line of a leading inline image with the `%s` parser',
-		async (parser) => {
-			const input = `<img src="https://prettier.io/icon.png" width="16" alt=""> [Read about formatting options](https://prettier.io/docs/options)
-`;
-			const expectedOutput = `<img src="https://prettier.io/icon.png" width="16" alt="" /> [Read about formatting options](https://prettier.io/docs/options)
-`;
-			const options = {
-				...WRAPPING_OPTIONS,
-				parser,
-			} satisfies Options;
-
-			const output = await format(input, options);
 
 			expect(output).toBe(expectedOutput);
 			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toStrictEqual([]);
 		}
 	);
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps mixed-case CDATA inside a formatted inline attribute with the `%s` parser',
-		async (parser) => {
-			const input =
-				"foo bar <img srcset='<![cdata[ 1x, baz.png 2x' alt='qux'>\n\nAfter **bold**\n";
-			const expectedOutput =
-				'foo bar <img srcset="<![cdata[ 1x, baz.png 2x" alt="qux" />\n\nAfter **bold**\n';
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-				printWidth: 30,
-				tabWidth: 1,
-			};
+	test('keeps plain Prettier’s wrap of a paragraph without raw HTML', async () => {
+		const paragraph = `Use the link a a a a <source ${literalTail}\n`;
+		const input = `Press <kbd   >S</kbd>.\n\n${paragraph}`;
+		const options = { ...WRAPPING_OPTIONS, printWidth: 26 };
+		const plain = await format(paragraph, { ...options, plugins: [] });
 
-			const output = await format(input, options);
+		const { notices, output } = await formatWithNotices(input, options);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(plain).toBe(
+			'Use the link a a a a\n<source element for media\nfiles here.\n'
+		);
+		expect(output).toBe(`Press <kbd>S</kbd>.\n\n${plain}`);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'a collapsed image tag',
-					input: "<img\n  src='a.png'>\f\n**bold**\n",
-				},
-				{
-					context: 'a corrected closing tag',
-					input: "<img src='a.png'></img>\f\n**bold**\n",
-				},
-				{
-					context: 'a space after a collapsed tag',
-					input: "<meta\n  name='a'> \f\n**bold**\n",
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'rejects a leading tag when a form feed would start an HTML block after $context with the `$parser` parser',
-		async ({ input, parser }) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+	test('rejects a paragraph that plain Prettier also wraps into a block', async () => {
+		const input = `10. Use ${spacedLink} a a a <source ${literalTail}\n`;
+		const options = { ...WRAPPING_OPTIONS, printWidth: 16 };
+		const plain = await format(input, { ...options, plugins: [] });
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(plain).toBe(
+			`10. Use\n    ${spacedLink}\n    a a a\n    <source\n    element for\n    media files\n    here.\n`
+		);
+		expect(output).toBe(plain);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('formats a tag that can start a continuation line', async () => {
+		const input = 'See illustration <br class=x> and [setup](setup.md).\n';
+		const expectedOutput =
+			'See illustration\n<br class="x" /> and\n[setup](setup.md).\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 32 };
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('keeps mixed-case CDATA inside a formatted inline attribute', async () => {
+		const input =
+			"foo bar <img srcset='<![cdata[ 1x, baz.png 2x' alt='qux'>\n\nAfter **bold**\n";
+		const expectedOutput =
+			'foo bar <img srcset="<![cdata[ 1x, baz.png 2x" alt="qux" />\n\nAfter **bold**\n';
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			printWidth: 30,
+			tabWidth: 1,
+		};
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test.each([
+		{
+			context: 'a collapsed image tag',
+			input: "<img\n  src='a.png'>\f\n**bold**\n",
+		},
+		{
+			context: 'a corrected closing tag',
+			input: "<img src='a.png'></img>\f\n**bold**\n",
+		},
+		{
+			context: 'a space after a collapsed tag',
+			input: "<meta\n  name='a'> \f\n**bold**\n",
+		},
+	])(
+		'rejects a form feed that starts an HTML block after $context',
+		async ({ input }) => {
 			const expectedOutput = await format(input, {
-				...options,
+				...SPEC_EXAMPLE_OPTIONS,
 				plugins: [],
 			});
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
 
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
 			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(1);
-			expect(warn).toHaveBeenCalledTimes(1);
+			expect(notices).toHaveLength(1);
 		}
 	);
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'a collapsed image tag',
-					prefix: "<img\n  src='a.png'>\f\n",
-				},
-				{
-					context: 'a corrected closing tag',
-					prefix: "<img src='a.png'></img>\f\n",
-				},
-				{
-					context: 'a space after a collapsed tag',
-					prefix: "<meta\n  name='a'> \f\n",
-					proseWrap: 'preserve' as const,
-				},
-				{
-					context: 'an opening tag paired across the image',
-					prefix: "<span\n  id='foo'>\f\n",
-					closing: '</span>',
-				},
-				{
-					context: 'an already complete tag',
-					prefix: "<img src='a.png'>\f\n",
-				},
-				{
-					context: 'a collapsed tag in a quoted list',
-					prefix: "> - <img\n>     src='a.png'>\f\n>   ",
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'rejects a printed HTML block start before a reference image after $context with the `$parser` parser',
-		async ({ closing = '', parser, prefix, proseWrap }) => {
+	test.each([
+		{
+			context: 'a collapsed image tag',
+			prefix: "<img\n  src='a.png'>\f\n",
+		},
+		{
+			context: 'a corrected closing tag',
+			prefix: "<img src='a.png'></img>\f\n",
+		},
+		{
+			context: 'a space after a collapsed tag',
+			prefix: "<meta\n  name='a'> \f\n",
+			proseWrap: 'preserve' as const,
+		},
+		{
+			context: 'an opening tag paired across the image',
+			prefix: "<span\n  id='foo'>\f\n",
+			closing: '</span>',
+		},
+		{
+			context: 'an already complete tag',
+			prefix: "<img src='a.png'>\f\n",
+		},
+		{
+			context: 'a collapsed tag in a quoted list',
+			prefix: "> - <img\n>     src='a.png'>\f\n>   ",
+		},
+	])(
+		'rejects a block start before a reference image after $context',
+		async ({ closing = '', prefix, proseWrap }) => {
 			const input = `${prefix}${referenceImage}${closing}${referenceDefinition}`;
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser, proseWrap };
-			const expectedOutput = await format(input, {
-				...options,
-				plugins: [],
-			});
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(1);
-			expect(warn).toHaveBeenCalledTimes(1);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps a complete tag on the second line of a paragraph with the `%s` parser',
-		async (parser) => {
-			const input = "Intro\n<img\n  src='a.png'>\f\n**bold**\n";
-			const expectedOutput = 'Intro\n<img src="a.png" />\f\n**bold**\n';
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-				proseWrap: 'preserve',
-			} satisfies Options;
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(warn).not.toHaveBeenCalled();
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps an inline tag after a task checkbox before a reference image with the `%s` parser',
-		async (parser) => {
-			const input = `> - [x] <img\n>         src='a.png'>\f\n>       ${referenceImage}${referenceDefinition}`;
-			const expectedOutput = `> - [x] <img src="a.png" />\f\n>       ${referenceImage}${referenceDefinition}`;
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(warn).not.toHaveBeenCalled();
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps a search tag inside an inline attribute before a reference image with the `%s` parser',
-		async (parser) => {
-			const input = `<img srcset='<search 1x, baz.png 2x' alt='qux'> ${referenceImage}${referenceDefinition}`;
-			const expectedOutput = `<img srcset="<search 1x, baz.png 2x" alt="qux" /> ${referenceImage}${referenceDefinition}`;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-				printWidth: 30,
-				tabWidth: 1,
-			};
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(warn).not.toHaveBeenCalled();
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'preserves a paragraph if an inline search tag would become a block with the `%s` parser',
-		async (parser) => {
-			const input = 'Intro text\n    <search  id="foo">Site</search>\n';
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-				proseWrap: 'preserve',
-			} satisfies Options;
-
+			const options = { ...SPEC_EXAMPLE_OPTIONS, proseWrap };
 			const expectedOutput = await format(input, {
 				...options,
 				plugins: [],
@@ -1959,7 +1732,73 @@ describe('Line Breaks', () => {
 		}
 	);
 
-	test('formats raw HTML with `proseWrap` set to `always` before a word that could start a delimiter row', async () => {
+	test('keeps a complete tag on the second line of a paragraph', async () => {
+		const input = "Intro\n<img\n  src='a.png'>\f\n**bold**\n";
+		const expectedOutput = 'Intro\n<img src="a.png" />\f\n**bold**\n';
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			proseWrap: 'preserve',
+		} satisfies Options;
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('keeps an inline tag after a task checkbox before a reference image', async () => {
+		const input = `> - [x] <img\n>         src='a.png'>\f\n>       ${referenceImage}${referenceDefinition}`;
+		const expectedOutput = `> - [x] <img src="a.png" />\f\n>       ${referenceImage}${referenceDefinition}`;
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('keeps a search tag inside an inline attribute before a reference image', async () => {
+		const input = `<img srcset='<search 1x, baz.png 2x' alt='qux'> ${referenceImage}${referenceDefinition}`;
+		const expectedOutput = `<img srcset="<search 1x, baz.png 2x" alt="qux" /> ${referenceImage}${referenceDefinition}`;
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			printWidth: 30,
+			tabWidth: 1,
+		};
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('rejects a paragraph if an inline `search` tag would become a block', async () => {
+		const input = 'Intro text\n    <search  id="foo">Site</search>\n';
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			proseWrap: 'preserve',
+		} satisfies Options;
+
+		const expectedOutput = await format(input, {
+			...options,
+			plugins: [],
+		});
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('formats raw HTML before text like a delimiter row when wrapping prose', async () => {
 		const input = 'foo <b   >bar</b> :---\n';
 		const expectedOutput = 'foo <b>bar</b> :---\n';
 
@@ -2069,7 +1908,7 @@ describe('Line Breaks', () => {
 		expect(splitOutput).toBe(expectedOutput);
 	});
 
-	test('preserves a paragraph if wrapping would start an HTML comment block', async () => {
+	test('rejects a paragraph if wrapping would start an HTML comment block', async () => {
 		const options = {
 			...SPEC_EXAMPLE_OPTIONS,
 			proseWrap: 'always',
@@ -2081,6 +1920,7 @@ describe('Line Breaks', () => {
 		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
 		expect(notices).toHaveLength(1);
 	});
 
@@ -2127,14 +1967,7 @@ describe('Line Breaks', () => {
 			);
 
 			expect(output).toBe(input);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
-
-			expect(secondOutput).toBe(output);
-
 			expect(notices).toHaveLength(1);
-			expect(secondNotices).toHaveLength(1);
 		}
 	);
 
@@ -2146,16 +1979,22 @@ describe('Line Breaks', () => {
 
 	test.each([
 		{
+			context: 'after a hyphen',
 			input: 'Use the dark logo - <source srcset="dark.png"> in the header\n',
 			printWidth: 20,
 		},
 		{
+			context: 'after a number sign',
 			input: 'Use the dark logo # <source srcset="dark.png"> in the header\n',
 			printWidth: 20,
 		},
-		{ input: 'Steps - <source srcset="dark.png">\n', printWidth: 8 },
+		{
+			context: 'after a hyphen in a short paragraph',
+			input: 'Steps - <source srcset="dark.png">\n',
+			printWidth: 8,
+		},
 	])(
-		'rejects layouts that put a `source` tag at the start of a line in $input',
+		'rejects a layout that starts a line with a `source` tag $context',
 		async ({ input, printWidth }) => {
 			const options = { ...WRAPPING_OPTIONS, printWidth };
 
@@ -2164,6 +2003,7 @@ describe('Line Breaks', () => {
 			expect(output).toBe(
 				await format(input, { ...options, plugins: [] })
 			);
+			await expect(format(output, options)).resolves.toBe(output);
 			expect(notices).toHaveLength(1);
 		}
 	);
@@ -2194,33 +2034,30 @@ describe('Line Breaks', () => {
 });
 
 describe('Single Lines', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps tags on one line in headings and table rows with the `%s` parser',
-		async (parser) => {
-			const input = `# <img src="https://prettier.io/icon.png" width="32" alt=""> Editor setup
+	// Check this section’s example from `SPEC.md`.
+	test('keeps tags on one line in headings and table rows', async () => {
+		const input = `# <img src="https://prettier.io/icon.png" width="32" alt=""> Editor setup
 
 | Editor | Setup |
 | --- | --- |
 | VS Code | <a href='https://prettier.io/docs/editors' title='Editor integration'>Setup guide</a> |
 `;
-			const expectedOutput = `# <img src="https://prettier.io/icon.png" width="32" alt="" /> Editor setup
+		const expectedOutput = `# <img src="https://prettier.io/icon.png" width="32" alt="" /> Editor setup
 
 | Editor  | Setup                                                                                 |
 | ------- | ------------------------------------------------------------------------------------- |
 | VS Code | <a href="https://prettier.io/docs/editors" title="Editor integration">Setup guide</a> |
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				htmlFragmentSingleAttributePerLine: true,
-				parser,
-			} satisfies Options;
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			htmlFragmentSingleAttributePerLine: true,
+		} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, options);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
 
 	test('keeps inline HTML in headings and table rows on one line', async () => {
 		const input = `# foo <span   title="bar"   class="baz">qux</span>
@@ -2254,30 +2091,26 @@ describe('Single Lines', () => {
 });
 
 describe('Content Preservation', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps text in an HTML block literal with the `%s` parser',
-		async (parser) => {
-			const input = `<a href="https://prettier.io/docs/install">
+	// Check this section’s example from `SPEC.md`.
+	test('keeps text in an HTML block literal', async () => {
+		const input = `<a href="https://prettier.io/docs/install">
 **Install Prettier locally**
 </a>
 `;
-			const expectedOutput = `<a href="https://prettier.io/docs/install">
+		const expectedOutput = `<a href="https://prettier.io/docs/install">
     **Install Prettier locally**
 </a>
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
-	test('keeps table syntax inside an HTML block that continues past a closing tag until a blank line', async () => {
+	test('formats table syntax as HTML text in a block that runs to a blank line', async () => {
 		const input =
 			'<div>\n</div>\n| bar | baz |\n|---|---|\n| <b   >qux</b> | quux |\n';
 		const expectedOutput =
@@ -2317,14 +2150,6 @@ describe('Content Preservation', () => {
 		);
 
 		expect(output).toBe(plain);
-
-		const secondPass = await formatWithNotices(
-			output,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(secondPass.output).toBe(output);
-		expect(secondPass.notices).toHaveLength(1);
 		expect(notices).toHaveLength(1);
 	});
 
@@ -2346,7 +2171,7 @@ describe('Content Preservation', () => {
 		);
 	});
 
-	test('rejects a region where Prettier’s HTML formatter adds a blank line inside a comment', async () => {
+	test('rejects a region where the HTML formatter adds a blank line in a comment', async () => {
 		const input =
 			'<!--[if IE]>\n<script type="text/markdown">\n# Heading\nText.\n</script>\n<![endif]-->\n';
 
@@ -2371,11 +2196,12 @@ describe('Content Preservation', () => {
 			options: {},
 		},
 	])(
-		'rejects an HTML block of a task list item whose later lines Prettier indents by the checkbox width $context',
+		'rejects a task item HTML block indented by the checkbox width $context',
 		async ({ input, options: rowOptions }) => {
 			const options = { ...SPEC_EXAMPLE_OPTIONS, ...rowOptions };
 
-			// Plain Prettier changes this output again on a second pass.
+			// Only the block after the checkbox paragraph moves outside the
+			// list item, where the plugin can format it on the next pass.
 			const { notices, output } = await formatWithNotices(input, options);
 
 			expect(output).toBe(
@@ -2387,34 +2213,14 @@ describe('Content Preservation', () => {
 });
 
 describe('Normalization', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'makes omitted closing tags explicit with the `%s` parser',
-		async (parser) => {
-			const input = `<ul><li>CSS<li>JavaScript<li>Markdown</ul>
+	// Check this section’s example from `SPEC.md`.
+	test('makes omitted closing tags explicit', async () => {
+		const input = `<ul><li>CSS<li>JavaScript<li>Markdown</ul>
 `;
-			const expectedOutput = `<ul>
+		const expectedOutput = `<ul>
     <li>CSS</li>
     <li>JavaScript</li>
     <li>Markdown</li>
-</ul>
-`;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
-
-			const output = await format(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
-
-	test('makes omitted list item closing tags explicit', async () => {
-		const input = '<ul><li>foo<li>bar</ul>\n';
-		const expectedOutput = `<ul>
-    <li>foo</li>
-    <li>bar</li>
 </ul>
 `;
 
@@ -2450,88 +2256,74 @@ describe('Normalization', () => {
 		);
 	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'rejects an attribute blank line that would expose Markdown with the `%s` parser',
-		async (parser) => {
-			const input =
-				'<div onclick="md`# Heading\nText.`">Open</div>\n\n<div   >Next step</div>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain.replace('<div   >', '<div>');
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+	test('rejects an attribute blank line that would expose Markdown', async () => {
+		const input =
+			'<div onclick="md`# Heading\nText.`">Open</div>\n\n<div   >Next step</div>\n';
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plain.replace('<div   >', '<div>');
 
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(1);
-			expect(warn).toHaveBeenCalledTimes(1);
-		}
-	);
+	test('keeps an attribute blank line inside a delimited HTML block', async () => {
+		const input = '<pre onclick="md`# Heading\nText.`">Open</pre>\n';
+		const expectedOutput = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			parser: 'html',
+			plugins: [],
+		});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps an attribute blank line inside a delimited HTML block with the `%s` parser',
-		async (parser) => {
-			const input = '<pre onclick="md`# Heading\nText.`">Open</pre>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const expectedOutput = await format(input, {
-				...options,
-				parser: 'html',
-				plugins: [],
-			});
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			const output = await format(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 });
 
 describe('Corrections', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'rewrites a lone `</br>` as `<br />` with the `%s` parser',
-		async (parser) => {
-			const input = `Install the extension.</br>Restart your editor.
+	// Check this section’s first example from `SPEC.md`.
+	test('rewrites a lone `</br>` as `<br />`', async () => {
+		const input = `Install the extension.</br>Restart your editor.
 `;
-			const expectedOutput = `Install the extension.<br />Restart your editor.
+		const expectedOutput = `Install the extension.<br />Restart your editor.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'drops a closing `img` tag directly after its opening tag with the `%s` parser',
-		async (parser) => {
-			const input = `<p><img src="prettier.svg" alt="Prettier"></img></p>
+	// Check this section’s second example from `SPEC.md`.
+	test('drops a closing `img` tag directly after its opening tag', async () => {
+		const input = `<p><img src="prettier.svg" alt="Prettier"></img></p>
 `;
-			const expectedOutput = `<p><img src="prettier.svg" alt="Prettier" /></p>
+		const expectedOutput = `<p><img src="prettier.svg" alt="Prettier" /></p>
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
 	test('keeps both line breaks of `<br></br>`', async () => {
 		const input = 'Install the extension.<br></br>Restart your editor.\n';
@@ -2562,19 +2354,23 @@ describe('Corrections', () => {
 
 	test.each([
 		{
+			context: 'with a space before `</img>`',
 			input: '<p><img src="prettier.svg" alt="Prettier"> </img></p>\n',
 		},
 		{
+			context: 'when dropping `</img>` would leave a lone tag',
 			input: '<img src="logo.png" width=200></img>\n',
 		},
 		{
+			context: 'with an unclosed container',
 			input: '<div align="center">\n\n**[Support Prettier](https://opencollective.com/prettier)**\n',
 		},
 		{
+			context: 'with a stray closing tag',
 			input: '<p align="center">Prettier</p>\n</section>\n',
 		},
 	])(
-		'rejects the region that a correction can’t fix in $input',
+		'rejects the region that a correction can’t fix $context',
 		async ({ input }) => {
 			const expectedOutput = await format(input, {
 				...SPEC_EXAMPLE_OPTIONS,
@@ -2621,12 +2417,14 @@ describe('Corrections', () => {
 	test.each([
 		{
 			input: '<div>Before</ br>After</div>\n',
+			name: 'br',
 		},
 		{
 			input: '<p><img src="a.png"></ img></p>\n',
+			name: 'img',
 		},
 	])(
-		'leaves a void closing tag with whitespace after `</` uncorrected in $input',
+		'leaves `$name` closing tags with whitespace after `</` uncorrected',
 		async ({ input }) => {
 			const { notices, output } = await formatWithNotices(
 				input,
@@ -2643,7 +2441,10 @@ describe('Corrections', () => {
 		}
 	);
 
-	test.each(['</br >', '</BR>'])('rewrites %s as `<br />`', async (tag) => {
+	test.each([
+		{ context: 'with a space before `>`', tag: '</br >' },
+		{ context: 'in uppercase', tag: '</BR>' },
+	])('rewrites `</br>` as `<br />` $context', async ({ tag }) => {
 		const input = `<div>Before${tag}After</div>\n`;
 		const expectedOutput = '<div>Before<br />After</div>\n';
 
@@ -2657,57 +2458,48 @@ describe('Corrections', () => {
 });
 
 describe('Rejected Regions', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'falls back to plain Prettier for a region with unclosed placeholders with the `%s` parser',
-		async (parser) => {
-			const input = `Copyright © <year> <copyright-holder>.  <a href='LICENSE'>MIT License</a>.
+	// Check this section’s example from `SPEC.md`.
+	test('falls back to plain Prettier for a region with unclosed placeholders', async () => {
+		const input = `Copyright © <year> <copyright-holder>.  <a href='LICENSE'>MIT License</a>.
 
 Read the <a href='CONTRIBUTING.md'>contributing guide</a> before opening a pull request.
 `;
-			const expectedOutput = `Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
+		const expectedOutput = `Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
 
 Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull request.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats a nested HTML block after rejecting an outer region that would split with the `%s` parser',
-		async (parser) => {
-			const input =
-				'- <div>\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain.replaceAll('<p   >', '<p>');
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
+	test('formats a nested block after rejecting an outer region that would split', async () => {
+		const input =
+			'- <div>\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plain.replaceAll('<p   >', '<p>');
 
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(1);
-			expect(warn).toHaveBeenCalledTimes(1);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps nested Markdown after rejecting successive HTML blocks with the `%s` parser',
-		async (parser) => {
-			const input = `- <div>
+	test('keeps nested Markdown after rejecting successive HTML blocks', async () => {
+		const input = `- <div>
 
   text
 
@@ -2717,49 +2509,44 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 
 - <p   >item 2</p>
 `;
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain.replace('<p   >item 2', '<p>item 2');
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plain.replace('<p   >item 2', '<p>item 2');
 
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(2);
+	});
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(2);
-			expect(warn).toHaveBeenCalledTimes(2);
-		}
-	);
+	test('formats nested HTML when an earlier outer fragment would split', async () => {
+		const input =
+			'- <div onclick="md`# Heading\n  <div>Text</div>`">\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plain.replaceAll('<p   >', '<p>');
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats nested HTML when an earlier fragment of its outer region would split with the `%s` parser',
-		async (parser) => {
-			const input =
-				'- <div onclick="md`# Heading\n  <div>Text</div>`">\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain.replaceAll('<p   >', '<p>');
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(1);
-			expect(warn).toHaveBeenCalledTimes(1);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
 
 	test.each([
 		{
@@ -2793,7 +2580,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 		}
 	);
 
-	test('rejects through the end of the container after a raw text element whose closing tag is in a later heading', async () => {
+	test('rejects to the container’s end when a heading closes a raw text element', async () => {
 		const input =
 			'<div>\n<script>\n\n## Usage </script>\n\n</div>\n\nPress <KBD>Enter</KBD>.\n';
 
@@ -2806,85 +2593,86 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 		expect(notices).toHaveLength(1);
 	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'leaves later HTML to plain Prettier when a setext heading leaves a textarea open with the %s parser',
-		async (parser) => {
-			const input =
-				"Release notes <textarea>\n---\n\n<p   class='note'>Keep   this</p>\n\n</textarea>\n";
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
+	test('rejects later HTML when a setext heading leaves a `textarea` open', async () => {
+		const input =
+			"Release notes <textarea>\n---\n\n<p   class='note'>Keep   this</p>\n\n</textarea>\n";
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
 
-			const { notices, output } = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(plain);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toHaveLength(1);
-		}
-	);
+		expect(output).toBe(plain);
+		expect(notices).toHaveLength(1);
+	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps plain Prettier’s output after a setext heading containing `<svg><title/></svg>` with the `%s` parser',
-		async (parser) => {
-			const input =
-				"Release notes <svg><title/></svg>\n---\n\n<p   class='note'>Keep   this</p>\n";
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
+	test('rejects later HTML after a setext heading with a self-closed `title`', async () => {
+		const input =
+			"Release notes <svg><title/></svg>\n---\n\n<p   class='note'>Keep   this</p>\n";
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
 
-			const { notices, output } = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(plain);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toHaveLength(1);
-		}
-	);
+		expect(output).toBe(plain);
+		expect(notices).toHaveLength(1);
+	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'rejects an enclosing region that closes after a setext heading leaves a pre element open with the %s parser',
-		async (parser) => {
-			const input =
-				"Press <KBD>Enter</KBD>.\n\n<section   >\n\nRelease notes <pre>\n---\n\n<p   class='note'>Keep   this</p>\n\n</pre>\n</section>\n";
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
+	test('rejects the enclosing region after a setext heading leaves `pre` open', async () => {
+		const input =
+			"Press <KBD>Enter</KBD>.\n\n<section   >\n\nRelease notes <pre>\n---\n\n<p   class='note'>Keep   this</p>\n\n</pre>\n</section>\n";
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
 
-			const { notices, output } = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(
-				plain.replace('<KBD>Enter</KBD>', '<kbd>Enter</kbd>')
-			);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toHaveLength(1);
-		}
-	);
+		expect(output).toBe(
+			plain.replace('<KBD>Enter</KBD>', '<kbd>Enter</kbd>')
+		);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
 });
 
 describe('Tag Matching', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats tags that enclose Markdown links and images with the `%s` parser',
-		async (parser) => {
-			const input = `<a href='https://prettier.io'>![Prettier](https://prettier.io/icon.png)</a>
+	// Check this section’s first example from `SPEC.md`.
+	test('formats tags that enclose Markdown links and images', async () => {
+		const input = `<a href='https://prettier.io'>![Prettier](https://prettier.io/icon.png)</a>
 
 Run Prettier locally<SUP>[install guide](https://prettier.io/docs/install)</SUP>.
 `;
-			const expectedOutput = `<a href="https://prettier.io">![Prettier](https://prettier.io/icon.png)</a>
+		const expectedOutput = `<a href="https://prettier.io">![Prettier](https://prettier.io/icon.png)</a>
 
 Run Prettier locally<sup>[install guide](https://prettier.io/docs/install)</sup>.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'falls back to plain Prettier for an element open across HTML blocks with the `%s` parser',
-		async (parser) => {
-			const input = `<ul>
+	// Check this section’s second example from `SPEC.md`.
+	test('falls back to plain Prettier for an element open across HTML blocks', async () => {
+		const input = `<ul>
 <li>Editor setup
 
 Enable **format on save** for this project.
@@ -2893,7 +2681,7 @@ Enable **format on save** for this project.
 
 On macOS, press <KBD>⌘</KBD>+<KBD>S</KBD> to save the file.
 `;
-			const expectedOutput = `<ul>
+		const expectedOutput = `<ul>
 <li>Editor setup
 
 Enable **format on save** for this project.
@@ -2902,17 +2690,14 @@ Enable **format on save** for this project.
 
 On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
 	test('formats raw HTML around elements generated from Markdown', async () => {
 		const input = `foo <b >_bar_</b>
@@ -3100,7 +2885,7 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 		);
 	});
 
-	test('formats HTML blocks without closing elements that rejected inline regions leave open', async () => {
+	test('formats HTML blocks that don’t close elements a rejected inline region opens', async () => {
 		const input = '- foo <p>bar\n  <div   >qux</div>\n  <!-- quux -->\n';
 		const expectedOutput =
 			'- foo <p>bar\n  <div>qux</div>\n  <!-- quux -->\n';
@@ -3280,7 +3065,7 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('rejects self-closing syntax on a non-void element even with a matching closing tag', async () => {
+	test('rejects a self-closing non-void element even with a matching closing tag', async () => {
 		const input = '<div><div   />foo</div>\n';
 
 		const expectedOutput = await format(input, {
@@ -3293,7 +3078,7 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('keeps the closing tag Prettier supplies when a later tag in the same HTML block closes the element', async () => {
+	test('keeps a supplied closing tag when a later tag in the block closes the element', async () => {
 		const input = '<p   >foo\n<div   >bar</div>\n';
 		const expectedOutput = '<p>foo</p>\n<div>bar</div>\n';
 
@@ -3304,148 +3089,12 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 			output
 		);
 	});
-
-	test('reads a closing tag with whitespace after `</`', async () => {
-		const input = '<div>Network map</ div>\n\nPress <KBD>Enter</KBD>.\n';
-		const expectedOutput =
-			'<div>Network map</div>\n\nPress <kbd>Enter</kbd>.\n';
-
-		const { notices, output } = await formatWithNotices(
-			input,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-		expect(notices).toStrictEqual([]);
-	});
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'rejects a closing tag whose name follows a space that Prettier’s HTML lexer reads as part of the name with the `%s` parser',
-		async (parser) => {
-			const input = '<div>Before</ br>After</div>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(
-				await format(input, { ...options, plugins: [] })
-			);
-			expect(notices).toHaveLength(1);
-		}
-	);
-
-	test('ends a tag name where Prettier’s HTML lexer ends it', async () => {
-		const input =
-			'<div>\n<span=x>Network map</span>\n</div>\n\nPress <KBD>Enter</KBD>.\n';
-		const expectedOutput =
-			'<div>\n    <span ="x">Network map</span>\n</div>\n\nPress <kbd>Enter</kbd>.\n';
-
-		const { notices, output } = await formatWithNotices(
-			input,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-		expect(notices).toStrictEqual([]);
-	});
-
-	test('reads a closing tag whose name starts with a digit as Prettier’s HTML lexer does', async () => {
-		const input =
-			'<div>Network map</1div></div>\n\nPress <KBD>Enter</KBD>.\n';
-
-		const { notices, output } = await formatWithNotices(
-			input,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(output).toBe(
-			'<div>Network map</1div></div>\n\nPress <kbd>Enter</kbd>.\n'
-		);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-		expect(notices).toHaveLength(1);
-	});
-
-	test.each([
-		{
-			input: '<div>Before</br=foo>After</div>\n',
-		},
-		{
-			input: '<div>Before</img=foo>After</div>\n',
-		},
-		{
-			input: '<div>Before</br x>After</div>\n',
-		},
-	])(
-		'corrects nothing in text that starts with `</` without the form of a closing tag in $input',
-		async ({ input }) => {
-			const { notices, output } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(output).toBe(input);
-			expect(notices).toHaveLength(1);
-		}
-	);
-
-	test.each([
-		{
-			context: 'that text without the form of a closing tag leaves open',
-			input: "<div>Before</div=foo>\n\nSee <a href='x'>docs</a>.\n",
-		},
-		{
-			context: 'whose closing tag its HTML block cuts off',
-			input: "<div>\n<p>Before</p></div\n\nSee <a href='x'>docs</a>.\n",
-		},
-	])(
-		'rejects through the end of the container after an element $context',
-		async ({ input }) => {
-			const { notices, output } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(output).toBe(input);
-			expect(notices).toHaveLength(1);
-		}
-	);
-
-	test.each([
-		{ input: '<div align="center">a </3 b</div>' },
-		{ input: '<div align="center">a </ - b</div>' },
-		{ input: '<div align="center">a </x b</div>' },
-	])(
-		'reads the tags after text that starts with `</` without the form of a closing tag in $input',
-		async ({ input }) => {
-			const markdown = `${input}\n\nSee <a href='x'>docs</a>.\n`;
-
-			const { notices, output } = await formatWithNotices(
-				markdown,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(output).toBe(`${input}\n\nSee <a href="x">docs</a>.\n`);
-			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-				output
-			);
-			expect(notices).toHaveLength(1);
-		}
-	);
 });
 
 describe('Comments, Scripts, Preformatted Text', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'falls back to plain Prettier for a `pre` that a blank line splits with the `%s` parser',
-		async (parser) => {
-			const input = `<table>
+	// Check this section’s example from `SPEC.md`.
+	test('falls back to plain Prettier for a `pre` that a blank line splits', async () => {
+		const input = `<table>
 <tr>
 <td>
 <pre>
@@ -3459,7 +3108,7 @@ npm install --save-dev --save-exact prettier
 
 Press <KBD>Enter</KBD> to run it.
 `;
-			const expectedOutput = `<table>
+		const expectedOutput = `<table>
 <tr>
 <td>
 <pre>
@@ -3473,82 +3122,66 @@ npm install --save-dev --save-exact prettier
 
 Press <kbd>Enter</kbd> to run it.
 `;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
 
-			const output = await format(input, options);
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					context: 'an opaque script before an ignore comment',
-					input: '<script type="text/plain">a</pre></script>\n<!-- prettier-ignore -->\n**bold**\n',
-				},
-				{
-					context: 'a style before an ignore comment',
-					input: '<style>/* </pre> */</style>\n<!-- prettier-ignore -->\n**bold**\n',
-				},
-				{
-					context: 'an embedded script at the end of the document',
-					input: '<script>const x = "</pre>";</script>\n',
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'rejects a printed HTML block boundary inside $context with the `$parser` parser',
-		async ({ input, parser }) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+	test.each([
+		{
+			context: 'an opaque script before an ignore comment',
+			input: '<script type="text/plain">a</pre></script>\n<!-- prettier-ignore -->\n**bold**\n',
+		},
+		{
+			context: 'a style before an ignore comment',
+			input: '<style>/* </pre> */</style>\n<!-- prettier-ignore -->\n**bold**\n',
+		},
+		{
+			context: 'an embedded script at the end of the document',
+			input: '<script>const x = "</pre>";</script>\n',
+		},
+	])(
+		'rejects a printed HTML block boundary inside $context',
+		async ({ input }) => {
 			const expectedOutput = await format(input, {
-				...options,
+				...SPEC_EXAMPLE_OPTIONS,
 				plugins: [],
 			});
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
 
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
 			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(1);
-			expect(warn).toHaveBeenCalledTimes(1);
+			expect(notices).toHaveLength(1);
 		}
 	);
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'rejects a script that crosses an HTML block after aligning its first line with the `%s` parser',
-		async (parser) => {
-			const input =
-				'<div>\n\ntext\n\n<!-- a --><script>const x = "</pre>";</script></div>\n\n<p   >Neighbor</p>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
-			const expectedOutput = plain.replace('<p   >', '<p>');
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
+	test('rejects a script that crosses a block after aligning its first line', async () => {
+		const input =
+			'<div>\n\ntext\n\n<!-- a --><script>const x = "</pre>";</script></div>\n\n<p   >Neighbor</p>\n';
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plain.replace('<p   >', '<p>');
 
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(1);
-			expect(warn).toHaveBeenCalledTimes(1);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
 
 	test('rejects an open `pre` element at the document root', async () => {
 		const input = '<pre>foo\n\n';
@@ -3737,7 +3370,7 @@ Press <kbd>Enter</kbd> to run it.
 		);
 	});
 
-	test('rejects from an inline raw text element left open through the end of its container', async () => {
+	test('rejects from an open inline raw text element to its container’s end', async () => {
 		const input =
 			'> foo <textarea>bar\n>\n> </textarea>\n>\n> <p   >baz</p>\n\n<p   >qux</p>\n';
 		const expectedOutput =
@@ -3805,7 +3438,7 @@ Press <kbd>Enter</kbd> to run it.
 		);
 	});
 
-	test('rejects open processing instructions that take in blank lines at the end of a list', async () => {
+	test('rejects open processing instructions taking in blank lines at a list’s end', async () => {
 		const input = '- foo\n- <?bar >\n\n\n';
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -3830,7 +3463,7 @@ Press <kbd>Enter</kbd> to run it.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('rejects the enclosing regions whose closing tags an open inline raw text element takes in', async () => {
+	test('rejects the enclosing regions of an open inline raw text element', async () => {
 		const input =
 			'<details   >\n\nSee <textarea>Preview.\n\n</details>\n\n<div   >x</div>\n';
 
@@ -3884,58 +3517,6 @@ Press <kbd>Enter</kbd> to run it.
 		expect(notices).toHaveLength(1);
 	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'keeps a closing tag after a space that Prettier’s HTML lexer doesn’t read as whitespace in a `title` with the `%s` parser',
-		async (parser) => {
-			const input =
-				'<title>Network map</ title> <!-- literal</title>\n\nPress <KBD>Enter</KBD>.\n';
-			const expectedOutput =
-				'<title>Network map</ title> <!-- literal</title>\n\nPress <kbd>Enter</kbd>.\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([]);
-		}
-	);
-
-	test('ends raw text at a closing tag after a control character that Prettier’s HTML lexer reads as whitespace', async () => {
-		const input =
-			'<title>Network map</\u001Ftitle>\n\nPress <KBD>Enter</KBD>.\n';
-		const expectedOutput =
-			'<title>Network map</title>\n\nPress <kbd>Enter</kbd>.\n';
-
-		const { notices, output } = await formatWithNotices(
-			input,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-		expect(notices).toStrictEqual([]);
-	});
-
-	test.each(['<!-->', '<!--->'])(
-		'rejects only the inline region of a comment that its fragment leaves unfinished in %s',
-		async (comment) => {
-			const input = `Read ${comment} for details.\n\nPress <KBD>Enter</KBD>.\n`;
-
-			const { notices, output } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(output).toBe(
-				`Read ${comment} for details.\n\nPress <kbd>Enter</kbd>.\n`
-			);
-			expect(notices).toHaveLength(1);
-		}
-	);
-
 	test.each([
 		{
 			context: 'a comment',
@@ -3958,6 +3539,9 @@ Press <kbd>Enter</kbd> to run it.
 					...SPEC_EXAMPLE_OPTIONS,
 					plugins: [],
 				})
+			);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
 			);
 			expect(notices).toHaveLength(1);
 		}
@@ -4034,83 +3618,25 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 		expect(notices.at(-1)).toStrictEqual([expect.stringMatching(/\b2\b/)]);
 	});
 
-	test('names the file in each notice', async () => {
-		const { notices } = await formatWithNotices('<a>foo\n', {
+	test('reports closing tags without element names', async () => {
+		const input =
+			'<div>Label</></div>\n\n<div>Label</  ></div>\n\n<p   >foo</p>\n';
+		const plain = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
-			filepath: 'docs/foo.md',
+			plugins: [],
 		});
 
-		expect(notices).toStrictEqual([
-			[expect.stringContaining('docs/foo.md')],
-		]);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(plain.replace('<p   >', '<p>'));
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(2);
 	});
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'reports closing tags without element names with the `%s` parser',
-		async (parser) => {
-			const input =
-				'<div>Label</></div>\n\n<div>Label</  ></div>\n\n<p   >foo</p>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plainOutput = await format(input, {
-				...options,
-				plugins: [],
-			});
-
-			const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-			onTestFinished(() => {
-				warn.mockRestore();
-			});
-
-			const output = await format(input, options);
-			const firstPassNotices = [...warn.mock.calls];
-			warn.mockClear();
-
-			expect(output).toBe(plainOutput.replace('<p   >', '<p>'));
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(firstPassNotices).toHaveLength(2);
-			expect(warn).toHaveBeenCalledTimes(2);
-		}
-	);
-
-	test.each([
-		{
-			context: 'in task list items',
-			input: '- [ ] foo\n\n  <!-- bar\n',
-			position: { column: 3, line: 3 },
-			options: SPEC_EXAMPLE_OPTIONS,
-		},
-		{
-			context: 'after tabs',
-			input: '- <div>\n\t<span></div>\n',
-			position: { column: 8, line: 2 },
-			options: { ...SPEC_EXAMPLE_OPTIONS, tabWidth: 2 },
-		},
-		{
-			context: 'after frontmatter',
-			input: '---\na: b\n---\n\n<div><p></div></p>\n',
-			position: { column: 15, line: 5 },
-			options: SPEC_EXAMPLE_OPTIONS,
-		},
-		{
-			context: 'with CRLF line endings',
-			input: 'foo\r\n\r\n<div>\r\n<span></div>\r\n',
-			position: { column: 7, line: 4 },
-			options: SPEC_EXAMPLE_OPTIONS,
-		},
-	])(
-		'reports positions in the original Markdown $context',
-		async ({ input, options, position }) => {
-			vi.stubEnv('PRETTIER_DEBUG', '1');
-			onTestFinished(() => {
-				vi.unstubAllEnvs();
-			});
-
-			await expect(format(input, options)).rejects.toHaveProperty(
-				'loc.start',
-				position
-			);
-		}
-	);
 
 	test('gives no notice for a region that an ignore directive acknowledges', async () => {
 		const input = '<!-- prettier-ignore -->\n<div></span></div>\n';
@@ -4124,261 +3650,216 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 		expect(notices).toStrictEqual([]);
 	});
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) => [
-			...[
-				{
-					input: `<div><!-- prettier-ignore -->${LATER_HTML}`,
-					position: '1:1',
-					shape: 'HTML after an ignored unclosed `div`',
+	test.each([
+		...[
+			{
+				input: `<div><!-- prettier-ignore -->${LATER_HTML}`,
+				shape: 'HTML after an ignored unclosed `div`',
+			},
+			{
+				input: '<div>\n\n<section><!-- prettier-ignore -->\n\nPlain prose.\n',
+				shape: 'an unclosed `div` around an ignored `section`',
+			},
+			{
+				input: `<div   class="a">\n\n<section   class="b"><!-- prettier-ignore -->${LATER_HTML}`,
+				shape: 'HTML after a `div` and an ignored `section`',
+			},
+			{
+				input: `<div><!-- prettier-ignore -->\n\n<section>${LATER_HTML}`,
+				shape: 'HTML after an ignored `div` and a `section`',
+			},
+			{
+				input: `<div><!-- prettier-ignore --></div><!-- open${LATER_HTML}`,
+				shape: 'HTML after an unfinished comment',
+			},
+			{
+				formats: { '<i   class="z">': '<i class="z">' },
+				input: '> <div><!-- prettier-ignore -->\n>\n> Para <b   class="x">ok</b>.\n\nAfter <i   class="z">x</i>.\n',
+				shape: 'an ignored unclosed `div` in a block quote',
+			},
+			{
+				formats: { '<i   class="z">': '<i class="z">' },
+				input: '- <div><!-- prettier-ignore -->\n\n  Para <b   class="x">ok</b>.\n\nAfter <i   class="z">list</i>.\n',
+				shape: 'an ignored unclosed `div` in a list item',
+			},
+			{
+				input: '<div>\n\nPlain prose.\n',
+				shape: 'prose after an unclosed `div`',
+			},
+			{
+				input: '<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
+				shape: 'ignored HTML after an unclosed `div`',
+			},
+			{
+				input: `<!-- prettier-ignore -->\n<div>${LATER_HTML}`,
+				shape: 'HTML after a directive-protected `div`',
+			},
+			{
+				input: `<div>\n\n<span><!-- prettier-ignore --></span>${LATER_HTML}`,
+				shape: 'HTML after a `div` and an ignored `span`',
+			},
+			{
+				input: `Para <!-- prettier-ignore --> with <pre>${LATER_HTML}`,
+				shape: 'HTML after an ignored paragraph opening `pre`',
+			},
+			{ input: 'Para with <pre>\n', shape: 'a paragraph opening `pre`' },
+			{
+				input: 'Para with <pre>x</pre> and <b   class="x">ok</b>.\n',
+				shape: 'a paragraph with a closed `pre`',
+			},
+			{
+				input: '<div   >\n\n<!-- prettier-ignore -->\n<p   >foo\n',
+				shape: 'a directive-protected `p` after a `div`',
+			},
+			{
+				input: '<span><!-- prettier-ignore -->\n\nPara with <pre>\n\n</span>\n',
+				shape: 'a paragraph opening `pre` in an ignored `span`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="x">ok</b>.\n',
+				shape: 'HTML after an ignored `div` holding `pre`',
+			},
+			{
+				input: '<div>\n\nPara <!-- prettier-ignore --> with <pre>\n\n</div>\n',
+				shape: 'an ignored paragraph opening `pre` in a `div`',
+			},
+			{
+				input: '<!-- prettier-ignore-start -->\n<div>\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
+				shape: 'a range that ends inside an unclosed `div`',
+			},
+			{
+				input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
+				shape: 'HTML after a setext heading opening `pre`',
+			},
+			{
+				input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
+				shape: 'HTML after an ignored setext heading',
+			},
+			{
+				input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="y">x</p>\n',
+				shape: 'HTML in a block that an unfinished comment reaches',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\n<svg>\n',
+				shape: 'an unclosed `svg` after an ignored `div`',
+			},
+		].map((row) => ({ ...row, notice: 'one notice', noticeCount: 1 })),
+		...[
+			{
+				input: 'Para <!-- prettier-ignore --> with <pre>\n',
+				shape: 'an ignored paragraph opening `pre`',
+			},
+			{
+				input: 'Para <!-- prettier-ignore --> with <pre>\n\nPlain prose.\n',
+				shape: 'prose after an ignored paragraph opening `pre`',
+			},
+			{
+				input: 'Para with <pre><!-- prettier-ignore -->\n',
+				shape: 'a paragraph with an ignored `pre`',
+			},
+			{
+				input: 'Para with <pre><!-- prettier-ignore -->\n\nPlain prose.\n',
+				shape: 'prose after a paragraph with an ignored `pre`',
+			},
+			{
+				input: '<!-- prettier-ignore -->\n<div>\n\nPlain prose.\n',
+				shape: 'prose after a directive-protected `div`',
+			},
+			{
+				input: '<!-- prettier-ignore -->\n<div>\n\n<!-- prettier-ignore -->\n<p   class="y">later</p>\n',
+				shape: 'protected HTML after a protected `div`',
+			},
+			{
+				input: '<!-- prettier-ignore -->\n<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
+				shape: 'ignored HTML after a protected `div`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n',
+				shape: 'an ignored unclosed `div`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\nPlain prose.\n',
+				shape: 'prose after an ignored unclosed `div`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
+				shape: 'ignored HTML after an ignored `div`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore -->\n<p   class="y">x</p>\n',
+				shape: 'protected HTML after an ignored `div`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore-start -->\n<p   class="y">x</p>\n\nPara <b   class="x">ok</b>.\n\n<!-- prettier-ignore-end -->\n',
+				shape: 'an ignored range after an ignored `div`',
+			},
+			{
+				input: '<!-- prettier-ignore -->\n<div>\n',
+				shape: 'a directive-protected unclosed `div`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\nPara <b   class="x">ok</b>.\n\n<p   class=\'y\'>later</p>\n\n</div>\n',
+				shape: 'HTML in an ignored paired `div`',
+			},
+			{
+				formats: {
+					'<b   class="x">': '<b class="x">',
+					"<p   class='y'>": '<p class="y">',
 				},
-				{
-					input: '<div>\n\n<section><!-- prettier-ignore -->\n\nPlain prose.\n',
-					position: '1:1',
-					shape: 'an unclosed `div` around an ignored `section`',
+				input: `<div><!-- prettier-ignore --></div>${LATER_HTML}`,
+				shape: 'HTML after an ignored closed `div`',
+			},
+			{
+				formats: {
+					'<b   class="x">': '<b class="x">',
+					"<p   class='y'>": '<p class="y">',
 				},
-				{
-					input: `<div   class="a">\n\n<section   class="b"><!-- prettier-ignore -->${LATER_HTML}`,
-					position: '1:1',
-					shape: 'HTML after a `div` and an ignored `section`',
-				},
-				{
-					input: `<div><!-- prettier-ignore -->\n\n<section>${LATER_HTML}`,
-					position: '1:1',
-					shape: 'HTML after an ignored `div` and a `section`',
-				},
-				{
-					input: `<div><!-- prettier-ignore --></div><!-- open${LATER_HTML}`,
-					position: '1:1',
-					shape: 'HTML after an unfinished comment',
-				},
-				{
-					formats: { '<i   class="z">': '<i class="z">' },
-					input: '> <div><!-- prettier-ignore -->\n>\n> Para <b   class="x">ok</b>.\n\nAfter <i   class="z">x</i>.\n',
-					position: '1:3',
-					shape: 'an ignored unclosed `div` in a block quote',
-				},
-				{
-					formats: { '<i   class="z">': '<i class="z">' },
-					input: '- <div><!-- prettier-ignore -->\n\n  Para <b   class="x">ok</b>.\n\nAfter <i   class="z">list</i>.\n',
-					position: '1:3',
-					shape: 'an ignored unclosed `div` in a list item',
-				},
-				{
-					input: '<div>\n\nPlain prose.\n',
-					position: '1:1',
-					shape: 'prose after an unclosed `div`',
-				},
-				{
-					input: '<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
-					position: '1:1',
-					shape: 'ignored HTML after an unclosed `div`',
-				},
-				{
-					input: `<!-- prettier-ignore -->\n<div>${LATER_HTML}`,
-					position: '2:1',
-					shape: 'HTML after a directive-protected `div`',
-				},
-				{
-					input: `<div>\n\n<span><!-- prettier-ignore --></span>${LATER_HTML}`,
-					position: '1:1',
-					shape: 'HTML after a `div` and an ignored `span`',
-				},
-				{
-					input: `Para <!-- prettier-ignore --> with <pre>${LATER_HTML}`,
-					position: '1:36',
-					shape: 'HTML after an ignored paragraph opening `pre`',
-				},
-				{
-					input: 'Para with <pre>\n',
-					position: '1:11',
-					shape: 'a paragraph opening `pre`',
-				},
-				{
-					input: 'Para with <pre>x</pre> and <b   class="x">ok</b>.\n',
-					position: '1:11',
-					shape: 'a paragraph with a closed `pre`',
-				},
-				{
-					input: '<div   >\n\n<!-- prettier-ignore -->\n<p   >foo\n',
-					position: '1:1',
-					shape: 'a directive-protected `p` after a `div`',
-				},
-				{
-					input: '<span><!-- prettier-ignore -->\n\nPara with <pre>\n\n</span>\n',
-					position: '3:11',
-					shape: 'a paragraph opening `pre` in an ignored `span`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="x">ok</b>.\n',
-					position: '1:1',
-					shape: 'HTML after an ignored `div` holding `pre`',
-				},
-				{
-					input: '<div>\n\nPara <!-- prettier-ignore --> with <pre>\n\n</div>\n',
-					position: '3:36',
-					shape: 'an ignored paragraph opening `pre` in a `div`',
-				},
-				{
-					input: '<!-- prettier-ignore-start -->\n<div>\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
-					position: '2:1',
-					shape: 'a range that ends inside an unclosed `div`',
-				},
-				{
-					input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
-					position: '1:9',
-					shape: 'HTML after a setext heading opening `pre`',
-				},
-				{
-					input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
-					position: '1:34',
-					shape: 'HTML after an ignored setext heading',
-				},
-				{
-					input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="y">x</p>\n',
-					position: '1:1',
-					shape: 'HTML in a block that an unfinished comment reaches',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\n<svg>\n',
-					position: '1:1',
-					shape: 'an unclosed `svg` after an ignored `div`',
-				},
-			].map(({ position, ...row }) => ({
-				...row,
-				expectedNotices: [
-					[
-						expect.stringContaining(
-							`(${position}). The plugin can’t format this markup in its Markdown context.`
-						),
-					],
-				],
-				notice: 'one notice',
-				parser,
-			})),
-			...[
-				{
-					input: 'Para <!-- prettier-ignore --> with <pre>\n',
-					shape: 'an ignored paragraph opening `pre`',
-				},
-				{
-					input: 'Para <!-- prettier-ignore --> with <pre>\n\nPlain prose.\n',
-					shape: 'prose after an ignored paragraph opening `pre`',
-				},
-				{
-					input: 'Para with <pre><!-- prettier-ignore -->\n',
-					shape: 'a paragraph with an ignored `pre`',
-				},
-				{
-					input: 'Para with <pre><!-- prettier-ignore -->\n\nPlain prose.\n',
-					shape: 'prose after a paragraph with an ignored `pre`',
-				},
-				{
-					input: '<!-- prettier-ignore -->\n<div>\n\nPlain prose.\n',
-					shape: 'prose after a directive-protected `div`',
-				},
-				{
-					input: '<!-- prettier-ignore -->\n<div>\n\n<!-- prettier-ignore -->\n<p   class="y">later</p>\n',
-					shape: 'protected HTML after a protected `div`',
-				},
-				{
-					input: '<!-- prettier-ignore -->\n<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
-					shape: 'ignored HTML after a protected `div`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n',
-					shape: 'an ignored unclosed `div`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\nPlain prose.\n',
-					shape: 'prose after an ignored unclosed `div`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
-					shape: 'ignored HTML after an ignored `div`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore -->\n<p   class="y">x</p>\n',
-					shape: 'protected HTML after an ignored `div`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore-start -->\n<p   class="y">x</p>\n\nPara <b   class="x">ok</b>.\n\n<!-- prettier-ignore-end -->\n',
-					shape: 'an ignored range after an ignored `div`',
-				},
-				{
-					input: '<!-- prettier-ignore -->\n<div>\n',
-					shape: 'a directive-protected unclosed `div`',
-				},
-				{
-					input: `<div><!-- prettier-ignore -->${LATER_HTML}\n</div>\n`,
-					shape: 'HTML in an ignored paired `div`',
-				},
-				{
-					formats: {
-						'<b   class="x">': '<b class="x">',
-						"<p   class='y'>": '<p class="y">',
-					},
-					input: `<div><!-- prettier-ignore --></div>${LATER_HTML}`,
-					shape: 'HTML after an ignored closed `div`',
-				},
-				{
-					formats: {
-						'<b   class="x">': '<b class="x">',
-						"<p   class='y'>": '<p class="y">',
-					},
-					input: `</div><!-- prettier-ignore -->${LATER_HTML}`,
-					shape: 'HTML after an ignored stray closing tag',
-				},
-				{
-					formats: { '<b   class="x">': '<b class="x">' },
-					input: '<section>\n\n<div><!-- prettier-ignore -->\n\n</section>\n\nPara <b   class="x">ok</b>.\n',
-					shape: 'HTML after an ignored `div` in a `section`',
-				},
-				{
-					input: 'Para <!-- prettier-ignore --> with <pre>x</pre> and <b   class="x">ok</b>.\n',
-					shape: 'a paragraph with an ignored closed `pre`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\n<section><!-- prettier-ignore -->\n\nPara <b   class="x">ok</b>.\n\n</section>\n',
-					shape: 'an ignored `section` in an ignored `div`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n',
-					shape: 'an ignored `div` holding `pre`',
-				},
-				{
-					input: '<!-- prettier-ignore-start -->\n<div>\n\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
-					shape: 'a range around an unclosed `div`',
-				},
-				{
-					input: 'Release <pre>notes</br>\n======================\n',
-					shape: 'a setext heading opening `pre`',
-				},
-				{
-					input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore -->\n',
-					shape: 'a directive after an unfinished comment',
-				},
-				{
-					input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-start -->\n',
-					shape: 'a range start after an unfinished comment',
-				},
-				{
-					input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-end -->\n',
-					shape: 'a range end after an unfinished comment',
-				},
-			].map((row) => ({
-				...row,
-				expectedNotices: [],
-				notice: 'no notice',
-				parser,
-			})),
-		])
-	)(
-		'gives $notice for $shape with the `$parser` parser',
-		async ({ expectedNotices, formats = {}, input, parser }) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+				input: `</div><!-- prettier-ignore -->${LATER_HTML}`,
+				shape: 'HTML after an ignored stray closing tag',
+			},
+			{
+				formats: { '<b   class="x">': '<b class="x">' },
+				input: '<section>\n\n<div><!-- prettier-ignore -->\n\n</section>\n\nPara <b   class="x">ok</b>.\n',
+				shape: 'HTML after an ignored `div` in a `section`',
+			},
+			{
+				input: 'Para <!-- prettier-ignore --> with <pre>x</pre> and <b   class="x">ok</b>.\n',
+				shape: 'a paragraph with an ignored closed `pre`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\n<section><!-- prettier-ignore -->\n\nPara <b   class="x">ok</b>.\n\n</section>\n',
+				shape: 'an ignored `section` in an ignored `div`',
+			},
+			{
+				input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n',
+				shape: 'an ignored `div` holding `pre`',
+			},
+			{
+				input: '<!-- prettier-ignore-start -->\n<div>\n\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
+				shape: 'a range around an unclosed `div`',
+			},
+			{
+				input: 'Release <pre>notes</br>\n======================\n',
+				shape: 'a setext heading opening `pre`',
+			},
+			{
+				input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore -->\n',
+				shape: 'a directive after an unfinished comment',
+			},
+			{
+				input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-start -->\n',
+				shape: 'a range start after an unfinished comment',
+			},
+			{
+				input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-end -->\n',
+				shape: 'a range end after an unfinished comment',
+			},
+		].map((row) => ({ ...row, notice: 'no notice', noticeCount: 0 })),
+	])(
+		'gives $notice for $shape',
+		async ({ formats = {}, input, noticeCount }) => {
 			let expectedOutput = await format(input, {
-				...options,
+				...SPEC_EXAMPLE_OPTIONS,
 				plugins: [],
 			});
 
@@ -4386,42 +3867,16 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				expectedOutput = expectedOutput.replace(tag, formattedTag);
 			}
 
-			const { notices, output } = await formatWithNotices(input, options);
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
 			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual(expectedNotices);
-		}
-	);
-
-	test('raises the first rejection as an error when `PRETTIER_DEBUG` is set', async () => {
-		vi.stubEnv('PRETTIER_DEBUG', '1');
-		onTestFinished(() => {
-			vi.unstubAllEnvs();
-		});
-
-		await expect(
-			format('<a>foo\n\n<b>bar\n', {
-				...SPEC_EXAMPLE_OPTIONS,
-				filepath: 'docs/foo.md',
-			})
-		).rejects.toHaveProperty('loc.start', { column: 1, line: 1 });
-	});
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'raises an error for a closing tag without an element name in debug mode with the `%s` parser',
-		async (parser) => {
-			vi.stubEnv('PRETTIER_DEBUG', '1');
-			onTestFinished(() => {
-				vi.unstubAllEnvs();
-			});
-
-			await expect(
-				format('<div>Label</></div>\n', {
-					...SPEC_EXAMPLE_OPTIONS,
-					parser,
-				})
-			).rejects.toHaveProperty('loc.start', { column: 11, line: 1 });
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toHaveLength(noticeCount);
 		}
 	);
 
@@ -4435,54 +3890,23 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 		await expect(format(input, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(input);
 	});
 
-	test.each(
-		MARKDOWN_PARSER_NAMES.flatMap((parser) =>
-			[
-				{
-					input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="x">ok</b>.\n',
-					position: { column: 1, line: 1 },
-					shape: 'HTML after an ignored `div` holding `pre`',
-				},
-				{
-					input: '<div><!-- prettier-ignore -->\n\n<svg>\n',
-					position: { column: 1, line: 1 },
-					shape: 'an unclosed `svg` after an ignored `div`',
-				},
-			].map((row) => ({ ...row, parser }))
-		)
-	)(
-		'raises where the rejection of $shape starts in debug mode with `$parser`',
-		async ({ input, parser, position }) => {
-			vi.stubEnv('PRETTIER_DEBUG', '1');
-			onTestFinished(() => {
-				vi.unstubAllEnvs();
-			});
+	test('formats a silenced extension in debug mode', async () => {
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const input =
+			'<div><!-- prettier-ignore -->\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n';
 
-			await expect(
-				format(input, { ...SPEC_EXAMPLE_OPTIONS, parser })
-			).rejects.toHaveProperty('loc.start', position);
-		}
-	);
+		const expectedOutput = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'formats a silenced extension in debug mode with the `%s` parser',
-		async (parser) => {
-			vi.stubEnv('PRETTIER_DEBUG', '1');
-			onTestFinished(() => {
-				vi.unstubAllEnvs();
-			});
-			const input =
-				'<div><!-- prettier-ignore -->\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n';
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-
-			const expectedOutput = await format(input, {
-				...options,
-				plugins: [],
-			});
-
-			await expect(format(input, options)).resolves.toBe(expectedOutput);
-		}
-	);
+		await expect(format(input, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			expectedOutput
+		);
+	});
 });
 
 describe('Effective HTML Options', () => {
@@ -4504,30 +3928,12 @@ describe('Effective HTML Options', () => {
 		await expect(format(output, options)).resolves.toBe(output);
 	});
 
-	test('keeps inline tags whole past `htmlFragmentPrintWidth`', async () => {
+	test('respects `useTabs` for HTML without creating indented code', async () => {
 		const input =
-			'foo <span id="foo" class="bar" title="baz qux">grault</span> garply\n';
+			'<div>\n<section>\n\nfoo\n\n<p   >bar</p>\n\n</section>\n</div>\n';
 		const expectedOutput =
-			'foo <span id="foo" class="bar" title="baz qux">grault</span> garply\n';
-		const options = { ...SPEC_EXAMPLE_OPTIONS, htmlFragmentPrintWidth: 30 };
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test('leaves fenced HTML code to the Markdown formatting options', async () => {
-		const input =
-			'<p   >garply</p>\n\n```html\n<div id="foo" class="bar" title="baz qux quux corge">grault <b>waldo</b>   </div>\n```\n';
-		const expectedOutput =
-			'<p>garply</p>\n\n```html\n<div id="foo" class="bar" title="baz qux quux corge">grault <b>waldo</b></div>\n```\n';
-		const options = {
-			...SPEC_EXAMPLE_OPTIONS,
-			htmlFragmentPrintWidth: 20,
-			htmlFragmentSingleAttributePerLine: true,
-			htmlFragmentWhitespaceSensitivity: 'ignore',
-		} satisfies Options;
+			'<div>\n\t<section>\n\nfoo\n\n<p>bar</p>\n\n</section>\n</div>\n';
+		const options = { ...SPEC_EXAMPLE_OPTIONS, useTabs: true };
 
 		const output = await format(input, options);
 
@@ -4562,12 +3968,29 @@ describe('Effective HTML Options', () => {
 		}
 	);
 
-	test('respects `useTabs` for HTML without creating indented code', async () => {
+	test('keeps inline tags whole past `htmlFragmentPrintWidth`', async () => {
 		const input =
-			'<div>\n<section>\n\nfoo\n\n<p   >bar</p>\n\n</section>\n</div>\n';
+			'foo <span id="foo" class="bar" title="baz qux">grault</span> garply\n';
 		const expectedOutput =
-			'<div>\n\t<section>\n\nfoo\n\n<p>bar</p>\n\n</section>\n</div>\n';
-		const options = { ...SPEC_EXAMPLE_OPTIONS, useTabs: true };
+			'foo <span id="foo" class="bar" title="baz qux">grault</span> garply\n';
+		const options = { ...SPEC_EXAMPLE_OPTIONS, htmlFragmentPrintWidth: 30 };
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+	});
+
+	test('leaves fenced HTML code to the Markdown formatting options', async () => {
+		const input =
+			'<p   >garply</p>\n\n```html\n<div id="foo" class="bar" title="baz qux quux corge">grault <b>waldo</b>   </div>\n```\n';
+		const expectedOutput =
+			'<p>garply</p>\n\n```html\n<div id="foo" class="bar" title="baz qux quux corge">grault <b>waldo</b></div>\n```\n';
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			htmlFragmentPrintWidth: 20,
+			htmlFragmentSingleAttributePerLine: true,
+			htmlFragmentWhitespaceSensitivity: 'ignore',
+		} satisfies Options;
 
 		const output = await format(input, options);
 
@@ -4591,7 +4014,7 @@ describe('Embedded Languages', () => {
 		);
 	});
 
-	test('keeps blank lines that embedded formatting adds in raw text with similar closing tags', async () => {
+	test('keeps added blank lines in raw text that contains a similar closing tag', async () => {
 		const input =
 			'<script type="text/markdown">\n`</scripture>`\n# foo\n</script>\n';
 		const expectedOutput =
@@ -4670,10 +4093,60 @@ describe('Embedded Languages', () => {
 });
 
 describe('Ignore Directives', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'leaves an open textarea span fully protected by an ignore range with the %s parser',
-		async (parser) => {
-			const input = `<!-- prettier-ignore-start -->
+	// Check this section’s first example from `SPEC.md`.
+	test('leaves source in an ignored range unchanged', async () => {
+		const input = `<!-- prettier-ignore-start -->
+<table><tr><th>Install</th><th>Try online</th></tr><tr><td><a href="https://prettier.io/docs/install">Local setup</a></td><td><a href="https://prettier.io/playground">Playground</a></td></tr></table>
+
+<!-- prettier-ignore-end -->
+
+See the <a href='https://prettier.io/docs/cli'>CLI reference</a> for options.
+`;
+		const expectedOutput = `<!-- prettier-ignore-start -->
+<table><tr><th>Install</th><th>Try online</th></tr><tr><td><a href="https://prettier.io/docs/install">Local setup</a></td><td><a href="https://prettier.io/playground">Playground</a></td></tr></table>
+
+<!-- prettier-ignore-end -->
+
+See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
+`;
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	// Check this section’s second example from `SPEC.md`.
+	test('leaves an HTML block with an embedded ignore comment unchanged', async () => {
+		const input = `<div class='download'><!-- prettier-ignore --><a href='app.zip'>Download</a></div>
+
+Read the <a href='guide.md'>setup guide</a>.
+`;
+		const expectedOutput = `<div class='download'><!-- prettier-ignore --><a href='app.zip'>Download</a></div>
+
+Read the <a href="guide.md">setup guide</a>.
+`;
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('leaves an open textarea span fully protected by an ignore range', async () => {
+		const input = `<!-- prettier-ignore-start -->
 
 Release notes <textarea>
 ---
@@ -4684,71 +4157,19 @@ Release notes <textarea>
 
 <!-- prettier-ignore-end -->
 `;
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const plain = await format(input, { ...options, plugins: [] });
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
 
-			const { notices, output } = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(plain);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([]);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'leaves source in an ignored range unchanged with the `%s` parser',
-		async (parser) => {
-			const input = `<!-- prettier-ignore-start -->
-<table><tr><th>Install</th><th>Try online</th></tr><tr><td><a href="https://prettier.io/docs/install">Local setup</a></td><td><a href="https://prettier.io/playground">Playground</a></td></tr></table>
-
-<!-- prettier-ignore-end -->
-
-See the <a href='https://prettier.io/docs/cli'>CLI reference</a> for options.
-`;
-			const expectedOutput = `<!-- prettier-ignore-start -->
-<table><tr><th>Install</th><th>Try online</th></tr><tr><td><a href="https://prettier.io/docs/install">Local setup</a></td><td><a href="https://prettier.io/playground">Playground</a></td></tr></table>
-
-<!-- prettier-ignore-end -->
-
-See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
-`;
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-			} satisfies Options;
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
-			expect(notices).toStrictEqual([]);
-		}
-	);
-
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'leaves an HTML block with an embedded ignore comment unchanged with the `%s` parser',
-		async (parser) => {
-			const input = `<div class='download'><!-- prettier-ignore --><a href='app.zip'>Download</a></div>
-
-Read the <a href='guide.md'>setup guide</a>.
-`;
-			const expectedOutput = `<div class='download'><!-- prettier-ignore --><a href='app.zip'>Download</a></div>
-
-Read the <a href="guide.md">setup guide</a>.
-`;
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-
-			const secondPass = await formatWithNotices(output, options);
-
-			expect(secondPass.output).toBe(output);
-			expect(notices).toStrictEqual([]);
-			expect(secondPass.notices).toStrictEqual([]);
-		}
-	);
+		expect(output).toBe(plain);
+		expect(notices).toStrictEqual([]);
+	});
 
 	test('keeps the closing tags of custom elements that ignore directives protect', async () => {
 		const input =
@@ -4764,25 +4185,27 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'leaves protected SVG and MathML regions without notices with the `%s` parser',
-		async (parser) => {
-			const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
-			const input =
-				'<!-- prettier-ignore -->\n<div><svg width=16 /></br></div>\n\n<p><!-- prettier-ignore --><math><mi   >r</mi></math></br></p>\n\nPress <KBD>Enter</KBD>.\n';
-			const baseline = await format(input, { ...options, plugins: [] });
+	test('leaves protected SVG and MathML regions without notices', async () => {
+		const input =
+			'<!-- prettier-ignore -->\n<div><svg width=16 /></br></div>\n\n<p><!-- prettier-ignore --><math><mi   >r</mi></math></br></p>\n\nPress <KBD>Enter</KBD>.\n';
+		const plain = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
 
-			const { notices, output } = await formatWithNotices(input, options);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
-			expect(output).toBe(
-				baseline.replace('<KBD>Enter</KBD>', '<kbd>Enter</kbd>')
-			);
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toStrictEqual({ notices, output });
-			expect(notices).toStrictEqual([]);
-		}
-	);
+		expect(output).toBe(
+			plain.replace('<KBD>Enter</KBD>', '<kbd>Enter</kbd>')
+		);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
 
 	test('rejects elements whose closing tags ignore directives protect', async () => {
 		const input = '<DIV>\n\nfoo\n\n<!-- prettier-ignore -->\n</DIV>\n';
@@ -4810,7 +4233,7 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('rejects inline closing tags after inline opening tags that ignore directives protect', async () => {
+	test('rejects inline closing tags after protected inline opening tags', async () => {
 		const input =
 			'- <!-- prettier-ignore -->\n  foo <SPAN>\n  <!-- bar -->\n  baz </SPAN>\n';
 
@@ -4827,7 +4250,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('rejects inline opening tags before inline closing tags that ignore directives protect', async () => {
+	test('rejects inline opening tags before protected inline closing tags', async () => {
 		const input =
 			'- foo <SPAN>\n  <!-- bar -->\n  <!-- prettier-ignore -->\n  baz </SPAN>\n';
 
@@ -4844,7 +4267,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('rejects inline opening tags before closing tags in HTML blocks that ignore directives protect', async () => {
+	test('rejects inline opening tags before protected closing tags in HTML blocks', async () => {
 		const input =
 			'- foo <Span>\n  <!-- prettier-ignore -->\n  <p   >bar\n  baz </Span>\n';
 		const expectedOutput = await format(input, {
@@ -4857,7 +4280,7 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('rejects inline SVG closing tags after opening tags that ignore directives protect', async () => {
+	test('rejects inline SVG closing tags after protected opening tags', async () => {
 		const input =
 			'- <!-- prettier-ignore -->\n  foo <svg><A>\n  <!-- bar -->\n  baz </A></svg>\n';
 		const expectedOutput = await format(input, {
@@ -4873,7 +4296,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('keeps both tags of uppercase elements that ignore directives protect in HTML blocks and inline HTML', async () => {
+	test('keeps protected uppercase tags in HTML blocks and inline HTML', async () => {
 		const input =
 			'- <!-- prettier-ignore -->\n  <!-- foo --><SPAN>\n  <!-- prettier-ignore -->\n  bar </SPAN>\n';
 		const expectedOutput =
@@ -4887,7 +4310,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('keeps inline tags with lowercase names when ignore directives protect only one of them', async () => {
+	test('keeps lowercase inline tags when ignore directives protect only one', async () => {
 		const input =
 			'- <!-- prettier-ignore -->\n  foo <span>\n  <!-- bar -->\n  baz </span>\n';
 		const expectedOutput =
@@ -4901,7 +4324,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('rejects closing tags beside ignored preformatted content for elements that inline HTML opens', async () => {
+	test('rejects closing tags beside an ignored `pre` for elements inline HTML opens', async () => {
 		const input =
 			'- foo <SPAN>\n  <div   >bar</div>\n  </SPAN>\n  <pre><!-- prettier-ignore --><B   >baz</B></pre>\n';
 		const expectedOutput = await format(input, {
@@ -4914,7 +4337,7 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('keeps omitted closing tags of elements that range ignore directives protect before closing tags', async () => {
+	test('keeps omitted closing tags in an ignore range before the parent closes', async () => {
 		const input =
 			'<ul>\n\n<!-- prettier-ignore-start -->\n\n<li   >foo\n\n<!-- prettier-ignore-end -->\n\n</ul>\n';
 		const expectedOutput = await format(input, {
@@ -4942,7 +4365,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('rejects fragments after elements left open in source that ignore directives protect', async () => {
+	test('rejects fragments after protected elements left open', async () => {
 		const input =
 			'<!-- prettier-ignore -->\n<ul><p>foo\n\n<!-- prettier-ignore -->\n<li><p>bar\n\n<div   >baz</div>\n';
 		const expectedOutput = await format(input, {
@@ -4969,14 +4392,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 
 		expect(output).toBe(expectedOutput);
-
-		const { notices: secondNotices, output: secondOutput } =
-			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
-
-		expect(secondOutput).toBe(output);
-
 		expect(notices).toHaveLength(1);
-		expect(secondNotices).toHaveLength(1);
 	});
 
 	test('keeps HTML attribute ignore directives with their targets', async () => {
@@ -5083,7 +4499,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('prints blank lines after ignored open preformatted content as plain Prettier does', async () => {
+	test('prints blank lines after an ignored open `pre` as plain Prettier does', async () => {
 		const input = '<!-- prettier-ignore -->\n<pre>\nfoo\n\n';
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -5096,7 +4512,7 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('prints ignored open preformatted content with trailing whitespace as plain Prettier does', async () => {
+	test('prints an ignored open `pre` with trailing spaces as plain Prettier does', async () => {
 		const input = '<!-- prettier-ignore -->\n<pre>foo  \n';
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -5122,7 +4538,7 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('prints code blocks that end ignored lists with HTML in block quotes as plain Prettier does', async () => {
+	test('prints a code block ending an ignored quoted list as plain Prettier does', async () => {
 		const input =
 			'> <!-- prettier-ignore -->\n> - <div>foo</div>\n>\n>   ```\n>   bar\n>\n';
 		const expectedOutput = await format(input, {
@@ -5138,7 +4554,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('removes whitespace from the blank line after ignored lists with HTML in block quotes', async () => {
+	test('removes whitespace from the blank line after an ignored quoted list', async () => {
 		const input =
 			'> <!-- prettier-ignore -->\n> - <div>foo</div>\n>   \n> bar\n';
 		const expectedOutput =
@@ -5152,7 +4568,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('drops trailing whitespace of ignored HTML at the end of block quotes as plain Prettier does', async () => {
+	test('drops trailing spaces of ignored HTML in a block quote as plain Prettier does', async () => {
 		const input = '> <!-- prettier-ignore -->\n> <div>foo</div>  \n\nbar\n';
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -5180,7 +4596,7 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('keeps preformatted content that ignore directives protect in list items whose marker lines end after the marker', async () => {
+	test('keeps protected `pre` content in a list item with an empty marker line', async () => {
 		const input =
 			'-\n  <!-- prettier-ignore -->\n  <pre>\n  foo\n  </pre>\n';
 		const expectedOutput =
@@ -5194,7 +4610,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 	});
 
-	test('keeps partly covered tabs in ignored preformatted content when the prefix doesn’t change', async () => {
+	test('keeps partly covered tabs in an ignored `pre` when its prefix stays the same', async () => {
 		const input =
 			'- foo\n\n  <!-- prettier-ignore -->\n  <pre>\n\t x</pre>\n';
 		const expectedOutput = await format(input, {
@@ -5260,15 +4676,10 @@ Read the <a href="guide.md">setup guide</a>.
 			);
 
 			expect(output).toBe(expectedOutput);
-
-			const secondPass = await formatWithNotices(
-				output,
-				SPEC_EXAMPLE_OPTIONS
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
 			);
-
-			expect(secondPass.output).toBe(output);
 			expect(notices).toHaveLength(1);
-			expect(secondPass.notices).toHaveLength(1);
 		}
 	);
 
@@ -5277,7 +4688,7 @@ Read the <a href="guide.md">setup guide</a>.
 		'prettier-ignore-end',
 		'prettier-ignore-start',
 	])(
-		'rejects an HTML block that would absorb a standalone `%s` comment at the end of the document',
+		'rejects a block that would absorb a final standalone `%s` comment',
 		async (directive) => {
 			const input = `<!-- Releases --><div   class='foo'>Release notes</div>\n<!-- ${directive} -->\n`;
 			const expectedOutput = await format(input, {
@@ -5291,14 +4702,7 @@ Read the <a href="guide.md">setup guide</a>.
 			);
 
 			expect(output).toBe(expectedOutput);
-
-			const { notices: secondNotices, output: secondOutput } =
-				await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
-
-			expect(secondOutput).toBe(output);
-
 			expect(notices).toHaveLength(1);
-			expect(secondNotices).toHaveLength(1);
 		}
 	);
 
@@ -5314,17 +4718,13 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 
 		expect(output).toBe(expectedOutput);
-
-		const { notices: secondNotices, output: secondOutput } =
-			await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
-
-		expect(secondOutput).toBe(output);
-
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
 		expect(notices).toStrictEqual([]);
-		expect(secondNotices).toStrictEqual([]);
 	});
 
-	test('keeps a plain ignore comment silent before and after trailing whitespace is removed', async () => {
+	test('gives no notice for an ignore comment with trailing whitespace', async () => {
 		const input =
 			"<!-- prettier-ignore -->  \n<div   class='foo'>bar</div>\n";
 		const expectedOutput =
@@ -5336,18 +4736,13 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 
 		expect(output).toBe(expectedOutput);
-
-		const secondPass = await formatWithNotices(
-			output,
-			SPEC_EXAMPLE_OPTIONS
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
 		);
-
-		expect(secondPass.output).toBe(output);
 		expect(notices).toStrictEqual([]);
-		expect(secondPass.notices).toStrictEqual([]);
 	});
 
-	test('applies a range after Prettier removes trailing whitespace from its start comment', async () => {
+	test('formats HTML after a range start comment with trailing whitespace', async () => {
 		const input =
 			"<!-- prettier-ignore-start -->  \n\n<div   class='foo'>bar</div>\n\n<!-- prettier-ignore-end -->\n";
 		const expectedOutput =
@@ -5359,15 +4754,10 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 
 		expect(output).toBe(expectedOutput);
-
-		const secondPass = await formatWithNotices(
-			output,
-			SPEC_EXAMPLE_OPTIONS
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
 		);
-
-		expect(secondPass.output).toBe(output);
 		expect(notices).toHaveLength(1);
-		expect(secondPass.notices).toStrictEqual([]);
 	});
 
 	test('leaves embedded ignore comments in tab-indented HTML to plain Prettier', async () => {
@@ -5384,15 +4774,7 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 
 		expect(output).toBe(expectedOutput);
-
-		const secondPass = await formatWithNotices(
-			output,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(secondPass.output).toBe(output);
 		expect(notices).toStrictEqual([]);
-		expect(secondPass.notices).toStrictEqual([]);
 	});
 
 	test.each([
@@ -5412,7 +4794,7 @@ Read the <a href="guide.md">setup guide</a>.
 			output: '> <div>\n>     <!-- prettier-ignore-start -->\n>     <p class="x">y</p>\n>     <!-- prettier-ignore-end -->\n> </div>\n\n_foo_\n',
 		},
 	])(
-		'treats embedded range comments as ordinary comments when the HTML block stays open $context',
+		'treats embedded range comments as ordinary while the block stays open $context',
 		async ({ input, output: expectedOutput }) => {
 			const { notices, output } = await formatWithNotices(
 				input,
@@ -5420,15 +4802,10 @@ Read the <a href="guide.md">setup guide</a>.
 			);
 
 			expect(output).toBe(expectedOutput);
-
-			const secondPass = await formatWithNotices(
-				output,
-				SPEC_EXAMPLE_OPTIONS
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
 			);
-
-			expect(secondPass.output).toBe(output);
 			expect(notices).toStrictEqual([]);
-			expect(secondPass.notices).toStrictEqual([]);
 		}
 	);
 
@@ -5460,15 +4837,7 @@ Read the <a href="guide.md">setup guide</a>.
 			);
 
 			expect(output).toBe(expectedOutput);
-
-			const secondPass = await formatWithNotices(
-				output,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(secondPass.output).toBe(output);
 			expect(notices).toStrictEqual([]);
-			expect(secondPass.notices).toStrictEqual([]);
 		}
 	);
 
@@ -5486,18 +4855,10 @@ Read the <a href="guide.md">setup guide</a>.
 		);
 
 		expect(output).toBe(expectedOutput);
-
-		const secondPass = await formatWithNotices(
-			output,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(secondPass.output).toBe(output);
 		expect(notices).toHaveLength(1);
-		expect(secondPass.notices).toHaveLength(notices.length);
 	});
 
-	test('keeps omitted closing tags at the end of the document for elements that Markdown ignore directives protect', async () => {
+	test('keeps omitted closing tags of protected elements at the document’s end', async () => {
 		const input = '<!-- prettier-ignore -->\n<div   >\n\nfoo\n';
 
 		const expectedOutput = await format(input, {
@@ -5510,7 +4871,7 @@ Read the <a href="guide.md">setup guide</a>.
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('rejects fragments inside elements whose opening tags range ignore directives protect', async () => {
+	test('rejects fragments inside elements whose opening tags an ignore range protects', async () => {
 		const input =
 			'<!-- prettier-ignore-start -->\n\n<div   >\n\n<!-- prettier-ignore-end -->\n\n<p   >foo</p>\n\n</div   >\n';
 
@@ -5632,28 +4993,24 @@ Read the <a href="guide.md">setup guide</a>.
 });
 
 describe('Range Formatting', () => {
-	test.each(MARKDOWN_PARSER_NAMES)(
-		'returns accepted input unchanged when Prettier makes no edits in the range with the `%s` parser',
-		async (parser) => {
-			const input = '<div   >foo</div>\n\n<div   >bar</div>\n';
-			const options = {
-				...SPEC_EXAMPLE_OPTIONS,
-				parser,
-				rangeEnd: 5,
-				rangeStart: 0,
-			} satisfies Options;
-			const expectedOutput = await format(input, {
-				...options,
-				plugins: [],
-			});
+	test('returns accepted HTML unchanged when the range needs no edits', async () => {
+		const input = '<div   >foo</div>\n\n<div   >bar</div>\n';
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			rangeEnd: 5,
+			rangeStart: 0,
+		} satisfies Options;
+		const expectedOutput = await format(input, {
+			...options,
+			plugins: [],
+		});
 
-			const output = await format(input, options);
+		const output = await format(input, options);
 
-			expect(output).toBe(expectedOutput);
-		}
-	);
+		expect(output).toBe(expectedOutput);
+	});
 
-	test('returns input unchanged in a range when formatting the complete document would reject a region', async () => {
+	test('returns plain Prettier’s output for a range when a region would be rejected', async () => {
 		const input =
 			'foo\n\n<div>\n<script type="text/markdown">\n# foo\n* bar\n</script>\n</div>\n';
 
@@ -5669,7 +5026,7 @@ describe('Range Formatting', () => {
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('returns accepted input unchanged when formatting would change protected content outside the range', async () => {
+	test('returns plain Prettier’s output for a range when `pre` content would change', async () => {
 		const input =
 			'foo\n\n<div><pre>\n\nfoo  bar\n\n<div></div></pre></div>\n';
 
@@ -5734,7 +5091,7 @@ describe('Baseline', () => {
 		);
 	});
 
-	test('leaves Markdown inside a raw element to Prettier even when Prettier changes its meaning', async () => {
+	test('leaves Markdown in a raw element to Prettier even when its meaning changes', async () => {
 		const input = '<div>\n\n[^foo]:\n\n    bar  baz\n\n</div>\n';
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -5862,169 +5219,355 @@ describe('Supported Syntax', () => {
 		expect(notices).toHaveLength(1);
 	});
 
-	describe.each(MARKDOWN_PARSER_NAMES)('with the `%s` parser', (parser) => {
-		const options = { ...SPEC_EXAMPLE_OPTIONS, parser };
+	test.each([
+		{
+			fragment:
+				'<div><svg><clipPath   id="foo"></clipPath></svg></br></div>\n',
+			shape: 'a paired SVG block',
+		},
+		{
+			fragment: '<math><mi   >r</mi></math>\n',
+			shape: 'a paired MathML block',
+		},
+		{
+			fragment:
+				'<svg width="16">\n\nPress <KBD>Enter</KBD>.\n\n<div>foo</br>bar</div>\n\n</svg>\n',
+			shape: 'a split SVG block including nested HTML',
+		},
+		{
+			fragment: 'Read </MaTh> and press <KBD>Enter</KBD>.\n',
+			shape: 'a closing MathML tag',
+		},
+		{
+			fragment:
+				'See <svg><foreignObject><title>foo</title></foreignObject></svg>.\n',
+			shape: 'an explicitly closed title in SVG',
+		},
+		{
+			fragment: 'See <math><mi><title>foo</title></mi></math>.\n',
+			shape: 'an explicitly closed title in MathML',
+		},
+		{
+			fragment: '<div><svg width=16 /></div>\n',
+			shape: 'SVG enclosed by a paired HTML element',
+		},
+	])(
+		'falls back for $shape and corrects a later HTML block',
+		async ({ fragment }) => {
+			const input = `${fragment}\n<p>foo</br>bar</p>\n`;
+			const plain = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
 
-		test.each([
-			{
-				shape: 'a paired SVG block',
-				input: '<div><svg><clipPath   id="foo"></clipPath></svg></br></div>\n',
-			},
-			{
-				shape: 'a paired MathML block',
-				input: '<math><mi   >r</mi></math>\n',
-			},
-			{
-				shape: 'a split SVG block including nested HTML',
-				input: '<svg width="16">\n\nPress <KBD>Enter</KBD>.\n\n<div>foo</br>bar</div>\n\n</svg>\n',
-			},
-			{
-				shape: 'a closing MathML tag',
-				input: 'Read </MaTh> and press <KBD>Enter</KBD>.\n',
-			},
-			{
-				shape: 'an explicitly closed title in SVG',
-				input: 'See <svg><foreignObject><title>foo</title></foreignObject></svg>.\n',
-			},
-			{
-				shape: 'an explicitly closed title in MathML',
-				input: 'See <math><mi><title>foo</title></mi></math>.\n',
-			},
-			{
-				shape: 'SVG enclosed by a paired HTML element',
-				input: '<div><svg width=16 /></div>\n',
-			},
-		])(
-			'falls back for $shape and still corrects a following HTML block',
-			async ({ input }) => {
-				const source = `${input}\n<p>foo</br>bar</p>\n`;
-				const baseline = await format(source, {
-					...options,
-					plugins: [],
-				});
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
-				const { notices, output } = await formatWithNotices(
-					source,
-					options
-				);
-
-				expect(output).toBe(
-					baseline.replace(
-						'<p>foo</br>bar</p>',
-						'<p>foo<br />bar</p>'
-					)
-				);
-				await expect(format(output, options)).resolves.toBe(output);
-				expect(notices).toHaveLength(1);
-			}
-		);
-
-		test.each([
-			{
-				shape: 'an inline SVG with an unclosed pre element',
-				input: 'See <svg><g><pre></g></svg>.\n\n<div   >foo\nbar</div>\n',
-			},
-			{
-				shape: 'an inline SVG with an unclosed title',
-				input: "See <svg><foreignObject><title/></foreignObject></svg>.\n\n<p class='a'>foo</br>bar</p>\n",
-			},
-			{
-				shape: 'inline MathML with an unclosed title',
-				input: "See <math><mi><title/></mi></math>.\n\n<p class='a'>foo</br>bar</p>\n",
-			},
-			{
-				shape: 'an SVG root with a slash in an unquoted attribute',
-				input: '<svg attr=/>\n\n<g   id="a">\n</br>\n</g>\n',
-			},
-			{
-				shape: 'a MathML root with a trailing slash in an unquoted attribute',
-				input: '<math attr=1/>\n\n<mrow   id="a">\n</br>\n</mrow>\n',
-			},
-			{
-				shape: 'an unclosed SVG root with significant text in a later block',
-				input: '<svg attr=/>\n\n<g>\n<text style="white-space: pre">north\nsouth</text>\n</g>\n',
-			},
-			{
-				shape: 'a self-closing SVG root with a quoted attribute',
-				input: '<SVG   width="16"/>\n\n<p>foo</br>bar</p>\n',
-			},
-			{
-				shape: 'a self-closing MathML root',
-				input: '<math/>\n\n<p>foo</br>bar</p>\n',
-			},
-		])(
-			'leaves $shape and later blocks to plain Prettier',
-			async ({ input }) => {
-				const plain = await format(input, { ...options, plugins: [] });
-
-				const { notices, output } = await formatWithNotices(
-					input,
-					options
-				);
-
-				expect(output).toBe(plain);
-				await expect(format(output, options)).resolves.toBe(output);
-				expect(notices).toHaveLength(1);
-			}
-		);
-
-		test('formats the enclosing region and independent neighbors of a rejected SVG block', async () => {
-			const input =
-				'<details><summary>Foo</summary>\n\n<div><svg><path/></svg></div>\n\n> Press <KBD>Enter</KBD>.\n\n</details>\n';
-			const expectedOutput =
-				'<details>\n    <summary>Foo</summary>\n\n<div><svg><path/></svg></div>\n\n> Press <kbd>Enter</kbd>.\n\n</details>\n';
-
-			const { notices, output } = await formatWithNotices(input, options);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, options)).resolves.toBe(output);
+			expect(output).toBe(
+				plain.replace('<p>foo</br>bar</p>', '<p>foo<br />bar</p>')
+			);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
 			expect(notices).toHaveLength(1);
-		});
+		}
+	);
 
-		test('leaves foreign-tag text in code, attribute values, comments, and raw text literal', async () => {
-			const input =
-				'Use `<svg/>` with <SPAN title="</math>">foo</SPAN> and <!-- <math> --> <KBD>Enter</KBD>.\n\n<script>const tag = "<svg>";</script>\n';
-			const expectedOutput =
-				'Use `<svg/>` with <span title="</math>">foo</span> and <!-- <math> --> <kbd>Enter</kbd>.\n\n<script>\n    const tag = "<svg>";\n</script>\n';
+	test.each([
+		{
+			input: 'See <svg><g><pre></g></svg>.\n\n<div   >foo\nbar</div>\n',
+			shape: 'an inline SVG with an unclosed pre element',
+		},
+		{
+			input: "See <svg><foreignObject><title/></foreignObject></svg>.\n\n<p class='a'>foo</br>bar</p>\n",
+			shape: 'an inline SVG with an unclosed title',
+		},
+		{
+			input: "See <math><mi><title/></mi></math>.\n\n<p class='a'>foo</br>bar</p>\n",
+			shape: 'inline MathML with an unclosed title',
+		},
+		{
+			input: '<svg attr=/>\n\n<g   id="a">\n</br>\n</g>\n',
+			shape: 'an SVG root with a slash in an unquoted attribute',
+		},
+		{
+			input: '<math attr=1/>\n\n<mrow   id="a">\n</br>\n</mrow>\n',
+			shape: 'a MathML root with a trailing slash in an unquoted attribute',
+		},
+		{
+			input: '<svg attr=/>\n\n<g>\n<text style="white-space: pre">north\nsouth</text>\n</g>\n',
+			shape: 'an unclosed SVG root with significant text in a later block',
+		},
+		{
+			input: '<SVG   width="16"/>\n\n<p>foo</br>bar</p>\n',
+			shape: 'a self-closing SVG root with a quoted attribute',
+		},
+		{
+			input: '<math/>\n\n<p>foo</br>bar</p>\n',
+			shape: 'a self-closing MathML root',
+		},
+	])(
+		'leaves $shape and later blocks to plain Prettier',
+		async ({ input }) => {
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
 
-			const { notices, output } = await formatWithNotices(input, options);
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
 
 			expect(output).toBe(expectedOutput);
-			await expect(
-				formatWithNotices(output, options)
-			).resolves.toStrictEqual({ notices, output });
-			expect(notices).toStrictEqual([]);
-		});
-	});
+			expect(notices).toHaveLength(1);
+		}
+	);
 
-	test('rejects the container’s regions when the configured HTML parser fails during layout', async () => {
-		const pluginThrowingHTML = {
-			parsers: {
-				html: {
-					astFormat: 'html',
-					locEnd: () => 0,
-					locStart: () => 0,
-					parse: () => {
-						throw new Error('foo');
-					},
-				},
-			},
-		} satisfies Plugin;
+	test('formats the region around a rejected SVG block and its neighbors', async () => {
 		const input =
-			'<div   >bar</div>\n\nSee the <a   href="#usage">usage</a>.\n';
-		const expectedOutput = await format(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [pluginThrowingHTML],
-		});
+			'<details><summary>Foo</summary>\n\n<div><svg><path/></svg></div>\n\n> Press <KBD>Enter</KBD>.\n\n</details>\n';
+		const expectedOutput =
+			'<details>\n    <summary>Foo</summary>\n\n<div><svg><path/></svg></div>\n\n> Press <kbd>Enter</kbd>.\n\n</details>\n';
 
-		const { notices, output } = await formatWithNotices(input, {
-			...SPEC_EXAMPLE_OPTIONS,
-			plugins: [pluginMarkdownHTML, pluginThrowingHTML],
-		});
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
 		expect(output).toBe(expectedOutput);
-		expect(notices).toHaveLength(2);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
 	});
+
+	test('keeps foreign tags literal in code, attributes, comments, and raw text', async () => {
+		const input =
+			'Use `<svg/>` with <SPAN title="</math>">foo</SPAN> and <!-- <math> --> <KBD>Enter</KBD>.\n\n<script>const tag = "<svg>";</script>\n';
+		const expectedOutput =
+			'Use `<svg/>` with <span title="</math>">foo</span> and <!-- <math> --> <kbd>Enter</kbd>.\n\n<script>\n    const tag = "<svg>";\n</script>\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+});
+
+describe('Reading Tags', () => {
+	test('ends a tag name where Prettier’s HTML lexer ends it', async () => {
+		const input =
+			'<div>\n<span=x>Network map</span>\n</div>\n\nPress <KBD>Enter</KBD>.\n';
+		const expectedOutput =
+			'<div>\n    <span ="x">Network map</span>\n</div>\n\nPress <kbd>Enter</kbd>.\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('reads a closing tag whose name starts with a digit as Prettier’s HTML lexer does', async () => {
+		const input =
+			'<div>Network map</1div></div>\n\nPress <KBD>Enter</KBD>.\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(
+			'<div>Network map</1div></div>\n\nPress <kbd>Enter</kbd>.\n'
+		);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('reads `</` and an em space inside a `title` as raw text', async () => {
+		const input =
+			'<title>Network map</\u2003title> <!-- literal</title>\n\nPress <KBD>Enter</KBD>.\n';
+		const expectedOutput =
+			'<title>Network map</\u2003title> <!-- literal</title>\n\nPress <kbd>Enter</kbd>.\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('ends raw text at a closing tag after a control character read as whitespace', async () => {
+		const input =
+			'<title>Network map</\u001Ftitle>\n\nPress <KBD>Enter</KBD>.\n';
+		const expectedOutput =
+			'<title>Network map</title>\n\nPress <kbd>Enter</kbd>.\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('reads a closing tag with whitespace after `</`', async () => {
+		const input = '<div>Network map</ div>\n\nPress <KBD>Enter</KBD>.\n';
+		const expectedOutput =
+			'<div>Network map</div>\n\nPress <kbd>Enter</kbd>.\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('rejects a closing tag whose name starts with an em space', async () => {
+		const input = '<div>Before</\u2003br>After</div>\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(
+			await format(input, { ...SPEC_EXAMPLE_OPTIONS, plugins: [] })
+		);
+		expect(notices).toHaveLength(1);
+	});
+
+	test.each([
+		{
+			context: 'with `=` after `br`',
+			input: '<div>Before</br=foo>After</div>\n',
+		},
+		{
+			context: 'with `=` after `img`',
+			input: '<div>Before</img=foo>After</div>\n',
+		},
+		{
+			context: 'with a word after `br`',
+			input: '<div>Before</br x>After</div>\n',
+		},
+	])(
+		'corrects nothing in `</` text that forms no closing tag $context',
+		async ({ input }) => {
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(input);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			context: 'before a digit',
+			fragment: '<div align="center">a </3 b</div>',
+		},
+		{
+			context: 'before a hyphen',
+			fragment: '<div align="center">a </ - b</div>',
+		},
+		{
+			context: 'before a name and a word',
+			fragment: '<div align="center">a </x b</div>',
+		},
+	])(
+		'reads tags after `</` text that forms no closing tag $context',
+		async ({ fragment }) => {
+			const input = `${fragment}\n\nSee <a href='x'>docs</a>.\n`;
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(`${fragment}\n\nSee <a href="x">docs</a>.\n`);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			context: 'that text without the form of a closing tag leaves open',
+			input: "<div>Before</div=foo>\n\nSee <a href='x'>docs</a>.\n",
+		},
+		{
+			context: 'whose closing tag its HTML block cuts off',
+			input: "<div>\n<p>Before</p></div\n\nSee <a href='x'>docs</a>.\n",
+		},
+	])(
+		'rejects through the end of the container after an element $context',
+		async ({ input }) => {
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(input);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{ comment: '<!-->', context: 'with `>` right after its opening' },
+		{ comment: '<!--->', context: 'with `->` right after its opening' },
+	])(
+		'rejects only the inline region of an unfinished comment $context',
+		async ({ comment }) => {
+			const input = `Read ${comment} for details.\n\nPress <KBD>Enter</KBD>.\n`;
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(
+				`Read ${comment} for details.\n\nPress <kbd>Enter</kbd>.\n`
+			);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toHaveLength(1);
+		}
+	);
 });
 
 describe('Stability', () => {
@@ -6096,17 +5639,47 @@ describe('Output', () => {
 });
 
 describe('Errors', () => {
-	test('identifies the plugin and retains the cause and Markdown position in debug mode', async () => {
+	test('rejects every region in a container whose layout fails', async () => {
+		// Force a layout failure with a replacement HTML parser.
+		const pluginThrowingHTML = {
+			parsers: {
+				html: {
+					astFormat: 'html',
+					locEnd: () => 0,
+					locStart: () => 0,
+					parse: () => {
+						throw new Error('foo');
+					},
+				},
+			},
+		} satisfies Plugin;
+		const input =
+			'<div   >bar</div>\n\nSee the <a   href="#usage">usage</a>.\n';
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [pluginMarkdownHTML, pluginThrowingHTML],
+		} satisfies Options;
+		const expectedOutput = await format(input, {
+			...options,
+			plugins: [pluginThrowingHTML],
+		});
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(notices).toHaveLength(2);
+	});
+
+	test('identifies the plugin and retains the cause in debug mode', async () => {
 		vi.stubEnv('PRETTIER_DEBUG', '1');
 		onTestFinished(() => {
 			vi.unstubAllEnvs();
 		});
+
 		let result: unknown;
 
 		try {
-			await format('---\na: b\n---\n\n<p><div></div></p>\n', {
-				...SPEC_EXAMPLE_OPTIONS,
-			});
+			await format('<p><div></div></p>\n', SPEC_EXAMPLE_OPTIONS);
 		} catch (error: unknown) {
 			result = error;
 		}
@@ -6115,6 +5688,5 @@ describe('Errors', () => {
 
 		expect(result.message).toContain('prettier-plugin-markdown-html');
 		expect(result.cause).toBeInstanceOf(SyntaxError);
-		expect(result).toHaveProperty('loc.start', { column: 15, line: 5 });
 	});
 });

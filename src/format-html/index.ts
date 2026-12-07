@@ -1,5 +1,5 @@
 import type { Options, ParserOptions } from 'prettier';
-import type { AST } from '../types/index.d.ts';
+import type { AST, PrettierWithDebug } from '../types/index.d.ts';
 import * as prettier from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { reportFormatterFailure } from '../report-error/index.ts';
@@ -100,11 +100,7 @@ async function parseHTML(
 	options: Options | ParserOptions | undefined
 ): Promise<void> {
 	// Prettier exposes parsing with the configured plugins only for debugging.
-	const { __debug } = prettier as unknown as {
-		__debug: {
-			parse: (text: string, options: Options) => Promise<unknown>;
-		};
-	};
+	const { __debug } = prettier as unknown as PrettierWithDebug;
 
 	await __debug.parse(text, getHTMLOptions(options));
 }

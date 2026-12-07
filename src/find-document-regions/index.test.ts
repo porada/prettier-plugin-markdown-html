@@ -85,6 +85,19 @@ async function findMarkdownRegions(markdown: string): Promise<string[]> {
 	return describeRegions(regions);
 }
 
+async function matchHTMLBlocks(
+	markdown: string,
+	ancestors?: ReadonlyArray<Regions.Element>
+): ReturnType<typeof matchRawTags> {
+	const document = await readMarkdown(markdown);
+
+	return matchRawTags(document.root.blocks, {}, ancestors);
+}
+
+function compareFragments(a: Regions.Fragment, b: Regions.Fragment): number {
+	return a.node.position!.start.offset! - b.node.position!.start.offset!;
+}
+
 test('pairs a closing tag with the nearest open element of the same name', async () => {
 	await expect(
 		matchMarkdown('<div><span><div></div></span>\n')
@@ -373,7 +386,7 @@ test('extends an element that never pairs only to the enclosing element’s clos
 	).resolves.toStrictEqual(['block 1-7', 'block 9-9']);
 });
 
-test('extends the region of raw text that a paragraph leaves open to the end of its container', async () => {
+test('extends a paragraph’s unclosed raw text region to the end of its container', async () => {
 	await expect(
 		findMarkdownRegions(
 			'> foo <textarea>bar\n>\n> <p>baz</p>\n\n<p>qux</p>\n'
@@ -664,15 +677,6 @@ foo <b></b>
 	expect(quote!.unpairedClosingTags).toStrictEqual([]);
 });
 
-async function matchHTMLBlocks(
-	markdown: string,
-	ancestors?: ReadonlyArray<Regions.Element>
-): ReturnType<typeof matchRawTags> {
-	const document = await readMarkdown(markdown);
-
-	return matchRawTags(document.root.blocks, {}, ancestors);
-}
-
 test('stops matching after an HTML block leaves more than 100 elements open', async () => {
 	const atLimit = await matchHTMLBlocks(
 		`${'<div>\n\n'.repeat(100)}${'</div>\n\n'.repeat(100)}`
@@ -706,28 +710,23 @@ test('counts the raw elements open around a container toward the limit', async (
 	);
 });
 
-test.each([
-	{
-		elements: 'elements that a later tag closes in their HTML block',
-		markdown: `<ul>\n${'<li>foo\n'.repeat(150)}\n</ul>\n`,
-	},
-	{
-		elements: 'sibling elements',
-		markdown: '<div>\n\nfoo\n\n</div>\n\n'.repeat(150),
-	},
-	{
-		elements: 'void elements',
-		markdown: `<div>\n\n${'<img>\n\n'.repeat(150)}</div>\n`,
-	},
-])(
-	'leaves $elements out of the count of open elements',
-	async ({ markdown }) => {
-		await expect(matchHTMLBlocks(markdown)).resolves.toHaveProperty(
-			'overflow',
-			undefined
-		);
-	}
-);
+test('leaves elements that close later in their HTML block out of the count', async () => {
+	await expect(
+		matchHTMLBlocks(`<ul>\n${'<li>foo\n'.repeat(150)}\n</ul>\n`)
+	).resolves.toHaveProperty('overflow', undefined);
+});
+
+test('leaves sibling elements out of the count of open elements', async () => {
+	await expect(
+		matchHTMLBlocks('<div>\n\nfoo\n\n</div>\n\n'.repeat(150))
+	).resolves.toHaveProperty('overflow', undefined);
+});
+
+test('leaves void elements out of the count of open elements', async () => {
+	await expect(
+		matchHTMLBlocks(`<div>\n\n${'<img>\n\n'.repeat(150)}</div>\n`)
+	).resolves.toHaveProperty('overflow', undefined);
+});
 
 test('counts self-closing elements that matching leaves open', async () => {
 	const atLimit = await matchHTMLBlocks('<div/>\n\n'.repeat(100));
@@ -769,47 +768,37 @@ test('leaves containers beside a container beyond the limit to their own regions
 	]);
 });
 
-test.each([
-	{
-		html: 'all HTML that directives protect',
-		isProtected: true,
-		tail: '',
-	},
-	{
-		html: 'unprotected HTML',
-		isProtected: false,
-		tail: '\n\nfoo <b>bar</b>',
-	},
-])(
-	'marks a region beyond the limit with $html as protected: $isProtected',
-	async ({ isProtected, tail }) => {
-		const { regions } = await findDocumentRegions(
-			await readMarkdown(
-				`<!-- prettier-ignore -->\n<div>foo</div>\n\n<!-- prettier-ignore-start -->\n${'<div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\nbaz${tail}\n`
-			)
-		);
+test('marks a region beyond the limit as protected when directives protect its HTML', async () => {
+	const { regions } = await findDocumentRegions(
+		await readMarkdown(
+			`<!-- prettier-ignore -->\n<div>foo</div>\n\n<!-- prettier-ignore-start -->\n${'<div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\nbaz\n`
+		)
+	);
 
-		expect(regions.map((region) => region.isProtected)).toStrictEqual([
-			isProtected,
-		]);
-	}
-);
+	expect(regions.map((region) => region.isProtected)).toStrictEqual([true]);
+});
+
+test('leaves a region beyond the limit with unprotected HTML unprotected', async () => {
+	const { regions } = await findDocumentRegions(
+		await readMarkdown(
+			`<!-- prettier-ignore -->\n<div>foo</div>\n\n<!-- prettier-ignore-start -->\n${'<div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\nbaz\n\nfoo <b>bar</b>\n`
+		)
+	);
+
+	expect(regions.map((region) => region.isProtected)).toStrictEqual([false]);
+});
 
 test('places a region beyond the limit at the start of the document without a position', async () => {
-	const markdown = `foo\n\n${'<div>\n\n'.repeat(101)}`;
-	const root = (await pluginMarkdown.parsers.markdown.parse(markdown, {
-		originalText: markdown,
+	const input = `foo\n\n${'<div>\n\n'.repeat(101)}`;
+	const root = (await pluginMarkdown.parsers.markdown.parse(input, {
+		originalText: input,
 	} as unknown as ParserOptions)) as AST.RootNode;
 
 	delete root.children[0]!.position;
 
-	const { regions } = await findDocumentRegions(readRawHTML(root, markdown));
+	const { regions } = await findDocumentRegions(readRawHTML(root, input));
 
 	expect(regions.map(({ position }) => position)).toStrictEqual([
 		{ column: 1, line: 1, offset: 0 },
 	]);
 });
-
-function compareFragments(a: Regions.Fragment, b: Regions.Fragment): number {
-	return a.node.position!.start.offset! - b.node.position!.start.offset!;
-}

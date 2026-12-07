@@ -79,7 +79,7 @@ async function decideMarkdown(
 ): Promise<Awaited<ReturnType<typeof decideRegions>>> {
 	return decideRegions(await parseMarkdown(markdown), {
 		originalText: markdown,
-	} as ParserOptions);
+	} as unknown as ParserOptions);
 }
 
 test('lists the HTML of rejected regions, including nested regions', async () => {
@@ -218,7 +218,7 @@ test('names the raw elements open around a Markdown container', async () => {
 	const root = await parseMarkdown('<div>\n\n> <p>foo</p>\n\n</div>\n');
 	const decisions = await decideRegions(root, {
 		originalText: '<div>\n\n> <p>foo</p>\n\n</div>\n',
-	} as ParserOptions);
+	} as unknown as ParserOptions);
 
 	expect(listContainerAncestors(decisions, root.children[1]!)).toStrictEqual([
 		'div',
@@ -317,19 +317,19 @@ test('parses the same HTML however many containers raw elements enclose', async 
 });
 
 test('finds HTML in a container between silenced regions that an extension joins', async () => {
-	const markdown =
+	const input =
 		'<div><!-- prettier-ignore -->\n\n> <b>foo</b>\n\n<section><!-- prettier-ignore -->\n\nbar <pre>\n\n</section>\n';
 
 	await expect(
-		hasUnprotectedRegion(await parseMarkdown(markdown), markdown)
+		hasUnprotectedRegion(await parseMarkdown(input), input)
 	).resolves.toBe(true);
 });
 
 test('skips a container within a silenced region that an extension joins', async () => {
-	const markdown =
+	const input =
 		'<div><!-- prettier-ignore -->\n\nfoo <pre>\n\n> <b>bar</b>\n\n</div>\n';
 
 	await expect(
-		hasUnprotectedRegion(await parseMarkdown(markdown), markdown)
+		hasUnprotectedRegion(await parseMarkdown(input), input)
 	).resolves.toBe(false);
 });

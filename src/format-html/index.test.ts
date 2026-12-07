@@ -1,6 +1,6 @@
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
-import { expect, test, vi } from 'vite-plus/test';
+import { assert, expect, test, vi } from 'vite-plus/test';
 import formatHTML, {
 	checkFormattedHTML,
 	trimHTMLWhitespace,
@@ -93,7 +93,15 @@ test('allows native HTML registrations and excludes unresolved plugins', () => {
 });
 
 test('preserves the parser error when formatted HTML is invalid', async () => {
-	await expect(checkFormattedHTML('<p></span></p>')).rejects.toMatchObject({
-		cause: expect.any(SyntaxError),
-	});
+	let result: unknown;
+
+	try {
+		await checkFormattedHTML('<p></span></p>');
+	} catch (error: unknown) {
+		result = error;
+	}
+
+	assert.instanceOf(result, SyntaxError);
+
+	expect(result.cause).toBeInstanceOf(SyntaxError);
 });

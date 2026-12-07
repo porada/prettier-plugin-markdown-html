@@ -20,6 +20,7 @@ export default defineConfig({
 			},
 		},
 		silent: 'passed-only',
+		taskTitleValueFormatTruncate: 0,
 		typecheck: {
 			enabled: true,
 		},

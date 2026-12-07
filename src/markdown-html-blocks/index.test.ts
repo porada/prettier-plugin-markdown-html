@@ -104,7 +104,7 @@ test('distinguishes Prettier and GFM paragraph interruption', () => {
 });
 
 test('recognizes mixed-case CDATA as a block start in GFM only', () => {
-	const line = '<![cDaTa[example';
+	const line = '<![cDaTa[foo';
 
 	expect(canInterruptParagraph(line, 'gfm')).toBe(true);
 	expect(canInterruptParagraph(line, 'prettier')).toBe(false);
@@ -112,16 +112,17 @@ test('recognizes mixed-case CDATA as a block start in GFM only', () => {
 	expect(isHTMLBlockSequence(`${line}]]>`)).toBe(false);
 });
 
-test.each(['\v', '\f'])(
-	'doesn’t interrupt a paragraph before a search tag with delimiter %j',
-	(delimiter) => {
-		const line = `<search${delimiter}hidden>`;
+test('doesn’t interrupt a paragraph with a search tag delimited by `\\v` or `\\f`', () => {
+	const lineWithVerticalTab = '<search\vhidden>';
+	const lineWithFormFeed = '<search\fhidden>';
 
-		expect(canInterruptParagraph(line, 'either')).toBe(false);
-		expect(startsHTMLBlock(line, 'gfm')).toBe(true);
-		expect(startsHTMLBlock(line, 'prettier')).toBe(false);
-	}
-);
+	expect(canInterruptParagraph(lineWithVerticalTab, 'either')).toBe(false);
+	expect(startsHTMLBlock(lineWithVerticalTab, 'gfm')).toBe(true);
+	expect(startsHTMLBlock(lineWithVerticalTab, 'prettier')).toBe(false);
+	expect(canInterruptParagraph(lineWithFormFeed, 'either')).toBe(false);
+	expect(startsHTMLBlock(lineWithFormFeed, 'gfm')).toBe(true);
+	expect(startsHTMLBlock(lineWithFormFeed, 'prettier')).toBe(false);
+});
 
 test('recognizes complete Type 7 tags only outside paragraphs', () => {
 	expect(startsHTMLBlock('<hgroup>')).toBe(true);
@@ -135,16 +136,35 @@ test('recognizes complete Type 7 tags only outside paragraphs', () => {
 	expect(canInterruptParagraph('<span>', 'either')).toBe(false);
 });
 
-test.each(['<a href=foo/bar>', '<span\vhidden>', '<span>\f', '</span> \f'])(
-	'recognizes the complete tag %j only in GFM',
-	(line) => {
-		expect(startsHTMLBlock(line, 'gfm')).toBe(true);
-		expect(startsHTMLBlock(line, 'prettier')).toBe(false);
-		expect(startsHTMLBlock(line)).toBe(true);
-		expect(canInterruptParagraph(line, 'either')).toBe(false);
-		expect(isHTMLBlockSequence(line)).toBe(false);
-	}
-);
+test('recognizes tags that only GFM reads as complete as GFM block starts', () => {
+	const lineWithSlash = '<a href=foo/bar>';
+	const lineWithVerticalTab = '<span\vhidden>';
+	const lineWithFormFeed = '<span>\f';
+	const closingLineWithFormFeed = '</span> \f';
+
+	expect(startsHTMLBlock(lineWithSlash, 'gfm')).toBe(true);
+	expect(startsHTMLBlock(lineWithSlash, 'prettier')).toBe(false);
+	expect(startsHTMLBlock(lineWithSlash)).toBe(true);
+	expect(canInterruptParagraph(lineWithSlash, 'either')).toBe(false);
+	expect(isHTMLBlockSequence(lineWithSlash)).toBe(false);
+	expect(startsHTMLBlock(lineWithVerticalTab, 'gfm')).toBe(true);
+	expect(startsHTMLBlock(lineWithVerticalTab, 'prettier')).toBe(false);
+	expect(startsHTMLBlock(lineWithVerticalTab)).toBe(true);
+	expect(canInterruptParagraph(lineWithVerticalTab, 'either')).toBe(false);
+	expect(isHTMLBlockSequence(lineWithVerticalTab)).toBe(false);
+	expect(startsHTMLBlock(lineWithFormFeed, 'gfm')).toBe(true);
+	expect(startsHTMLBlock(lineWithFormFeed, 'prettier')).toBe(false);
+	expect(startsHTMLBlock(lineWithFormFeed)).toBe(true);
+	expect(canInterruptParagraph(lineWithFormFeed, 'either')).toBe(false);
+	expect(isHTMLBlockSequence(lineWithFormFeed)).toBe(false);
+	expect(startsHTMLBlock(closingLineWithFormFeed, 'gfm')).toBe(true);
+	expect(startsHTMLBlock(closingLineWithFormFeed, 'prettier')).toBe(false);
+	expect(startsHTMLBlock(closingLineWithFormFeed)).toBe(true);
+	expect(canInterruptParagraph(closingLineWithFormFeed, 'either')).toBe(
+		false
+	);
+	expect(isHTMLBlockSequence(closingLineWithFormFeed)).toBe(false);
+});
 
 test('distinguishes the self-closing delimiter from a slash in an unquoted value', () => {
 	expect(isHTMLBlockSequence('<a href=foo/>')).toBe(true);

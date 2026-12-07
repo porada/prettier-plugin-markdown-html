@@ -1,6 +1,6 @@
 import type { ParserOptions, Plugin, Printer } from 'prettier';
 import type { RoleSentinels } from '../check-printed-regions/printed-fragments/index.ts';
-import type { AST, ParserName } from '../types/index.d.ts';
+import type { AST, ParserName, PrettierWithDebug } from '../types/index.d.ts';
 import * as prettier from 'prettier';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { omitParserOptions } from '../format-html/index.ts';
@@ -14,14 +14,7 @@ export default async function printTrial(
 	{ markers, paragraphStartSuffix }: RoleSentinels,
 	printer: Printer<AST.Node>
 ): Promise<string> {
-	const { __debug } = prettier as unknown as {
-		__debug: {
-			formatAST: (
-				ast: unknown,
-				options: unknown
-			) => Promise<{ formatted: string }>;
-		};
-	};
+	const { __debug } = prettier as unknown as PrettierWithDebug;
 	const trialPrinter: Printer<AST.Node> = {
 		...printer,
 		preprocess(ast, printOptions) {
