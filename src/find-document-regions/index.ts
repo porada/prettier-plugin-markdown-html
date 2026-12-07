@@ -506,7 +506,13 @@ async function findContainerRegions(
 	}
 
 	for (const [index, elements] of leftOpenElements) {
-		getRunRegion(index).elements.push(...elements);
+		const region = getRunRegion(index);
+
+		// A Markdown block can leave more elements open than JavaScript can
+		// pass to `push` in one call.
+		for (const element of elements) {
+			region.elements.push(element);
+		}
 	}
 
 	for (const element of matching.elements) {

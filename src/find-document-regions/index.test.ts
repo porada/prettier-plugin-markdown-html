@@ -411,6 +411,37 @@ test('starts the region of raw text that a table cell leaves open at that cell',
 	]);
 });
 
+test('collects 200,000 elements that a paragraph leaves open in its region', async () => {
+	const tokens = Array.from({ length: 200_000 }, () => ({
+		kind: 'opening-tag',
+		name: 'pre',
+	}));
+	const paragraph = { type: 'paragraph' };
+	const document = {
+		protections: new Map(),
+		root: {
+			blocks: [],
+			containers: [],
+			inlines: [
+				{
+					fragments: [{ isBlock: false, tokens }],
+					index: 0,
+					isSetext: false,
+					node: paragraph,
+				},
+			],
+			node: { children: [paragraph] },
+		},
+	} as unknown as Regions.Document;
+
+	const { regions } = await findDocumentRegions(document);
+	const [region] = regions;
+
+	expect(region!.elements.map(({ opening }) => opening)).toStrictEqual(
+		tokens
+	);
+});
+
 test('extends the region of an opaque construct to the end of its container', async () => {
 	await expect(
 		findMarkdownRegions(

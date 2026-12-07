@@ -117,7 +117,9 @@ function listFragments(
 
 	// Nested regions can be thousands deep, so collect them without recursion.
 	for (const current of pending) {
-		fragments.push(...current.fragments);
+		for (const fragment of current.fragments) {
+			fragments.push(fragment);
+		}
 
 		for (const nested of current.regions) {
 			if (
