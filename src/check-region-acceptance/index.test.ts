@@ -595,6 +595,23 @@ test('locates the first foreign tag in each affected region', async () => {
 	]);
 });
 
+test.each([
+	{ head: '<div><svg></svg>', verdict: 'open-elements at 201:1' },
+	{
+		head: '<div><!-- prettier-ignore --><svg></svg>',
+		verdict: 'embedded-ignore',
+	},
+])(
+	'decides a container with more than 100 open elements as $verdict',
+	async ({ head, verdict }) => {
+		await expect(
+			decideRegions(
+				`${head}\n\n${'<div>\n\n'.repeat(100)}foo <b></i>\n\n${'</div>\n\n'.repeat(101)}`
+			)
+		).resolves.toStrictEqual([`block 1-405: ${verdict}`]);
+	}
+);
+
 test('decides regions nested 10,000 deep, each after the regions inside it', async () => {
 	const source = '<div><!-- prettier-ignore -->';
 	const regions = Array.from(

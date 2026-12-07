@@ -117,6 +117,9 @@ export namespace Regions {
 		kind: 'block';
 		lastIndex: number;
 		nodes: AST.Node[];
+		// When present, this is the first open element beyond the limit, and
+		// the region spans the container and its descendants.
+		overflow?: Element;
 	} & RegionBase;
 
 	export type ClosingTag = ClosingTagToken & Location;
@@ -284,14 +287,15 @@ export namespace Regions {
 		unpairedClosingTags: ClosingTag[];
 	};
 
-	// Acceptance checks can report an input problem or an HTML parser failure.
+	// Each problem carries a Markdown source position for rejection notices.
 	export type Problem =
 		| {
 				cause: unknown;
 				kind: 'unformattable';
 				position: AST.Point;
 		  }
-		| { kind: 'input'; position: AST.Point };
+		| { kind: 'input'; position: AST.Point }
+		| { kind: 'open-elements'; position: AST.Point };
 
 	export type Suppression = { kind: 'embedded-ignore' };
 

@@ -3,11 +3,16 @@ import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import { isRawTextTag, isVoidTag } from '../html-tags/index.ts';
+import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 
 // Append a custom element to reveal which ancestors Prettier leaves open at the
 // end of the HTML block. Identify it by position so source content cannot be
 // mistaken for the marker.
 const BLOCK_END_MARKER = '<prettier-plugin-markdown-html-block-end>';
+
+// An HTML block may leave up to this many raw elements open, including those
+// inherited from enclosing Markdown containers.
+export const MAX_OPEN_ELEMENTS = 100;
 
 // Use the start of the document when a node has no position.
 const UNKNOWN_POINT: Regions.Location['position'] = {
@@ -33,6 +38,8 @@ type Matching = {
 	// Each entry gives the index of a block among its container’s children and
 	// the elements still open after it, outermost first.
 	openElementsAfter: Array<{ elements: Regions.Element[]; index: number }>;
+	// Matching records the first excess element and skips the remaining blocks.
+	overflow: Regions.Element | undefined;
 	unpairedClosingTags: Regions.ClosingTag[];
 };
 
@@ -105,6 +112,7 @@ export async function matchRawTags(
 	const closedInBlock = new Set<Regions.Element>();
 	// Keep the elements around the current position in outermost-first order.
 	let openElements: Regions.Element[] = [];
+	let overflow: Regions.Element | undefined;
 
 	for (const fragment of fragments) {
 		const context = [...ancestors, ...openElements];
@@ -190,6 +198,12 @@ export async function matchRawTags(
 		}
 
 		if (fragment.isBlock) {
+			// Stop before later blocks copy the growing stack again.
+			if (ancestors.length + openElements.length > MAX_OPEN_ELEMENTS) {
+				overflow = [...ancestors, ...openElements][MAX_OPEN_ELEMENTS];
+				break;
+			}
+
 			openElementsAfter.push({
 				elements: [...openElements],
 				index: fragment.index,
@@ -203,7 +217,7 @@ export async function matchRawTags(
 		}
 	}
 
-	return { elements, openElementsAfter, unpairedClosingTags };
+	return { elements, openElementsAfter, overflow, unpairedClosingTags };
 }
 
 /**
@@ -393,6 +407,17 @@ async function findContainerRegions(
 		corrections,
 		ancestors
 	);
+
+	if (matching.overflow) {
+		return [
+			createOverflowRegion(container, {
+				ancestors,
+				enclosing,
+				overflow: matching.overflow,
+			}),
+		];
+	}
+
 	const spans = findSpans(container, matching, children.length);
 	const regionsByKey = new Map<string, Regions.BlockRegion>();
 	const regionsByIndex = new Map<number, Regions.BlockRegion>();
@@ -595,6 +620,68 @@ async function findContainerRegions(
 	}
 
 	return sortRegions(outerRegions);
+}
+
+/**
+ * Creates one fallback region covering the container and its descendants once
+ * too many elements remain open after an HTML block.
+ */
+function createOverflowRegion(
+	container: Regions.Container,
+	{
+		ancestors,
+		enclosing,
+		overflow,
+	}: {
+		ancestors: ReadonlyArray<Regions.Element>;
+		enclosing: Regions.Region | undefined;
+		overflow: Regions.Element;
+	}
+): Regions.BlockRegion {
+	const nodes = [...container.node.children];
+	const fragments: Regions.Fragment[] = [];
+	const pending = [container];
+
+	for (const current of pending) {
+		for (const fragment of current.blocks) {
+			fragments.push(fragment);
+		}
+
+		// Source setext headings have no HTML regions.
+		for (const inline of current.inlines) {
+			if (!inline.isSetext) {
+				for (const fragment of inline.fragments) {
+					fragments.push(fragment);
+				}
+			}
+		}
+
+		for (const nested of current.containers) {
+			pending.push(nested);
+		}
+	}
+
+	return {
+		ancestors: [...ancestors],
+		container,
+		elements: [],
+		firstIndex: 0,
+		fragments,
+		isProtected: fragments.every(
+			({ node, protection }) =>
+				protection !== undefined ||
+				getIgnoreCommentKind(node) !== undefined
+		),
+		kind: 'block',
+		lastIndex: nodes.length - 1,
+		nodes,
+		overflow,
+		parent: enclosing,
+		// Matching stops after an HTML block, so the container has children.
+		position: nodes[0]!.position?.start ?? UNKNOWN_POINT,
+		regions: [],
+		unpairedClosingTags: [],
+	};
 }
 
 /**

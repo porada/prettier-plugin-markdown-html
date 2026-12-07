@@ -54,8 +54,7 @@ export default async function checkRegionAcceptance(
 }
 
 /**
- * Evaluates a region after its children have verdicts. An embedded ignore
- * comment or foreign tag rules out the region before HTML validation.
+ * Evaluates a region using the verdicts already recorded for its children.
  */
 async function decideRegion(
 	region: Regions.Region,
@@ -66,6 +65,17 @@ async function decideRegion(
 		verdicts.set(region, {
 			isAccepted: false,
 			problem: { kind: 'embedded-ignore' },
+		});
+		return;
+	}
+
+	if (region.kind === 'block' && region.overflow) {
+		verdicts.set(region, {
+			isAccepted: false,
+			problem: {
+				kind: 'open-elements',
+				position: region.overflow.opening.position,
+			},
 		});
 		return;
 	}

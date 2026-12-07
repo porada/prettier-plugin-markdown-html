@@ -210,7 +210,10 @@ export function listRejectedNodes(decisions: RegionDecisions): Set<AST.Node> {
 			isInRejectedRegion || decisions.problems.has(region);
 
 		if (isRejectedRegion) {
-			nodes.push(...region.fragments.map(({ node }) => node));
+			// A region can hold more fragments than `push` accepts in one call.
+			for (const { node } of region.fragments) {
+				nodes.push(node);
+			}
 		}
 
 		for (const nested of region.regions.toReversed()) {

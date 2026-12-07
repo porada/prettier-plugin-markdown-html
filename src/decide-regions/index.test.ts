@@ -159,6 +159,27 @@ test('lists the HTML of rejected regions nested 10,000 deep', () => {
 	).toStrictEqual(regions.map(({ position }) => position.offset));
 });
 
+test('lists the HTML of a rejected region with 200,000 fragments', () => {
+	const fragments = Array.from({ length: 200_000 }, (_, index) => ({
+		node: { position: { start: { offset: index } } },
+	}));
+	const region = {
+		fragments,
+		position: { offset: 0 },
+		regions: [],
+	} as unknown as Regions.Region;
+	const decisions = {
+		documentRegions: { regions: [region] },
+		problems: new Map([
+			[region, { kind: 'open-elements', position: region.position }],
+		]),
+	} as unknown as RegionDecisions;
+
+	expect([...listRejectedNodes(decisions)]).toStrictEqual(
+		fragments.map(({ node }) => node)
+	);
+});
+
 test('lists the notice of a rejected region nested 10,000 deep', () => {
 	const regions = nestRegions(10_000);
 	const region = regions.at(-1)!;

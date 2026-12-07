@@ -3675,6 +3675,14 @@ test.each([
 		head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
 	},
 	{
+		content: 'more than 100 open elements in one ignored range',
+		head: `<!-- prettier-ignore-start -->\n${'<div>\n\n'.repeat(101)}${'</div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\n`,
+	},
+	{
+		content: 'more than 100 open elements with an ignore comment',
+		head: `<div><!-- prettier-ignore -->\n\n${'<div>\n\n'.repeat(100)}${'</div>\n\n'.repeat(101)}`,
+	},
+	{
 		// Prettier can’t parse `</br>`. Without corrections, the later `</p>`
 		// closes a paragraph in the same block. The paragraph containing the
 		// ignore comment stays open around the block quote.
@@ -3748,6 +3756,10 @@ test.each([
 	{
 		content: 'raw text that a paragraph leaves open',
 		head: 'Run <script>\n\nfoo\n\n',
+	},
+	{
+		content: 'more than 100 open elements',
+		head: `${'<div>\n\n'.repeat(101)}${'</div>\n\n'.repeat(101)}`,
 	},
 ])(
 	'reports skipped HTML once beyond the depth limit for $content',
@@ -3963,6 +3975,460 @@ test('formats block quotes 300 levels deep as plain Prettier does', async () => 
 	});
 
 	expect(output).toBe(expectedOutput);
+});
+
+/**
+ * Nests `div` elements in separate HTML blocks around the content. The marker
+ * starts a block quote or list item, and the prefix continues it.
+ */
+function nestInHTMLBlocks(
+	count: number,
+	{
+		attributes = '',
+		content = 'foo',
+		isClosed = true,
+		marker = '',
+		prefix = marker,
+	}: {
+		attributes?: string;
+		content?: string;
+		isClosed?: boolean;
+		marker?: string;
+		prefix?: string;
+	} = {}
+): string {
+	const lines = [
+		...Array.from({ length: count }, () => `<div${attributes}>`),
+		content,
+		...Array.from({ length: isClosed ? count : 0 }, () => '</div>'),
+	];
+
+	return lines
+		.map(
+			(line, index) =>
+				`${index === 0 ? marker : prefix}${line}\n${prefix.trimEnd()}\n`
+		)
+		.join('');
+}
+
+/**
+ * Returns the text from the start marker up to but excluding the end marker.
+ */
+function sliceBetween(text: string, start: string, end: string): string {
+	return text.slice(text.indexOf(start), text.indexOf(end));
+}
+
+function openParagraphsInDiv(count: number, closingTag: string): string {
+	return `<div   class="foo">\n${'<p>Item\n'.repeat(count)}<p>Line${closingTag}</p>\n\nText\n\n</div>\n\nOther <b   >bold</b>.\n`;
+}
+
+test('formats HTML blocks with 100 elements open at once', async () => {
+	const input = nestInHTMLBlocks(100, { attributes: "   class='foo'" });
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+	};
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toContain('<div class="foo">');
+	expect(output).not.toContain("'foo'");
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test.each([
+	{
+		closing: 'without closing tags',
+		count: 100,
+		isClosed: false,
+		position: '1:1',
+	},
+	{
+		closing: 'without closing tags',
+		count: 101,
+		isClosed: false,
+		position: '201:1',
+	},
+	{
+		closing: 'with closing tags',
+		count: 101,
+		isClosed: true,
+		position: '201:1',
+	},
+	{
+		closing: 'with closing tags',
+		count: 3000,
+		isClosed: true,
+		position: '201:1',
+	},
+	{
+		closing: 'without closing tags',
+		count: 3000,
+		isClosed: false,
+		position: '201:1',
+	},
+])(
+	'leaves $count elements open to plain Prettier $closing',
+	async ({ count, isClosed, position }) => {
+		const input = nestInHTMLBlocks(count, {
+			attributes: "   class='foo'",
+			isClosed,
+		});
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const expectedOutput = await format(input, { parser: 'markdown' });
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual([
+			[expect.stringContaining(`(${position})`)],
+		]);
+		expect(secondPass.notices).toHaveLength(1);
+	}
+);
+
+test.each([
+	{
+		elements: 'elements that a later tag closes in their HTML block',
+		input: `<ul   class='foo'>\n${'<li>bar\n'.repeat(149)}<li>bar</li>\n\nbaz\n\n</ul>\n`,
+	},
+	{
+		elements: 'sibling elements',
+		input: "<div   class='foo'>\n\nbar\n\n</div>\n\n".repeat(150),
+	},
+	{
+		elements: 'void elements',
+		input: `<div   class='foo'>\n\n${"<img   src='bar'>\n\n".repeat(150)}</div>\n`,
+	},
+])(
+	'formats more than 100 $elements in a Markdown container',
+	async ({ input }) => {
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toContain('class="foo"');
+		expect(output).not.toContain("'");
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	}
+);
+
+test.each([
+	{ container: 'block quote', marker: '> ', position: '85:3', prefix: '> ' },
+	{ container: 'list item', marker: '- ', position: '85:3', prefix: '  ' },
+])(
+	'counts elements open around a $container toward the limit',
+	async ({ marker, position, prefix }) => {
+		const input = [
+			'<div>'.repeat(60),
+			'',
+			'Capped:',
+			'',
+			nestInHTMLBlocks(41, {
+				attributes: "   class='foo'",
+				marker,
+				prefix,
+			}),
+			'Sibling:',
+			'',
+			nestInHTMLBlocks(40, {
+				attributes: "   class='bar'",
+				marker,
+				prefix,
+			}),
+			'End.',
+			'',
+			'</div>'.repeat(60),
+			'',
+		].join('\n');
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const expectedOutput = await format(input, { parser: 'markdown' });
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(sliceBetween(output, 'Capped:', 'Sibling:')).toBe(
+			sliceBetween(expectedOutput, 'Capped:', 'Sibling:')
+		);
+		expect(sliceBetween(output, 'Sibling:', 'End.')).toContain(
+			'class="bar"'
+		);
+		expect(sliceBetween(output, 'Sibling:', 'End.')).not.toContain("'bar'");
+		expect(output.slice(0, output.indexOf('Capped:'))).not.toBe(
+			expectedOutput.slice(0, expectedOutput.indexOf('Capped:'))
+		);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual([
+			[expect.stringContaining(`(${position})`)],
+		]);
+	}
+);
+
+test('leaves every region of a container beyond the limit to plain Prettier with one notice', async () => {
+	const input = `<p   class='foo'>bar</p>\n\n${nestInHTMLBlocks(101, {
+		content:
+			"> <b   >baz</b>\n\n- <i   >qux</i>\n\nSee <a   href='#quux'>quux</a>.",
+	})}`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+	};
+
+	const expectedOutput = await format(input, { parser: 'markdown' });
+	const { notices, output } = await formatWithNotices(input, options);
+	const secondPass = await formatWithNotices(output, options);
+
+	expect(output).toBe(expectedOutput);
+	expect(secondPass.output).toBe(output);
+	expect(notices).toStrictEqual([[expect.stringContaining('(203:1)')]]);
+	expect(secondPass.notices).toHaveLength(1);
+});
+
+test('corrects closing tags only outside a container beyond the limit', async () => {
+	const input = `${nestInHTMLBlocks(101, {
+		content: '<p>Line</br></p>',
+		marker: '- ',
+		prefix: '  ',
+	})}- <p>Line</br></p>\n`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+	};
+
+	const plainOutput = await format(input, { parser: 'markdown' });
+	const lastTag = plainOutput.lastIndexOf('</br>');
+	const expectedOutput = `${plainOutput.slice(0, lastTag)}<br />${plainOutput.slice(lastTag + '</br>'.length)}`;
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toHaveLength(1);
+});
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		['</br>', '</span>'].map((tag) => ({ parser, tag }))
+	)
+)(
+	'limits 150 unclosed paragraphs before `$tag` with the `$parser` parser',
+	async ({ parser, tag }) => {
+		const input = openParagraphsInDiv(150, tag);
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		const expectedOutput = await format(input, { parser });
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual([[expect.stringContaining('(101:1)')]]);
+		expect(secondPass.notices).toStrictEqual([
+			[expect.stringContaining('(101:1)')],
+		]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'corrects `</br>` after 80 unclosed paragraphs with the `%s` parser',
+	async (parser) => {
+		const input = openParagraphsInDiv(80, '</br>');
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(
+			`<div class="foo">\n${'  <p>Item</p>\n'.repeat(80)}  <p>Line<br /></p>\n\nText\n\n</div>\n\nOther <b>bold</b>.\n`
+		);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual([]);
+		expect(secondPass.notices).toStrictEqual([]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'rejects `</span>` after 80 unclosed paragraphs with the `%s` parser',
+	async (parser) => {
+		const input = openParagraphsInDiv(80, '</span>');
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		const plainOutput = await format(input, { parser });
+		const expectedOutput = plainOutput.replace(
+			'Other <b   >bold</b>.',
+			'Other <b>bold</b>.'
+		);
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual([[expect.stringContaining('(2:1)')]]);
+		expect(secondPass.notices).toStrictEqual([
+			[expect.stringContaining('(2:1)')],
+		]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats 150 paragraphs the HTML parser closes with the `%s` parser',
+	async (parser) => {
+		const input = openParagraphsInDiv(150, '<br />');
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(
+			`<div class="foo">\n${'  <p>Item</p>\n'.repeat(150)}  <p>Line<br /></p>\n\nText\n\n</div>\n\nOther <b>bold</b>.\n`
+		);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual([]);
+		expect(secondPass.notices).toStrictEqual([]);
+	}
+);
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'formats a block quote within the limit after a correction with the `%s` parser',
+	async (parser) => {
+		const input = `<div   class="foo">\n${'<p>Item\n'.repeat(99)}<p>Line</br></p>\n\n> <section   class='inside'>\n>\n> Quoted text\n>\n> </section>\n\n</div>\n\nOther <b   >bold</b>.\n`;
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(
+			`<div class="foo">\n${'  <p>Item</p>\n'.repeat(99)}  <p>Line<br /></p>\n\n> <section class="inside">\n>\n> Quoted text\n>\n> </section>\n\n</div>\n\nOther <b>bold</b>.\n`
+		);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual([]);
+		expect(secondPass.notices).toStrictEqual([]);
+	}
+);
+
+test.each([
+	{
+		html: 'no ignore comment',
+		input: nestInHTMLBlocks(101, { attributes: "   class='bar'" }),
+		noticeCount: 1,
+	},
+	{
+		html: 'an ignore comment in the first element of 100',
+		input: `<div><!-- prettier-ignore -->\n\n${nestInHTMLBlocks(99)}</div>\n`,
+		noticeCount: 0,
+	},
+	{
+		html: 'an ignore comment in the first element',
+		input: `<div><!-- prettier-ignore -->\n\n${nestInHTMLBlocks(100)}</div>\n`,
+		noticeCount: 0,
+	},
+	{
+		html: 'an ignore comment in an earlier independent element',
+		input: `<p><!-- prettier-ignore --><b   >bar</b></p>\n\n${nestInHTMLBlocks(101)}`,
+		noticeCount: 0,
+	},
+	{
+		html: 'an ignore comment in a nested block quote',
+		input: nestInHTMLBlocks(101, {
+			content: '> <b>bar<!-- prettier-ignore --></b>',
+		}),
+		noticeCount: 0,
+	},
+	{
+		html: 'an ignore comment in a nested paragraph',
+		input: nestInHTMLBlocks(101, {
+			content: '- See <!-- prettier-ignore --><b   >bar</b>.',
+		}),
+		noticeCount: 0,
+	},
+	{
+		html: 'ignore comment text in an attribute',
+		input: `<div title="<!-- prettier-ignore -->">bar</div>\n\n${nestInHTMLBlocks(101)}`,
+		noticeCount: 1,
+	},
+	{
+		html: 'ignore comment text in a script',
+		input: `<script>\n<!-- prettier-ignore -->\n</script>\n\n${nestInHTMLBlocks(101)}`,
+		noticeCount: 1,
+	},
+	{
+		html: 'a list item that a directive protects',
+		input: `<!-- prettier-ignore -->\n${nestInHTMLBlocks(101, { marker: '- ', prefix: '  ' })}\n<p   class='foo'>bar</p>\n`,
+		noticeCount: 0,
+	},
+	{
+		html: 'HTML that a range protects',
+		input: `<!-- prettier-ignore-start -->\n${nestInHTMLBlocks(101)}<!-- prettier-ignore-end -->\n\nbar\n`,
+		noticeCount: 0,
+	},
+	{
+		html: 'protected HTML beside unprotected HTML',
+		input: `<!-- prettier-ignore-start -->\n${nestInHTMLBlocks(101)}<!-- prettier-ignore-end -->\n\nbar <b   >baz</b>\n`,
+		noticeCount: 1,
+	},
+])(
+	'gives $noticeCount notices beyond the open element limit for $html',
+	async ({ input, noticeCount }) => {
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
+
+		const plainOutput = await format(input, { parser: 'markdown' });
+		const expectedOutput = plainOutput.replace(
+			"<p   class='foo'>",
+			'<p class="foo">'
+		);
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toHaveLength(noticeCount);
+		expect(secondPass.notices).toHaveLength(noticeCount);
+	}
+);
+
+test('throws for elements open beyond the limit when `PRETTIER_DEBUG` is set', async () => {
+	vi.stubEnv('PRETTIER_DEBUG', '1');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+
+	await expect(
+		format(nestInHTMLBlocks(101), {
+			parser: 'markdown',
+			plugins: [pluginMarkdownHTML],
+		})
+	).rejects.toThrow(
+		/^\[prettier-plugin-markdown-html\] `PRETTIER_DEBUG` stopped formatting \(201:1\)\. /
+	);
+});
+
+test('formats elements open beyond the limit around an ignore comment when `PRETTIER_DEBUG` is set', async () => {
+	vi.stubEnv('PRETTIER_DEBUG', '1');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const input = `<div><!-- prettier-ignore -->\n\n${nestInHTMLBlocks(100)}</div>\n`;
+
+	const expectedOutput = await format(input, { parser: 'markdown' });
+
+	await expect(
+		format(input, { parser: 'markdown', plugins: [pluginMarkdownHTML] })
+	).resolves.toBe(expectedOutput);
 });
 
 test('formats in standalone mode', async () => {

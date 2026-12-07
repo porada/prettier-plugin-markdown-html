@@ -16,6 +16,14 @@ The two [corrections](../SPEC.md#corrections) act on a single closing token. Clo
 
 Formatting can move an embedded ignore comment into a Markdown block of its own. On the next pass it can protect a different node, start a range, or end one. A trial print alone can miss this when a line break separates a block’s closing delimiter from the comment. The [ignore rules](../SPEC.md#ignore-directives) therefore distinguish comments by where they occur in the input.
 
+### Nesting Limits
+
+The plugin uses additional stack frames for each level it traverses in the Markdown tree. In deeply nested lists and block quotes, it exhausted the call stack on inputs plain Prettier could still format.
+
+Without a limit, the work of building regions for raw elements that remain open across Markdown blocks grows with the square of their nesting depth. The cap bounds that work while allowing much deeper nesting than typical documents use. Malformed HTML can leave the plugin tracking elements that a browser would close during error recovery. Each tracked element still comes from a distinct non-void opening tag in the source.
+
+The [nesting limits](../SPEC.md#limits) define both thresholds in terms of the input. That gives tests a stable boundary for each fallback even when the runtime’s stack or heap size changes.
+
 ### Plain Prettier Baseline
 
 [Plain Prettier’s output](../SPEC.md#baseline) shows whether its Markdown formatting already changed how the input renders. That distinction matters around wraps, fences, tables, and math near raw HTML.

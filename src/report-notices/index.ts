@@ -1,4 +1,5 @@
 import type { Notice } from '../decide-regions/index.ts';
+import { MAX_OPEN_ELEMENTS } from '../find-document-regions/index.ts';
 import { MAX_MARKDOWN_DEPTH } from '../markdown-depth/index.ts';
 import {
 	describeFormatterError,
@@ -77,6 +78,12 @@ function describeProblem(problem: Notice): {
 			return {
 				position,
 				reason: `The Markdown syntax tree is more than ${MAX_MARKDOWN_DEPTH} levels deep.`,
+			};
+
+		case 'open-elements':
+			return {
+				position,
+				reason: `More than ${MAX_OPEN_ELEMENTS} HTML elements remain open after this block.`,
 			};
 
 		case 'unformattable':

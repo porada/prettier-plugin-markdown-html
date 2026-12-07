@@ -7,6 +7,7 @@ const POSITION = { column: 2, line: 3, offset: 10 };
 test.each<Notice>([
 	{ kind: 'input', position: POSITION },
 	{ kind: 'nesting', position: POSITION },
+	{ kind: 'open-elements', position: POSITION },
 	{ kind: 'unsafe-layout', position: POSITION },
 	{
 		cause: new SyntaxError('Foo'),

@@ -519,3 +519,153 @@ foo <b></b>
 	).toStrictEqual(['b 5:3 closing-tag 6:3 in div 1:1']);
 	expect(quote!.unpairedClosingTags).toStrictEqual([]);
 });
+
+async function matchHTMLBlocks(
+	markdown: string,
+	ancestors?: ReadonlyArray<Regions.Element>
+): ReturnType<typeof matchRawTags> {
+	const document = await readMarkdown(markdown);
+
+	return matchRawTags(document.root.blocks, {}, ancestors);
+}
+
+test('stops matching after an HTML block leaves more than 100 elements open', async () => {
+	const atLimit = await matchHTMLBlocks(
+		`${'<div>\n\n'.repeat(100)}${'</div>\n\n'.repeat(100)}`
+	);
+	const beyondLimit = await matchHTMLBlocks(
+		`${'<div>\n\n'.repeat(101)}${'</div>\n\n'.repeat(101)}`
+	);
+
+	expect(atLimit.overflow).toBeUndefined();
+	expect(atLimit.openElementsAfter).toHaveLength(200);
+	expect(describeElement(beyondLimit.overflow!)).toBe(
+		'div 201:1 unclosed in div 199:1'
+	);
+	expect(beyondLimit.openElementsAfter).toHaveLength(100);
+	expect(beyondLimit.unpairedClosingTags).toStrictEqual([]);
+});
+
+test('counts the raw elements open around a container toward the limit', async () => {
+	const { elements: ancestors } = await matchHTMLBlocks(
+		'<div>\n\n'.repeat(60)
+	);
+	const atLimit = await matchHTMLBlocks('<div>\n\n'.repeat(40), ancestors);
+	const beyondLimit = await matchHTMLBlocks(
+		'<div>\n\n'.repeat(41),
+		ancestors
+	);
+
+	expect(atLimit.overflow).toBeUndefined();
+	expect(describeElement(beyondLimit.overflow!)).toBe(
+		'div 81:1 unclosed in div 79:1'
+	);
+});
+
+test.each([
+	{
+		elements: 'elements that a later tag closes in their HTML block',
+		markdown: `<ul>\n${'<li>foo\n'.repeat(150)}\n</ul>\n`,
+	},
+	{
+		elements: 'sibling elements',
+		markdown: '<div>\n\nfoo\n\n</div>\n\n'.repeat(150),
+	},
+	{
+		elements: 'void elements',
+		markdown: `<div>\n\n${'<img>\n\n'.repeat(150)}</div>\n`,
+	},
+])(
+	'leaves $elements out of the count of open elements',
+	async ({ markdown }) => {
+		await expect(matchHTMLBlocks(markdown)).resolves.toHaveProperty(
+			'overflow',
+			undefined
+		);
+	}
+);
+
+test('counts self-closing elements that matching leaves open', async () => {
+	const atLimit = await matchHTMLBlocks('<div/>\n\n'.repeat(100));
+	const beyondLimit = await matchHTMLBlocks('<div/>\n\n'.repeat(101));
+
+	expect(atLimit.overflow).toBeUndefined();
+	expect(describeElement(beyondLimit.overflow!)).toBe(
+		'div 201:1 unclosed in div 199:1'
+	);
+});
+
+test('spans a container beyond the limit and its nested containers with one region', async () => {
+	// Fragments in a source setext heading belong to no region.
+	const document = await readMarkdown(
+		`<p>foo</p>\n\n${'<div>\n\n'.repeat(101)}> <b>bar</b>\n\nbaz <i>qux</i>\n\nquux <s>corge</s>\n===\n\n- > <u>grault</u>\n\n${'</div>\n\n'.repeat(101)}`
+	);
+	const { regions } = await findDocumentRegions(document);
+	const [region] = regions;
+
+	expect(describeRegions(regions)).toStrictEqual(['block 1-414']);
+	expect(region).toMatchObject({
+		elements: [],
+		regions: [],
+		unpairedClosingTags: [],
+	});
+	expect(region!.fragments.toSorted(compareFragments)).toStrictEqual(
+		document.fragments
+	);
+});
+
+test('leaves containers beside a container beyond the limit to their own regions', async () => {
+	const nested = `${'> <div>\n>\n'.repeat(101)}> foo\n>\n${'> </div>\n>\n'.repeat(101)}`;
+
+	await expect(
+		findMarkdownRegions(`${nested}\nbar\n\n> <b>baz</b>\n`)
+	).resolves.toStrictEqual([
+		'block 1-405 in blockquote',
+		'inline 410 in blockquote',
+	]);
+});
+
+test.each([
+	{
+		html: 'all HTML that directives protect',
+		isProtected: true,
+		tail: '',
+	},
+	{
+		html: 'unprotected HTML',
+		isProtected: false,
+		tail: '\n\nfoo <b>bar</b>',
+	},
+])(
+	'marks a region beyond the limit with $html as protected: $isProtected',
+	async ({ isProtected, tail }) => {
+		const { regions } = await findDocumentRegions(
+			await readMarkdown(
+				`<!-- prettier-ignore -->\n<div>foo</div>\n\n<!-- prettier-ignore-start -->\n${'<div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\nbaz${tail}\n`
+			)
+		);
+
+		expect(regions.map((region) => region.isProtected)).toStrictEqual([
+			isProtected,
+		]);
+	}
+);
+
+test('places a region beyond the limit at the start of the document without a position', async () => {
+	const markdown = `foo\n\n${'<div>\n\n'.repeat(101)}`;
+	const root = (await pluginMarkdown.parsers.markdown.parse(markdown, {
+		originalText: markdown,
+	} as unknown as ParserOptions)) as AST.RootNode;
+
+	delete root.children[0]!.position;
+
+	const { regions } = await findDocumentRegions(readRawHTML(root, markdown));
+
+	expect(regions.map(({ position }) => position)).toStrictEqual([
+		{ column: 1, line: 1, offset: 0 },
+	]);
+});
+
+function compareFragments(a: Regions.Fragment, b: Regions.Fragment): number {
+	return a.node.position!.start.offset! - b.node.position!.start.offset!;
+}
