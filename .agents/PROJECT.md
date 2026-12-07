@@ -38,7 +38,9 @@ Raw HTML inside footnote definitions stays with plain Prettier. The reference pr
 
 ### Rejected Regions
 
-An HTML error used to prevent Prettier from formatting even the surrounding Markdown. [Rejecting a region](../SPEC.md#rejected-regions) lets Prettier keep formatting the document when an acceptance check finds a problem. When the HTML formatter itself fails during layout, formatting regions separately can miss a failure that occurs only when their HTML is combined. The [container fallback](../SPEC.md#errors) avoids relying on that diagnosis.
+An HTML error used to prevent Prettier from formatting even the surrounding Markdown. When an acceptance check finds a problem, the [rejected region](../SPEC.md#rejected-regions) takes its exact text from plain Prettier’s output, and formatting can continue elsewhere.
+
+When the HTML formatter itself fails during layout, formatting regions separately can miss a failure that occurs only when their HTML is combined. Falling back for the [affected container and its descendants](../SPEC.md#errors) avoids relying on that diagnosis. The same scope lets formatting finish when the plugin detects a layout violation but cannot identify the responsible region. If a later check identifies only regions already rejected, falling back for every remaining region in the document ends the retry loop. Audits, fuzzing, and corpus tests with Prettier’s own parsers and printers have found no input that produces either the unidentified violation or the repeated rejection. The specification therefore defines how far each fallback extends.
 
 The [next pass](../SPEC.md#limits) can see an HTML block where the first pass rejected a paragraph. Plain Prettier exposes just such a block when it removes indentation before a `<p>` tag on a paragraph continuation in the [mirai README](https://github.com/mamoe/mirai/blob/5651d642fa65b6f80cedbeddae2851a4fac9fc6f/README.md#L13-L15).
 
