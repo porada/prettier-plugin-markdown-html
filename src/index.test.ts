@@ -3804,129 +3804,177 @@ test.each(NESTING_CASES)(
 	}
 );
 
-test.each([
-	{ content: 'no HTML', head: '' },
-	{ content: 'literal markup', head: '`<b   >foo</b>`\n\n' },
-	{
-		content: 'protected HTML',
-		head: '<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\n',
-	},
-	{
-		content: 'HTML after an inline ignore comment',
-		head: 'Press <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n',
-	},
-	{
-		content: 'split HTML with an ignore comment',
-		head: "<div class='download'><!-- prettier-ignore -->\n\nRead *this*.\n\n</div>\n\n",
-	},
-	{
-		content: 'split HTML in one ignored range',
-		head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
-	},
-	{
-		content: 'more than 100 open elements in one ignored range',
-		head: `<!-- prettier-ignore-start -->\n${'<div>\n\n'.repeat(101)}${'</div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\n`,
-	},
-	{
-		content: 'more than 100 open elements with an ignore comment',
-		head: `<div><!-- prettier-ignore -->\n\n${'<div>\n\n'.repeat(100)}${'</div>\n\n'.repeat(101)}`,
-	},
-	{
-		// Prettier can’t parse `</br>`. Without corrections, the later `</p>`
-		// closes a paragraph in the same block. The paragraph containing the
-		// ignore comment stays open around the block quote.
-		content: 'HTML that corrections join to ignore comments',
-		head: [
-			'<div>',
-			'',
-			'<p>Draft<!-- prettier-ignore -->',
-			'',
-			'</div>',
-			'',
-			'<p>Line</br><p>Line</br><div></div>',
-			'',
-			'</p>',
-			'',
-			'> <div>',
-			'>',
-			'> <p>Draft<!-- prettier-ignore -->',
-			'>',
-			'> </div>',
-			'>',
-			'> <p>Line</br><p>Line</br><div></div>',
-			'>',
-			'> </p>',
-			'',
-			'',
-		].join('\n'),
-	},
-])('reports nothing beyond the depth limit for $content', async ({ head }) => {
-	const input = `${head}${nestInBlockQuotes(101)}`;
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [pluginMarkdownHTML],
-	};
-
-	const expectedOutput = await format(input, { parser: 'markdown' });
-	const { notices, output } = await formatWithNotices(input, options);
-	const secondPass = await formatWithNotices(output, options);
-
-	expect(output).toBe(expectedOutput);
-	expect(secondPass.output).toBe(output);
-	expect(notices).toStrictEqual([]);
-	expect(secondPass.notices).toStrictEqual([]);
-});
-
-test.each([
-	{
-		content: 'protected HTML beside independent HTML',
-		head: '<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\nSee <a   href="#baz">baz</a>.\n\nPress <kbd   >S</kbd>.\n\n',
-	},
-	{
-		content: 'split HTML with a directive before its opening block',
-		head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n",
-	},
-	{
-		content: 'split HTML with a directive before each block',
-		head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n<!-- prettier-ignore -->\n</div>\n\n",
-	},
-	{
-		content: 'split HTML with an ignored range around each block',
-		head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\n<!-- prettier-ignore-end -->\n\nRead *this*.\n\n<!-- prettier-ignore-start -->\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
-	},
-	{
-		content: 'ignore comment text in an attribute',
-		head: '<div title="<!-- prettier-ignore -->">bar</div>\n\n',
-	},
-	{
-		content: 'ignore comment text in a script',
-		head: '<script>\n<!-- prettier-ignore -->\n</script>\n\n',
-	},
-	{
-		content: 'raw text that a paragraph leaves open',
-		head: 'Run <script>\n\nfoo\n\n',
-	},
-	{
-		content: 'more than 100 open elements',
-		head: `${'<div>\n\n'.repeat(101)}${'</div>\n\n'.repeat(101)}`,
-	},
-])(
-	'reports skipped HTML once beyond the depth limit for $content',
-	async ({ head }) => {
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{ content: 'no HTML', head: '' },
+			{ content: 'literal markup', head: '`<b   >foo</b>`\n\n' },
+			{
+				content: 'protected HTML',
+				head: '<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\n',
+			},
+			{
+				content: 'an ignore directive before Markdown',
+				head: '<!-- prettier-ignore -->\nRead *this*.\n\n',
+			},
+			{
+				content: 'HTML after an inline ignore comment',
+				head: 'Press <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n',
+			},
+			{
+				content: 'a range comment in a paragraph',
+				head: 'Read <!-- prettier-ignore-end --> here.\n\n',
+			},
+			{
+				content:
+					'protected HTML beside HTML after an inline ignore comment',
+				head: '<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\nPress <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n',
+			},
+			{
+				content: 'split HTML with an ignore comment',
+				head: "<div class='download'><!-- prettier-ignore -->\n\nRead *this*.\n\n</div>\n\n",
+			},
+			{
+				content: 'HTML nested in a region with an ignore comment',
+				head: '<div><!-- prettier-ignore -->\n\n<p   class="foo">bar</p>\n\n> Press <kbd   >S</kbd> to save.\n\n</div>\n\n',
+			},
+			{
+				content: 'split HTML in one ignored range',
+				head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
+			},
+			{
+				content: 'more than 100 open elements in one ignored range',
+				head: `<!-- prettier-ignore-start -->\n${'<div>\n\n'.repeat(101)}${'</div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\n`,
+			},
+			{
+				content: 'more than 100 open elements with an ignore comment',
+				head: `<div><!-- prettier-ignore -->\n\n${'<div>\n\n'.repeat(100)}${'</div>\n\n'.repeat(101)}`,
+			},
+			{
+				// The outer `div` holds no ignore comment of its own. The
+				// fallback region covers the comment in the next `div`.
+				content:
+					'more than 100 open elements with an ignore comment in an inner element',
+				head: `<div>\n\n<div><!-- prettier-ignore -->\n\n${'<div>\n\n'.repeat(100)}${'</div>\n\n'.repeat(102)}`,
+			},
+			{
+				// Prettier rejects `</br>`. Before correction, the later `</p>`
+				// closes a different paragraph in the same block. The block
+				// quote stays inside the paragraph with the ignore comment.
+				content: 'HTML that corrections join to ignore comments',
+				head: [
+					'<div>',
+					'',
+					'<p>Draft<!-- prettier-ignore -->',
+					'',
+					'</div>',
+					'',
+					'<p>Line</br><p>Line</br><div></div>',
+					'',
+					'</p>',
+					'',
+					'> <div>',
+					'>',
+					'> <p>Draft<!-- prettier-ignore -->',
+					'>',
+					'> </div>',
+					'>',
+					'> <p>Line</br><p>Line</br><div></div>',
+					'>',
+					'> </p>',
+					'',
+					'',
+				].join('\n'),
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'reports nothing beyond the depth limit for $content with the `$parser` parser',
+	async ({ head, parser }) => {
 		const input = `${head}${nestInBlockQuotes(101)}`;
-		const options = {
-			parser: 'markdown' as const,
-			plugins: [pluginMarkdownHTML],
-		};
+		const options = { parser, plugins: [pluginMarkdownHTML] };
 
-		const expectedOutput = await format(input, { parser: 'markdown' });
+		const expectedOutput = await format(input, { parser });
 		const { notices, output } = await formatWithNotices(input, options);
 		const secondPass = await formatWithNotices(output, options);
 
 		expect(output).toBe(expectedOutput);
 		expect(secondPass.output).toBe(output);
-		expect(notices).toHaveLength(1);
-		expect(secondPass.notices).toHaveLength(1);
+		expect(notices).toStrictEqual([]);
+		expect(secondPass.notices).toStrictEqual([]);
+	}
+);
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				content: 'protected HTML beside independent HTML',
+				head: '<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\nSee <a   href="#baz">baz</a>.\n\nPress <kbd   >S</kbd>.\n\n',
+			},
+			{
+				content: 'split HTML with a directive before its opening block',
+				head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n",
+			},
+			{
+				content: 'split HTML with a directive before each block',
+				head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n<!-- prettier-ignore -->\n</div>\n\n",
+			},
+			{
+				content: 'split HTML with an ignored range around each block',
+				head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\n<!-- prettier-ignore-end -->\n\nRead *this*.\n\n<!-- prettier-ignore-start -->\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
+			},
+			{
+				content: 'HTML around a nested region with an ignore comment',
+				head: '<div   class="foo">\n\n<p><!-- prettier-ignore --><kbd   >S</kbd></p>\n\n</div>\n\n',
+			},
+			{
+				content: 'HTML around a block quote with an ignore comment',
+				head: '<div   class="foo">\n\n> Press <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n</div>\n\n',
+			},
+			{
+				content: 'ignore comment text in an attribute',
+				head: '<div title="<!-- prettier-ignore -->">bar</div>\n\n',
+			},
+			{
+				content: 'ignore comment text in a script',
+				head: '<script>\n<!-- prettier-ignore -->\n</script>\n\n',
+			},
+			{
+				content: 'a range comment embedded in HTML',
+				head: '<div><!-- prettier-ignore-start --><kbd   >S</kbd></div>\n\n',
+			},
+			{
+				content: 'raw text that a paragraph leaves open',
+				head: 'Run <script>\n\nfoo\n\n',
+			},
+			{
+				content: 'more than 100 open elements',
+				head: `${'<div>\n\n'.repeat(101)}${'</div>\n\n'.repeat(101)}`,
+			},
+		].map((row) => ({ ...row, parser }))
+	)
+)(
+	'reports skipped HTML once beyond the depth limit for $content with the `$parser` parser',
+	async ({ head, parser }) => {
+		const input = `${head}${nestInBlockQuotes(101)}`;
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		const expectedOutput = await format(input, { parser });
+		const expectedNotices = [
+			[
+				expect.stringContaining(
+					'The Markdown syntax tree is more than 100 levels deep.'
+				),
+			],
+		];
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(secondPass.notices).toStrictEqual(expectedNotices);
 	}
 );
 
@@ -4000,6 +4048,25 @@ test('throws for HTML beyond the depth limit when `PRETTIER_DEBUG` is set', asyn
 		`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (3:197). The Markdown syntax tree is more than 100 levels deep.]`
 	);
 });
+
+test.each(MARKDOWN_PARSER_NAMES)(
+	'prints ignored HTML beyond the depth limit when `PRETTIER_DEBUG` is set with the `%s` parser',
+	async (parser) => {
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const input = `<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\nPress <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n${nestInBlockQuotes(101)}`;
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		const expectedOutput = await format(input, { parser });
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	}
+);
 
 test('reports plain Prettier’s error beyond the depth limit when `PRETTIER_DEBUG` is set', async () => {
 	vi.stubEnv('PRETTIER_DEBUG', '1');
@@ -4547,6 +4614,65 @@ test.each([
 		expect(secondPass.output).toBe(output);
 		expect(notices).toHaveLength(noticeCount);
 		expect(secondPass.notices).toHaveLength(noticeCount);
+	}
+);
+
+test.each(
+	MARKDOWN_PARSER_NAMES.flatMap((parser) =>
+		[
+			{
+				depth: 'within the depth limit',
+				nesting: '',
+				reason: 'More than 100 HTML elements remain open after this block.',
+			},
+			{
+				depth: 'beyond the depth limit',
+				nesting: `\n${nestInBlockQuotes(101)}`,
+				reason: 'The Markdown syntax tree is more than 100 levels deep.',
+			},
+		].flatMap(({ reason, ...depth }) =>
+			[
+				{
+					expectedNotices: [],
+					notice: 'no notice',
+					paragraph: 'Read the notes.',
+					text: 'plain prose',
+				},
+				{
+					expectedNotices: [],
+					notice: 'no notice',
+					paragraph: 'Read <!-- prettier-ignore-start --> the notes.',
+					text: 'an inline `prettier-ignore-start`',
+				},
+				{
+					expectedNotices: [],
+					notice: 'no notice',
+					paragraph: 'Read <!-- prettier-ignore-end --> the notes.',
+					text: 'an inline `prettier-ignore-end`',
+				},
+				{
+					expectedNotices: [[expect.stringContaining(reason)]],
+					notice: 'one notice',
+					paragraph: 'Read <!-- foo --> the notes.',
+					text: 'an ordinary inline comment',
+				},
+			].map((row) => ({ ...row, ...depth, parser }))
+		)
+	)
+)(
+	'gives $notice for $text between ignored ranges $depth with the `$parser` parser',
+	async ({ expectedNotices, nesting, paragraph, parser }) => {
+		const input = `<!-- prettier-ignore-start -->\n\n${'<div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\n${paragraph}\n\n<!-- prettier-ignore-start -->\n\n${'</div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n${nesting}`;
+		const options = { parser, plugins: [pluginMarkdownHTML] };
+
+		const expectedOutput = await format(input, { parser });
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toStrictEqual(expectedNotices);
+		expect(secondPass.notices).toStrictEqual(expectedNotices);
 	}
 );
 
