@@ -4,6 +4,9 @@ import * as prettier from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { reportFormatterFailure } from '../report-error/index.ts';
 
+// Prettier’s HTML printer uses the five ASCII whitespace characters from HTML.
+const HTML_WHITESPACE_CHARACTERS = new Set(['\t', '\n', '\f', '\r', ' ']);
+
 export type NativeHTMLNode = {
 	children?: NativeHTMLNode[];
 	// The parser omits this span for elements without a closing tag.
@@ -25,13 +28,32 @@ export default async function formatHTML(
 
 	try {
 		const formatted = await prettier.format(text, htmlOptions);
-		return formatted.trim();
+		return trimHTMLWhitespace(formatted);
 	} catch (error: unknown) {
 		reportFormatterFailure({
 			cause: error,
 			position,
 		});
 	}
+}
+
+/**
+ * Trims the HTML printer’s five whitespace characters from both ends. All other
+ * whitespace stays as text.
+ */
+export function trimHTMLWhitespace(text: string): string {
+	let start = 0;
+	let end = text.length;
+
+	while (start < end && HTML_WHITESPACE_CHARACTERS.has(text[start]!)) {
+		start += 1;
+	}
+
+	while (end > start && HTML_WHITESPACE_CHARACTERS.has(text[end - 1]!)) {
+		end -= 1;
+	}
+
+	return text.slice(start, end);
 }
 
 /**

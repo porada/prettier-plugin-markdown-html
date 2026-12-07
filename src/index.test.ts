@@ -797,6 +797,66 @@ test.each([
 
 test.each([
 	{
+		input: '<div><b>foo</b></div> \n\nbar\n',
+		output: '<div><b>foo</b></div>\n \n\nbar\n',
+		place: 'after a closing tag',
+	},
+	{
+		input: '<div> \n\nfoo\n\n</div>\n',
+		output: '<div>\n   \n\nfoo\n\n</div>\n',
+		place: 'after an opening tag',
+	},
+	{
+		input: '<div>\n\nfoo\n\n</div> \n\nbar\n',
+		output: '<div>\n\nfoo\n\n</div>\n \n\nbar\n',
+		place: 'after the closing tag of a spanning element',
+	},
+	{
+		input: '> <div><b>foo</b></div>　\n\nbar\n',
+		output: '> <div><b>foo</b></div>\n> 　\n\nbar\n',
+		place: 'after a tag in a block quote',
+	},
+	{
+		input: '- foo\n\n  <div><b>bar</b></div>﻿\n\nbaz\n',
+		output: '- foo\n\n  <div><b>bar</b></div>\n  ﻿\n\nbaz\n',
+		place: 'after a tag in a list item',
+	},
+	{
+		input: "<!-- foo --> \n<div  class='bar'>baz</div>\n\nqux\n",
+		output: '<!-- foo --> \n<div class="bar">baz</div>\n\nqux\n',
+		place: 'after a comment',
+	},
+])(
+	'keeps non-ASCII whitespace $place',
+	async ({ input, output: expectedOutput }) => {
+		for (const parserName of MARKDOWN_PARSER_NAMES) {
+			const options = {
+				parser: parserName,
+				plugins: [pluginMarkdownHTML],
+			};
+
+			const output = await format(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+		}
+	}
+);
+
+test('leaves a `pre` block followed by non-ASCII whitespace to plain Prettier', async () => {
+	const input = '<pre>foo</pre> \n\nbar\n';
+
+	const { notices, output } = await formatWithNotices(input, {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+	});
+
+	expect(output).toBe(await format(input, { parser: 'markdown' }));
+	expect(notices).toHaveLength(1);
+});
+
+test.each([
+	{
 		input: '<div title="\n\n<div>"></div>\n',
 		parserName: 'markdown',
 		prefix: '',

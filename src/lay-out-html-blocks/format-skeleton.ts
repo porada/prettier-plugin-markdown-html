@@ -3,7 +3,10 @@ import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { AST } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import findTagEnd from '../find-tag-end/index.ts';
-import formatHTML, { checkFormattedHTML } from '../format-html/index.ts';
+import formatHTML, {
+	checkFormattedHTML,
+	trimHTMLWhitespace,
+} from '../format-html/index.ts';
 import { isRawTextTag } from '../html-tags/index.ts';
 import { findBlockBoundaryLines } from '../markdown-html-blocks/index.ts';
 import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
@@ -111,7 +114,7 @@ async function formatSkeleton(
 			values.set(
 				piece.node,
 				removeAddedBlankLines(
-					formatted.slice(offset, end).trim(),
+					trimHTMLWhitespace(formatted.slice(offset, end)),
 					piece.node
 				)
 			);
@@ -141,11 +144,13 @@ function findCommentEnd(
 	offset: number,
 	comment: string
 ): number | undefined {
-	const start = formatted.indexOf(comment.trim(), offset);
+	const text = trimHTMLWhitespace(comment);
+	const start = formatted.indexOf(text, offset);
 
-	return start === -1 || /\S/.test(formatted.slice(offset, start))
+	return start === -1 ||
+		trimHTMLWhitespace(formatted.slice(offset, start)) !== ''
 		? undefined
-		: start + comment.trim().length;
+		: start + text.length;
 }
 
 /**
@@ -351,7 +356,7 @@ function buildSkeleton(
  * comments, which start with `<!--[if` or `<!--<!`.
  */
 function isComment(html: string): boolean {
-	const comment = html.trim();
+	const comment = trimHTMLWhitespace(html);
 	return (
 		comment.startsWith('<!--') &&
 		!/^<!--(?:\[if|<!)/.test(comment) &&

@@ -1,7 +1,11 @@
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { expect, test, vi } from 'vite-plus/test';
-import formatHTML, { checkFormattedHTML, usesNativeHTML } from './index.ts';
+import formatHTML, {
+	checkFormattedHTML,
+	trimHTMLWhitespace,
+	usesNativeHTML,
+} from './index.ts';
 
 vi.mock(import('prettier'), async (importActual) => {
 	const actual = await importActual();
@@ -66,6 +70,17 @@ test('removes HTML extensions from file paths', async () => {
 		parser: 'html',
 		plugins: [pluginHTML],
 	});
+});
+
+test('keeps non-ASCII whitespace at the ends of formatted HTML', async () => {
+	const output = await formatHTML('\t\n\f\r  foo　\t\n\f\r ');
+
+	expect(output).toBe(' foo　');
+});
+
+test('trims only HTML whitespace', () => {
+	expect(trimHTMLWhitespace(' \u000Bfoo﻿\n')).toBe('\u000Bfoo﻿');
+	expect(trimHTMLWhitespace('\t\n\f\r ')).toBe('');
 });
 
 test('allows native HTML registrations and excludes unresolved plugins', () => {
