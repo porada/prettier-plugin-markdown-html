@@ -5,6 +5,7 @@ import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';
+import { getLayoutNode } from '../report-error/index.ts';
 import layOutInlineHTML from './index.ts';
 
 const OPTIONS = { printWidth: 30, tabWidth: 4 } as unknown as ParserOptions;
@@ -534,6 +535,69 @@ test('lays out leading tags before hard line breaks without positions', async ()
 	);
 
 	expect(fragment.node.value).toBe('<img src="foo.png" alt="bar" />');
+});
+
+test('prints a standalone void tag across lines', async () => {
+	const source = '<img src="foo.png"\nalt="bar">\n';
+	const { fragment, layout } = await parseParagraph(source);
+
+	await layOutInlineHTML(
+		[fragment],
+		layout,
+		{ ...OPTIONS, originalText: source, printWidth: 80 },
+		new WeakSet()
+	);
+
+	expect(fragment.node.value).toBe(
+		'<img\n    src="foo.png"\n    alt="bar"\n/>'
+	);
+});
+
+test('splits a single-attribute void tag wider than the print width', async () => {
+	const source = '<img\nsrc="foo/bar/baz/qux.png">\n';
+	const { fragment, layout } = await parseParagraph(source);
+
+	await layOutInlineHTML(
+		[fragment],
+		layout,
+		{ ...OPTIONS, originalText: source },
+		new WeakSet()
+	);
+
+	expect(fragment.node.value).toBe('<img\n    src="foo/bar/baz/qux.png"\n/>');
+});
+
+test.each([
+	{
+		context:
+			'a standalone void tag with one attribute when the whole tag fits on one line',
+		source: '<img\nsrc="foo.png">\n',
+	},
+	{
+		context:
+			'a standalone opening tag for an element that can have content',
+		source: '<span title="foo"\nclass="bar">\n',
+	},
+	{
+		context: 'a leading void tag before a hard line break marked by spaces',
+		source: '<img src="foo.png"\nalt="bar">  \nbaz\n',
+	},
+])('rejects $context', async ({ source }) => {
+	const { fragment, layout } = await parseParagraph(source);
+	let result: unknown;
+
+	try {
+		await layOutInlineHTML(
+			[fragment],
+			layout,
+			{ ...OPTIONS, originalText: source, printWidth: 80 },
+			new WeakSet()
+		);
+	} catch (error: unknown) {
+		result = error;
+	}
+
+	expect(getLayoutNode(result)).toBe(fragment.node);
 });
 
 test('keeps tags on one line without a paragraph layout', async () => {

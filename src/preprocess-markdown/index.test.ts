@@ -842,7 +842,7 @@ test('restores a rejected region alongside a region that failed acceptance', asy
 });
 
 test('restores removed inline HTML when a later layout attempt rejects its region', async () => {
-	const input = '<img src="bar.png"\n width=200></img>\n';
+	const input = '<img\n src="bar.png"></img>\n';
 
 	const { notices, output } = await formatWithNotices(input, []);
 

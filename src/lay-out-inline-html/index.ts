@@ -9,8 +9,8 @@ const CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>$/i;
 const OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
 
 /**
- * Formats each inline tag on one physical line and keeps a leading tag with the
- * following paragraph content if breaking there would start a block.
+ * Formats inline tags on one line by default and keeps leading tags from
+ * turning paragraphs into HTML blocks.
  */
 export default async function layOutInlineHTML(
 	fragments: ReadonlyArray<AST.Fragment>,
@@ -44,7 +44,7 @@ export default async function layOutInlineHTML(
 			formattedNodes.add(node);
 		}
 
-		keepLeadingTagInParagraph(fragment, layout, node.value, options);
+		await keepLeadingTagInParagraph(fragment, layout, options);
 	}
 }
 
@@ -143,20 +143,20 @@ function getSingleLineOptions(options: ParserOptions): ParserOptions {
 }
 
 /**
- * Keeps a leading tag inline when it would otherwise start an HTML block, or
- * reports a layout error if the tag cannot join the content after it.
+ * Keeps a leading tag with the following content or splits a standalone void
+ * tag across lines. Reports a layout error if neither keeps the tag inline.
  */
-function keepLeadingTagInParagraph(
+async function keepLeadingTagInParagraph(
 	fragment: AST.Fragment,
 	layout: AST.InlineLayout | undefined,
-	value: string,
 	options: ParserOptions
-): void {
-	const separator = findSeparatorAfter(fragment.parent, fragment.node);
+): Promise<void> {
+	const { node } = fragment;
+	const separator = findSeparatorAfter(fragment.parent, node);
 
 	if (
-		!isLeadingNode(fragment.node, layout) ||
-		!isAloneOnLine(value, separator, options)
+		!isLeadingNode(node, layout) ||
+		!isAloneOnLine(node.value, separator, options)
 	) {
 		return;
 	}
@@ -167,7 +167,36 @@ function keepLeadingTagInParagraph(
 		return;
 	}
 
-	reportUnsafeLayout(fragment.node);
+	const tagName = OPENING_TAG_PATTERN.exec(node.value)?.[1];
+
+	if (separator === undefined && tagName && isVoidTag(tagName)) {
+		const broken = await formatHTML(
+			node.value,
+			getBrokenTagOptions(options),
+			node.position?.start
+		);
+
+		// A single-line tag here would start an HTML block.
+		if (broken.includes('\n')) {
+			node.value = broken;
+
+			return;
+		}
+	}
+
+	reportUnsafeLayout(node);
+}
+
+/**
+ * Requests one attribute per line and keeps the remaining HTML options.
+ * Prettier splits tags with multiple attributes even if they fit on one line.
+ */
+function getBrokenTagOptions(options: ParserOptions): ParserOptions {
+	return {
+		...options,
+		htmlFragmentSingleAttributePerLine: true,
+		singleAttributePerLine: true,
+	};
 }
 
 /**

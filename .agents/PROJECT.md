@@ -10,7 +10,7 @@ Plain Prettier can reindent a list while keeping an HTML block’s original inde
 
 ### Corrections
 
-The two [corrections](../SPEC.md#corrections) act on a single closing token. Closing an unclosed container would require choosing which later Markdown belongs inside it. Removing a stray tag could join text on either side into new Markdown syntax. Even an adjacent `</img>` can matter. Removing it would leave the logo’s opening tag alone on its line and turn a paragraph into an HTML block in the [Kazumi README](https://github.com/Predidit/Kazumi/blob/9ed884b195e40daa924c0068803943e8e18c9869/README.md#L5).
+The two [corrections](../SPEC.md#corrections) act on a single closing token. Closing an unclosed container would require choosing which later Markdown belongs inside it. Removing a stray tag could join text on either side into new Markdown syntax. In a paragraph containing only `<img src="logo.svg" alt="Logo"></img>`, dropping the adjacent `</img>` leaves the opening tag alone. Splitting that tag across lines keeps the paragraph intact.
 
 ### Ignore Directives
 
@@ -47,6 +47,10 @@ The [next pass](../SPEC.md#limits) can see an HTML block where the first pass re
 ### Replacement Parsers and Printers
 
 Two Markdown parsers can declare the same syntax tree format and still divide the source into different nodes. A replacement printer can also reuse nodes. Both differences affect how the plugin identifies raw HTML regions, so the [formatting contract](../SPEC.md#supported-syntax) depends on Prettier’s own parser and printer.
+
+### Standalone Tags
+
+Some project READMEs place a logo image in a paragraph of its own. The plugin previously rejected that paragraph and left it to plain Prettier. Printing the [image tag across lines](../SPEC.md#standalone-tags) keeps GFM from reading it as an HTML block.
 
 ### Supported Shapes
 

@@ -2307,6 +2307,120 @@ describe('Line Breaks', () => {
 	});
 });
 
+describe('Standalone Tags', () => {
+	// Check this section’s example from `SPEC.md`.
+	test('prints a standalone void tag across lines', async () => {
+		const input = `<img src="https://prettier.io/icon.png"
+     width="64" alt="Prettier">
+`;
+		const expectedOutput = `<img
+    src="https://prettier.io/icon.png"
+    width="64"
+    alt="Prettier"
+/>
+`;
+
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
+
+	test.each([
+		{
+			context: 'in a block quote',
+			input: '> <img src="https://prettier.io/icon.png"\n>      width="64" alt="Prettier">\n',
+			output: '> <img\n>     src="https://prettier.io/icon.png"\n>     width="64"\n>     alt="Prettier"\n> />\n',
+		},
+		{
+			context: 'in a list item',
+			input: '- <img src="https://prettier.io/icon.png"\n  width="64" alt="Prettier">\n',
+			output: '- <img\n      src="https://prettier.io/icon.png"\n      width="64"\n      alt="Prettier"\n  />\n',
+		},
+		{
+			context:
+				'when the tag and its only attribute exceed the print width',
+			input: '<img\n    src="https://raw.githubusercontent.com/prettier/prettier/main/website/static/icon.png">\n',
+			output: '<img\n    src="https://raw.githubusercontent.com/prettier/prettier/main/website/static/icon.png"\n/>\n',
+		},
+	])(
+		'splits a standalone void tag across lines $context',
+		async ({ input, output: expectedOutput }) => {
+			const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+		}
+	);
+
+	test('supports `htmlFragmentBracketSameLine` on standalone void tags', async () => {
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			htmlFragmentBracketSameLine: true,
+		};
+		const input =
+			'<img src="https://prettier.io/icon.png"\n     width="64" alt="Prettier">\n';
+		const expectedOutput =
+			'<img\n    src="https://prettier.io/icon.png"\n    width="64"\n    alt="Prettier" />\n';
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test.each([
+		{
+			context: 'with one attribute when the tag fits on one line',
+			input: '<img\n    src="https://prettier.io/icon.png">\n',
+		},
+		{
+			context: 'with a line break in an attribute value',
+			input: '<img src="https://prettier.io/icon.png"\n    alt="Prettier\nlogo">\n',
+		},
+	])('rejects a standalone void tag $context', async ({ input }) => {
+		const expectedOutput = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('rejects a single-attribute tag that fits the full HTML width in a block quote', async () => {
+		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 20 };
+		const input = '> <img\n>   src="ab.png">\n';
+		const expectedOutput = await format(input, { ...options, plugins: [] });
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('splits a single-attribute tag wider than the full HTML width in a block quote', async () => {
+		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 18 };
+		const input = '> <img\n>   src="ab.png">\n';
+		const expectedOutput = '> <img\n>     src="ab.png"\n> />\n';
+
+		const output = await format(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+});
+
 describe('Single Lines', () => {
 	// Check this section’s example from `SPEC.md`.
 	test('keeps tags on one line in headings and table rows', async () => {
@@ -2612,6 +2726,23 @@ describe('Corrections', () => {
 		);
 	});
 
+	test('splits the standalone opening tag after dropping `</img>`', async () => {
+		const input = '<img src="logo.png" width=200></img>\n';
+		const expectedOutput =
+			'<img\n    src="logo.png"\n    width="200"\n/>\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(0);
+	});
+
 	test('drops an inline closing `img` tag directly after its opening tag', async () => {
 		const input =
 			'See the <img src="prettier.svg" alt="Prettier"></img> logo.\n';
@@ -2632,8 +2763,9 @@ describe('Corrections', () => {
 			input: '<p><img src="prettier.svg" alt="Prettier"> </img></p>\n',
 		},
 		{
-			context: 'when dropping `</img>` would leave a lone tag',
-			input: '<img src="logo.png" width=200></img>\n',
+			context:
+				'when dropping `</img>` leaves a tag that Prettier still prints on one line',
+			input: '<img src="logo.png"></img>\n',
 		},
 		{
 			context: 'with an unclosed container',

@@ -249,7 +249,7 @@ If keeping the following content outside the block would require joining its tra
 
 ## Inline HTML
 
-Each formatted inline tag stays on one physical line, even when it extends past the preferred width.
+Each formatted inline tag stays on one physical line, even when it extends past the preferred width, except when a [standalone void tag](#standalone-tags) must break to stay in its paragraph.
 
 The link’s opening tag is long enough that Prettier would normally break it. In this paragraph, the plugin keeps the attributes and closing bracket together.
 
@@ -267,7 +267,7 @@ See <a href='https://prettier.io/docs/cli' target="_blank" rel="noreferrer">the 
 See <a href="https://prettier.io/docs/cli" target="_blank" rel="noreferrer">the CLI reference</a> for details.
 ```
 
-Inline fragments receive no padding. A tag stays on one line regardless of width, bracket placement, or the one-attribute-per-line option. The region takes plain Prettier’s output if the formatted tag still contains a line break, including one inside an attribute value. The surrounding text follows the Markdown [line break rules](#line-breaks).
+Inline fragments receive no padding. The plugin first lays out each tag on one line regardless of width, bracket placement, or the one-attribute-per-line option. The region takes plain Prettier’s output if that layout still contains a line break, including one inside an attribute value. The surrounding text follows the Markdown [line break rules](#line-breaks).
 
 ### Line Breaks
 
@@ -303,6 +303,37 @@ Prettier chooses soft breaks according to `proseWrap`. If a break would leave a 
 If a later tag would start an HTML block at the beginning of a printed line, the whole paragraph takes plain Prettier’s output. A tag that cannot interrupt a paragraph can still begin a continuation line.
 
 HTML layout must never introduce a heading, setext underline, block quote, fence, thematic break, list item, HTML block, or table delimiter row. If no permitted layout avoids that, the region is rejected.
+
+### Standalone Tags
+
+When a void tag is the only content of a paragraph, the plugin prints it across lines if putting it on one line would start an HTML block.
+
+**Input**
+
+<!-- prettier-ignore -->
+```md
+<img src="https://prettier.io/icon.png"
+     width="64" alt="Prettier">
+```
+
+**Output**
+
+<!-- prettier-ignore -->
+```md
+<img
+    src="https://prettier.io/icon.png"
+    width="64"
+    alt="Prettier"
+/>
+```
+
+**Rendered HTML**
+
+```html
+<p><img src="https://prettier.io/icon.png" width="64" alt="Prettier" /></p>
+```
+
+Prettier lays out the tag with the [effective HTML options](#effective-html-options), using the full HTML print width even inside a list or block quote. If the tag would fit on one line, the plugin breaks it as Prettier breaks a long tag, with one attribute per line. If that still leaves the tag on one line, the region takes plain Prettier’s output.
 
 ### Single Lines
 
@@ -442,7 +473,7 @@ A browser ignores the closing `img` tag after the logo. Formatting drops that to
 
 The plugin uses the original region boundaries to decide which tags it can correct. If a region’s own HTML contains an embedded `prettier-ignore` comment or a raw `svg` or `math` tag, the plugin skips corrections in that region and its descendants, even if a correction would split the region.
 
-Both corrections take effect silently if the corrected region qualifies for formatting. A correction must preserve the fragment’s role, so the region is rejected if dropping a closing tag would leave a paragraph containing only a complete tag that GFM reads as an HTML block. An unclosed container or stray closing tag causes [rejection](#rejected-regions).
+Both corrections take effect silently if the corrected region qualifies for formatting. A correction must preserve the fragment’s role. If dropping a closing tag leaves a void tag alone in a paragraph, the [standalone tag layout](#standalone-tags) must keep it in that paragraph or the region is rejected. An unclosed container or stray closing tag causes [rejection](#rejected-regions).
 
 ## Rejected Regions
 
@@ -623,7 +654,7 @@ Each fragment option in the table overrides its paired Prettier option when set 
 
 Fragment options apply only to raw HTML. Markdown layout and fenced code keep their own options. Other settings, including `tabWidth` and `useTabs`, apply wherever they preserve the layout required for [block HTML](#block-html) and [inline HTML](#inline-html). For example, a tab must never turn an HTML block into indented code.
 
-Nesting and container prefixes reduce the width available for layout. Preserving content, containers, and boundaries takes precedence over meeting the preferred width.
+Nesting and container prefixes reduce the width available for block HTML layout. Preserving content, containers, and boundaries takes precedence over meeting the preferred width.
 
 ### Embedded Languages
 
