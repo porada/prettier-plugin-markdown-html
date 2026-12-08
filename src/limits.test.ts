@@ -713,20 +713,20 @@ test('leaves every region of a container beyond the limit to plain Prettier', as
 	expect(notices).toStrictEqual([[expect.stringContaining('(203:1)')]]);
 });
 
-test('corrects closing tags only outside a container beyond the limit', async () => {
+test('formats HTML only outside a container that exceeds the open element limit', async () => {
 	const input = `${nestInHTMLBlocks(101, {
-		content: '<p>Line</br></p>',
+		content: '<p>Line<br></p>',
 		marker: '- ',
 		prefix: '  ',
-	})}- <p>Line</br></p>\n`;
+	})}- <p>Line<br></p>\n`;
 	const options = {
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
 	};
 
 	const plainOutput = await format(input, { parser: 'markdown' });
-	const lastTag = plainOutput.lastIndexOf('</br>');
-	const expectedOutput = `${plainOutput.slice(0, lastTag)}<br />${plainOutput.slice(lastTag + '</br>'.length)}`;
+	const lastTag = plainOutput.lastIndexOf('<br>');
+	const expectedOutput = `${plainOutput.slice(0, lastTag)}<br />${plainOutput.slice(lastTag + '<br>'.length)}`;
 
 	const { notices, output } = await formatWithNotices(input, options);
 
@@ -829,41 +829,28 @@ test.each(['</br>', '</span>'])(
 	}
 );
 
-test('corrects `</br>` after 80 unclosed paragraphs', async () => {
-	const input = openParagraphsInDiv(80, '</br>');
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [pluginMarkdownHTML],
-	};
+test.each(['</br>', '</span>'])(
+	'rejects `%s` after 80 unclosed paragraphs',
+	async (tag) => {
+		const input = openParagraphsInDiv(80, tag);
+		const options = {
+			parser: 'markdown' as const,
+			plugins: [pluginMarkdownHTML],
+		};
 
-	const { notices, output } = await formatWithNotices(input, options);
+		const plainOutput = await format(input, { parser: 'markdown' });
+		const expectedOutput = plainOutput.replace(
+			'Other <b   >bold</b>.',
+			'Other <b>bold</b>.'
+		);
 
-	expect(output).toBe(
-		`<div class="foo">\n${'  <p>Item</p>\n'.repeat(80)}  <p>Line<br /></p>\n\nText\n\n</div>\n\nOther <b>bold</b>.\n`
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
-});
+		const { notices, output } = await formatWithNotices(input, options);
 
-test('rejects `</span>` after 80 unclosed paragraphs', async () => {
-	const input = openParagraphsInDiv(80, '</span>');
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [pluginMarkdownHTML],
-	};
-
-	const plainOutput = await format(input, { parser: 'markdown' });
-	const expectedOutput = plainOutput.replace(
-		'Other <b   >bold</b>.',
-		'Other <b>bold</b>.'
-	);
-
-	const { notices, output } = await formatWithNotices(input, options);
-
-	expect(output).toBe(expectedOutput);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([[expect.stringContaining('(2:1)')]]);
-});
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([[expect.stringContaining('(2:1)')]]);
+	}
+);
 
 test('formats 150 paragraphs the HTML parser closes', async () => {
 	const input = openParagraphsInDiv(150, '<br />');
@@ -876,22 +863,6 @@ test('formats 150 paragraphs the HTML parser closes', async () => {
 
 	expect(output).toBe(
 		`<div class="foo">\n${'  <p>Item</p>\n'.repeat(150)}  <p>Line<br /></p>\n\nText\n\n</div>\n\nOther <b>bold</b>.\n`
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
-});
-
-test('formats a block quote within the limit after a correction', async () => {
-	const input = `<div   class="foo">\n${'<p>Item\n'.repeat(99)}<p>Line</br></p>\n\n> <section   class='inside'>\n>\n> Quoted text\n>\n> </section>\n\n</div>\n\nOther <b   >bold</b>.\n`;
-	const options = {
-		parser: 'markdown' as const,
-		plugins: [pluginMarkdownHTML],
-	};
-
-	const { notices, output } = await formatWithNotices(input, options);
-
-	expect(output).toBe(
-		`<div class="foo">\n${'  <p>Item</p>\n'.repeat(99)}  <p>Line<br /></p>\n\n> <section class="inside">\n>\n> Quoted text\n>\n> </section>\n\n</div>\n\nOther <b>bold</b>.\n`
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 	expect(notices).toStrictEqual([]);

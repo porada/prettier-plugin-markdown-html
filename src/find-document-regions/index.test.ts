@@ -37,18 +37,14 @@ function locate({ position }: Regions.Token): string {
 }
 
 async function matchMarkdown(
-	markdown: string,
-	getCorrections?: (tokens: Regions.Token[]) => Regions.Corrections
+	markdown: string
 ): Promise<{ elements: string[]; unpairedClosingTags: string[] }> {
 	const document = await readMarkdown(markdown);
 	const sequence = [
 		document.root.blocks,
 		...document.root.inlines.map(({ fragments }) => fragments),
 	].find((fragments) => fragments.length > 0);
-	const matching = await matchRawTags(
-		sequence!,
-		getCorrections?.(document.fragments.flatMap(({ tokens }) => tokens))
-	);
+	const matching = await matchRawTags(sequence!);
 
 	return {
 		elements: matching.elements.map((element) => describeElement(element)),
@@ -91,7 +87,7 @@ async function matchHTMLBlocks(
 ): ReturnType<typeof matchRawTags> {
 	const document = await readMarkdown(markdown);
 
-	return matchRawTags(document.root.blocks, {}, ancestors);
+	return matchRawTags(document.root.blocks, ancestors);
 }
 
 function compareFragments(a: Regions.Fragment, b: Regions.Fragment): number {
@@ -169,25 +165,6 @@ test('keeps elements open when Prettier can’t parse their HTML block', async (
 	).resolves.toStrictEqual({
 		elements: ['p 1:1 unclosed', 'div 2:1 closing-tag 2:9 in p 1:1'],
 		unpairedClosingTags: ['span 2:15'],
-	});
-});
-
-test('applies corrections before Prettier reads an HTML block', async () => {
-	await expect(
-		matchMarkdown('<p>foo</section>\n<div>bar</div>\n', (tokens) => ({
-			closingTags: new Map(
-				tokens
-					.filter(
-						(token): token is Regions.ClosingTag =>
-							token.kind === 'closing-tag' &&
-							token.name === 'section'
-					)
-					.map((token) => [token, ''])
-			),
-		}))
-	).resolves.toStrictEqual({
-		elements: ['p 1:1 implicit', 'div 2:1 closing-tag 2:9'],
-		unpairedClosingTags: [],
 	});
 });
 
@@ -315,22 +292,13 @@ test('reads tags after a self-closing raw text element as markup', async () => {
 	});
 });
 
-test('skips closing tags that a correction removes or rewrites', async () => {
+test('leaves a void closing tag unpaired even directly after its opening tag', async () => {
 	await expect(
-		matchMarkdown('foo</br>bar</section>\n', (tokens) => ({
-			closingTags: new Map(
-				tokens
-					.filter(
-						(token): token is Regions.ClosingTag =>
-							token.kind === 'closing-tag'
-					)
-					.map((token) => [
-						token,
-						token.name === 'br' ? '<br />' : '',
-					])
-			),
-		}))
-	).resolves.toStrictEqual({ elements: [], unpairedClosingTags: [] });
+		matchMarkdown('<p><img src="foo.png"></img></p>\n')
+	).resolves.toStrictEqual({
+		elements: ['p 1:1 closing-tag 1:29', 'img 1:4 opening-tag in p 1:1'],
+		unpairedClosingTags: ['img 1:23'],
+	});
 });
 
 test('finds the fragment where an element ends', async () => {

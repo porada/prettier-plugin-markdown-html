@@ -34,35 +34,22 @@ type Matching = {
 	unpairedClosingTags: Regions.ClosingTag[];
 };
 
-// Reuse the region tree if the first pass finds no closing tags to correct.
-const uncorrectedRegions = new WeakMap<Regions.Document, Regions.Region[]>();
-
 /**
- * Pairs the raw tags of a document in source order, applying any corrections,
- * and divides the document into the regions that the plugin formats or rejects.
+ * Pairs raw tags in source order and groups the document’s HTML into regions
+ * for formatting or rejection.
  */
 export default async function findDocumentRegions(
-	document: Regions.Document,
-	corrections: Regions.Corrections = {}
+	document: Regions.Document
 ): Promise<Regions.DocumentRegions> {
-	const isReused = !corrections.closingTags?.size;
-	let regions = isReused ? uncorrectedRegions.get(document) : undefined;
-
-	if (!regions) {
-		regions = await findContainerRegions(
+	return {
+		document,
+		regions: await findContainerRegions(
 			document.root,
 			undefined,
 			[],
-			document,
-			corrections
-		);
-
-		if (isReused) {
-			uncorrectedRegions.set(document, regions);
-		}
-	}
-
-	return { corrections, document, regions };
+			document
+		),
+	};
 }
 
 /**
@@ -80,13 +67,11 @@ export function findEndFragment(
 }
 
 /**
- * Pairs raw tags across a container’s HTML blocks or within one sequence of
- * inline fragments. Enclosing raw elements provide context but cannot pair with
- * those tags. Corrections can change which closing tags participate.
+ * Pairs raw tags across a container’s HTML blocks or within a run of inline
+ * fragments. The caller’s enclosing elements supply context only.
  */
 export async function matchRawTags(
 	fragments: ReadonlyArray<Regions.Fragment>,
-	corrections: Regions.Corrections = {},
 	ancestors: ReadonlyArray<Regions.Element> = []
 ): Promise<Matching> {
 	const elements: Regions.Element[] = [];
@@ -124,10 +109,7 @@ export async function matchRawTags(
 					unpairedElements.push(element);
 					openElements.push(element);
 				}
-			} else if (
-				token.kind === 'closing-tag' &&
-				!corrections.closingTags?.has(token)
-			) {
+			} else if (token.kind === 'closing-tag') {
 				const index = unpairedElements.findLastIndex(
 					(candidate) =>
 						candidate.name === token.name &&
@@ -177,7 +159,6 @@ export async function matchRawTags(
 		) {
 			openElements = await readBlockStructure(fragment, {
 				context,
-				corrections,
 				elements,
 				openElements,
 				unpairedElements,
@@ -216,14 +197,12 @@ async function readBlockStructure(
 	fragment: Regions.Fragment,
 	{
 		context,
-		corrections,
 		elements,
 		openElements,
 		unpairedElements,
 	}: {
 		// The elements already open before the block appear outermost first.
 		context: ReadonlyArray<Regions.Element>;
-		corrections: Regions.Corrections;
 		elements: ReadonlyArray<Regions.Element>;
 		openElements: ReadonlyArray<Regions.Element>;
 		unpairedElements: Regions.Element[];
@@ -243,41 +222,30 @@ async function readBlockStructure(
 		html += `<${element.opening.sourceName}>`;
 	}
 
-	let offset = 0;
+	// The block’s HTML follows the context tags.
+	const blockOffset = html.length;
 	// Record where each closing tag paired with a self-closing element occurs
 	// in the HTML passed to the parser.
 	const selfClosedTagOffsets = new Set<number>();
 
 	for (const token of fragment.tokens) {
-		const replacement =
-			token.kind === 'closing-tag'
-				? corrections.closingTags?.get(token)
-				: undefined;
-
-		if (
+		if (token.kind === 'opening-tag') {
+			elementsByOffset.set(
+				blockOffset + token.start,
+				blockElements.get(token)!
+			);
+		} else if (
 			token.kind === 'closing-tag' &&
-			replacement === undefined &&
 			elements.some(
 				({ closing, opening }) =>
 					closing === token && opening.isSelfClosing
 			)
 		) {
-			selfClosedTagOffsets.add(html.length + token.start - offset);
-		}
-
-		if (token.kind === 'opening-tag') {
-			elementsByOffset.set(
-				html.length + token.start - offset,
-				blockElements.get(token)!
-			);
-		} else if (token.kind === 'closing-tag' && replacement !== undefined) {
-			html += value.slice(offset, token.start);
-			html += replacement;
-			offset = token.end;
+			selfClosedTagOffsets.add(blockOffset + token.start);
 		}
 	}
 
-	html += value.slice(offset);
+	html += value;
 
 	const markerOffset = html.length;
 	let root: NativeHTMLNode;
@@ -384,15 +352,10 @@ async function findContainerRegions(
 	container: Regions.Container,
 	enclosing: Regions.BlockRegion | undefined,
 	ancestors: ReadonlyArray<Regions.Element>,
-	document: Regions.Document,
-	corrections: Regions.Corrections
+	document: Regions.Document
 ): Promise<Regions.Region[]> {
 	const children = container.node.children ?? [];
-	const matching = await matchRawTags(
-		container.blocks,
-		corrections,
-		ancestors
-	);
+	const matching = await matchRawTags(container.blocks, ancestors);
 
 	if (matching.overflow) {
 		return [
@@ -423,7 +386,6 @@ async function findContainerRegions(
 	for (const inline of container.inlines) {
 		const inlineMatching = await matchRawTags(
 			inline.fragments,
-			corrections,
 			findAncestors(inline.index)
 		);
 		const leftOpen = inlineMatching.elements.filter(leavesInlineTextOpen);
@@ -614,8 +576,7 @@ async function findContainerRegions(
 			nested,
 			parent ?? enclosing,
 			findAncestors(nested.index!),
-			document,
-			corrections
+			document
 		)) {
 			(parent?.regions ?? outerRegions).push(region);
 

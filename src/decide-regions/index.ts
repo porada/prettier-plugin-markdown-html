@@ -1,7 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import type { AST, Regions } from '../types/index.d.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
-import decideCorrections from '../decide-corrections/index.ts';
 import findDocumentRegions from '../find-document-regions/index.ts';
 import {
 	findEmbeddedIgnore,
@@ -30,9 +29,6 @@ export type RegionDecisions = {
 	// Each entry gives the reason a region was rejected during acceptance,
 	// formatting, or layout.
 	problems: Map<Regions.Region, Rejection>;
-	// This set holds the inline fragments and HTML blocks that corrections
-	// emptied and removed from the current layout.
-	removedNodes: Set<AST.Node>;
 };
 
 export type Rejection = Notice | Regions.Suppression;
@@ -53,15 +49,9 @@ export default async function decideRegions(
 	options: ParserOptions
 ): Promise<RegionDecisions> {
 	const document = readRawHTML(root, options.originalText ?? '');
-	const corrections = await decideCorrections(document);
-	const documentRegions = await findDocumentRegions(document, corrections);
+	const documentRegions = await findDocumentRegions(document);
 	const verdicts = await checkRegionAcceptance(documentRegions);
 	const problems = new Map<Regions.Region, Rejection>();
-	const decisions: RegionDecisions = {
-		documentRegions,
-		problems,
-		removedNodes: new Set(),
-	};
 
 	for (const [region, verdict] of verdicts) {
 		if (!verdict.isAccepted) {
@@ -69,7 +59,7 @@ export default async function decideRegions(
 		}
 	}
 
-	return decisions;
+	return { documentRegions, problems };
 }
 
 /**

@@ -20,7 +20,6 @@ test('exposes valid types', () => {
 	expectTypeOf<Regions.ClosingTag>().toBeObject();
 	expectTypeOf<Regions.ClosingTagToken>().toBeObject();
 	expectTypeOf<Regions.Container>().toBeObject();
-	expectTypeOf<Regions.Corrections>().toBeObject();
 	expectTypeOf<Regions.Document>().toBeObject();
 	expectTypeOf<Regions.DocumentRegions>().toBeObject();
 	expectTypeOf<Regions.Element>().toBeObject();

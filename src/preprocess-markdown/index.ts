@@ -19,7 +19,6 @@ import indexParents from '../index-parents/index.ts';
 import layOutHTMLBlocks from '../lay-out-html-blocks/index.ts';
 import layOutInlineHTML from '../lay-out-inline-html/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
-import removeHTMLNode from '../remove-html-node/index.ts';
 import { getLayoutNode } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
@@ -185,12 +184,8 @@ async function layOutDocument(
 	>
 ): Promise<void> {
 	const rejectedNodes = listRejectedNodes(decisions);
-
-	applyClosingTagCorrections(root, decisions, rejectedNodes);
-
 	const accepted = decisions.documentRegions.document.fragments.filter(
-		({ node }) =>
-			!rejectedNodes.has(node) && !decisions.removedNodes.has(node)
+		({ node }) => !rejectedNodes.has(node)
 	);
 	const state: ScopeState = {
 		blockFragments: new Set(
@@ -227,9 +222,7 @@ async function layOutDocument(
 		const fragments = region.fragments
 			.filter(
 				({ isInReferenceLabel, node }) =>
-					!isInReferenceLabel &&
-					!ignoredNodes.has(node) &&
-					!decisions.removedNodes.has(node)
+					!isInReferenceLabel && !ignoredNodes.has(node)
 			)
 			.map((fragment) => toInlineFragment(fragment, parents));
 		const { container, node } = region;
@@ -244,61 +237,6 @@ async function layOutDocument(
 			throw createLayoutError(error, container.node, decisions, region);
 		}
 	}
-}
-
-/**
- * Corrects closing tags in accepted regions and removes emptied inline nodes.
- */
-function applyClosingTagCorrections(
-	root: AST.RootNode,
-	decisions: RegionDecisions,
-	rejectedNodes: ReadonlySet<AST.Node>
-): void {
-	const { closingTags } = decisions.documentRegions.corrections;
-	const parents = indexParents(root);
-
-	decisions.removedNodes.clear();
-
-	for (const fragment of decisions.documentRegions.document.fragments) {
-		const { node } = fragment;
-		const tags = fragment.tokens.filter(
-			(token): token is Regions.ClosingTag =>
-				token.kind === 'closing-tag' && closingTags?.has(token) === true
-		);
-
-		if (tags.length === 0 || rejectedNodes.has(node)) {
-			continue;
-		}
-
-		const value = replaceClosingTags(fragment.source, tags, closingTags!);
-
-		if (value.trim() !== '') {
-			node.value = value;
-			continue;
-		}
-
-		removeHTMLNode(node, parents.get(node)!);
-		decisions.removedNodes.add(node);
-	}
-}
-
-/**
- * Replaces corrected closing tags in a fragment’s HTML.
- */
-function replaceClosingTags(
-	value: string,
-	tags: ReadonlyArray<Regions.ClosingTag>,
-	closingTags: ReadonlyMap<Regions.ClosingTag, string>
-): string {
-	let corrected = '';
-	let offset = 0;
-
-	for (const tag of tags) {
-		corrected += value.slice(offset, tag.start) + closingTags.get(tag)!;
-		offset = tag.end;
-	}
-
-	return corrected + value.slice(offset);
 }
 
 /**

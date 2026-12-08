@@ -622,28 +622,6 @@ test.each([
 	}
 );
 
-test('reports an HTML formatter failure after a tentative correction', async () => {
-	vi.stubEnv('PRETTIER_DEBUG', '1');
-	onTestFinished(() => {
-		vi.unstubAllEnvs();
-	});
-	const input =
-		'<p><img src="foo.png" alt="foo"></img><span>bar</span></p>\n\n<script>const =</script>\n';
-	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
-	let result: unknown;
-
-	try {
-		await format(input, options);
-	} catch (error: unknown) {
-		result = error;
-	}
-
-	assert.instanceOf(result, Error);
-
-	expect(result.cause).toBeInstanceOf(SyntaxError);
-	expect(result).toHaveProperty('loc.start', { column: 1, line: 1 });
-});
-
 test('passes through a Markdown fence error after a formatter failure', async () => {
 	const input = '<style>a { color: </style>\n\n```js\nconst foo = 1;\n```\n';
 	const error = new Error('Cannot format the Markdown fence');
@@ -673,10 +651,10 @@ test('passes through a Markdown fence error after a formatter failure', async ()
 	await expect(format(input, options)).rejects.toBe(error);
 });
 
-test('keeps corrections in a sibling container after a formatter failure', async () => {
+test('keeps formatting in a sibling container after a formatter failure', async () => {
 	const plugin = createFailingHTMLPlugin();
 	const input =
-		'> <p><img src="foo.png" alt="foo"></img><span>bar</span></p>\n\nfoo\n\n> <div><x-bad>baz</x-bad></br></div>\n';
+		'> <p><img src="foo.png" alt="foo"><span>bar</span></p>\n\nfoo\n\n> <div><x-bad>baz</x-bad><br></div>\n';
 	const baseline = {
 		parser: 'markdown',
 		plugins: [plugin],
@@ -686,7 +664,7 @@ test('keeps corrections in a sibling container after a formatter failure', async
 	const options = { ...baseline, plugins: [plugin, pluginMarkdownHTML] };
 	const plain = await format(input, baseline);
 	const expectedOutput = plain.replace(
-		'<img src="foo.png" alt="foo"></img>',
+		'<img src="foo.png" alt="foo">',
 		'<img src="foo.png" alt="foo" />'
 	);
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
@@ -820,16 +798,6 @@ test('restores nested HTML regions after their container’s formatter fails', a
 	expect(notices).toHaveLength(2);
 });
 
-test('leaves corrections out of rejected regions', async () => {
-	const { notices, output } = await formatWithNotices(
-		'foo <b>bar</img>\n',
-		[]
-	);
-
-	expect(output).toBe('foo <b>bar</img>\n');
-	expect(notices).toHaveLength(1);
-});
-
 test('restores a rejected region alongside a region that failed acceptance', async () => {
 	const input = '<div   ><x-bad>foo</x-bad>\n\nbar\n\n</div>\n\n</div>\n';
 
@@ -839,33 +807,6 @@ test('restores a rejected region alongside a region that failed acceptance', asy
 
 	expect(output).toBe(input);
 	expect(notices).toHaveLength(2);
-});
-
-test('restores removed inline HTML when a later layout attempt rejects its region', async () => {
-	const input = '<img\n src="bar.png"></img>\n';
-
-	const { notices, output } = await formatWithNotices(input, []);
-
-	expect(output).toBe(input);
-	expect(notices).toHaveLength(1);
-});
-
-test('lays out inline HTML without removed closing tags on the first pass', async () => {
-	const { notices, output } = await formatWithNotices(
-		'<a href="https://example.com/foo/bar/baz/qux/quux/corge/grault/garply/waldo"><img src="fred.png" width="850"></img></a>\n',
-		[]
-	);
-
-	expect(notices).toStrictEqual([]);
-	expect(output).toBe(
-		'<a href="https://example.com/foo/bar/baz/qux/quux/corge/grault/garply/waldo"><img src="fred.png" width="850" /></a>\n'
-	);
-	await expect(
-		format(output, {
-			parser: 'markdown',
-			plugins: [pluginMarkdownHTML],
-		})
-	).resolves.toBe(output);
 });
 
 test('formats the HTML outside a container whose layout fails', async () => {

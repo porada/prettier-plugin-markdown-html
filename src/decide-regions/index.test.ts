@@ -110,7 +110,7 @@ test('gives no notices when ignore comments silence every region an extension co
 	expect(listNotices(decisions)).toStrictEqual([]);
 });
 
-test('parses no HTML twice when no correction applies', async () => {
+test('parses each HTML input once for two nested `div` elements', async () => {
 	const parse = vi.spyOn(pluginHTML.parsers.html, 'parse');
 	onTestFinished(() => {
 		parse.mockRestore();

@@ -723,8 +723,8 @@ function encodeSentinel(index: number, digits: ReadonlyArray<string>): string {
 }
 
 /**
- * Lists surviving, unprotected fragments in source order, from accepted regions
- * by default or from rejected regions when requested.
+ * Lists unprotected fragments in source order, from accepted regions by default
+ * or from rejected regions when requested.
  */
 function listCheckedFragments(
 	decisions: RegionDecisions,
@@ -734,8 +734,6 @@ function listCheckedFragments(
 
 	return decisions.documentRegions.document.fragments.filter(
 		({ node, protection }) =>
-			!protection &&
-			rejected.has(node) === isRejected &&
-			!decisions.removedNodes.has(node)
+			!protection && rejected.has(node) === isRejected
 	);
 }

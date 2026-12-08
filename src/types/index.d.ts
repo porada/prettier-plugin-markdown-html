@@ -167,13 +167,6 @@ export namespace Regions {
 		parent: Container | undefined;
 	};
 
-	// Corrections apply to closing tags.
-	export type Corrections = {
-		// Map each corrected closing tag to its replacement text or an empty
-		// string to remove it. Tag matching skips these tags.
-		closingTags?: ReadonlyMap<ClosingTag, string>;
-	};
-
 	export type Document = {
 		// Raw HTML fragments eligible for formatting appear in source order.
 		fragments: Fragment[];
@@ -185,7 +178,6 @@ export namespace Regions {
 	};
 
 	export type DocumentRegions = {
-		corrections: Corrections;
 		document: Document;
 		// The outermost regions appear in source order.
 		regions: Region[];
@@ -224,7 +216,7 @@ export namespace Regions {
 		// This field identifies the outermost protected group containing the
 		// fragment, if any.
 		protection: Protection | undefined;
-		// The source holds the fragment’s HTML before corrections or layout.
+		// The source holds the fragment’s HTML before layout.
 		readonly source: string;
 		tokens: Token[];
 	};

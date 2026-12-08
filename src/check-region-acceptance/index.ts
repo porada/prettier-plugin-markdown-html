@@ -22,8 +22,8 @@ type ParseError = Error & {
 type RegionHTML = ReturnType<typeof renderRegionHTML>;
 
 /**
- * Checks each region for unsupported markup and verifies that its corrected
- * HTML parses. Accepted regions can still fail during formatting.
+ * Applies the plugin’s rejection rules to each region, parsing its HTML with
+ * Prettier when needed. Accepted regions can still fail during formatting.
  */
 export default async function checkRegionAcceptance(
 	documentRegions: Regions.DocumentRegions
@@ -264,7 +264,7 @@ function findRangeCommentProblems(
 			);
 
 			if (child.kind === 'comment') {
-				const { fragment, fragmentOffset } = segment!;
+				const { fragment } = segment!;
 
 				// Accepted child regions check their own comments.
 				if (
@@ -281,7 +281,7 @@ function findRangeCommentProblems(
 						position: locateFragmentOffset(
 							document,
 							fragment,
-							fragmentOffset + start.offset - segment!.start
+							start.offset - segment!.start
 						),
 					});
 				}
@@ -299,12 +299,12 @@ function findRangeCommentProblems(
 }
 
 /**
- * Parses the region’s corrected HTML inside its open ancestors and describes
- * any error from Prettier’s HTML parser.
+ * Parses the region’s HTML inside its open ancestors and describes any error
+ * from Prettier’s HTML parser.
  */
 async function parseRegion(
 	region: Regions.Region,
-	{ corrections, document }: Regions.DocumentRegions,
+	{ document }: Regions.DocumentRegions,
 	verdicts: ReadonlyMap<Regions.Region, Regions.Verdict>
 ): Promise<
 	| { problem: Regions.Problem }
@@ -312,7 +312,6 @@ async function parseRegion(
 > {
 	const regionHTML = renderRegionHTML(
 		region,
-		corrections,
 		(nested) => verdicts.get(nested)!.isAccepted
 	);
 

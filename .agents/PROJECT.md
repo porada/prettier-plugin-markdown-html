@@ -8,15 +8,15 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 
 Beyond the [Markdown depth limit](../SPEC.md#limits), the plugin checks individual HTML fragments to decide whether to report the limit. An unprotected fragment can trigger the notice even when its region contains an embedded `prettier-ignore` comment. Honoring that comment across the region would require finding regions in a document whose HTML the plugin leaves to plain Prettier.
 
+### Void Closing Tags
+
+The plugin treats a [closing tag for a void element](../SPEC.md#tag-matching) as unpaired and leaves the [rejected region](../SPEC.md#rejected-regions) to plain Prettier. These tags are rare in real documents, and authors can remove the stray closing tag or write `<br>` for a line break. Correcting them in place required a second pass over the document’s regions and special handling for ignore directives, `svg` and `math` elements, nodes left empty, standalone tags, and both nesting limits.
+
 ## Formatting Contract
 
 ### Block Placement
 
 Plain Prettier can reindent a list while keeping an HTML block’s original indentation. In one list, this moved the outer item’s `</details>` into a nested item. In another, it moved `<br>` into the last nested item and made the list loose. Printing each block at [its container’s content edge](../SPEC.md#block-html) preserves both list structures.
-
-### Corrections
-
-The two [corrections](../SPEC.md#corrections) act on a single closing token. Closing an unclosed container would require choosing which later Markdown belongs inside it. Removing a stray tag could join text on either side into new Markdown syntax. In a paragraph containing only `<img src="logo.svg" alt="Logo"></img>`, dropping the adjacent `</img>` leaves the opening tag alone. Splitting that tag across lines keeps the paragraph intact.
 
 ### Ignore Directives
 

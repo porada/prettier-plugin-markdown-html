@@ -9,7 +9,6 @@
 - The plugin’s own tag layout keeps [inline HTML](#inline-html) inline and preserves the opening of an [HTML block](#block-boundaries).
 - For [supported shapes](#supported-shapes), the plugin [preserves the rendering that plain Prettier preserves](#conformance), and accepted HTML reaches its [final layout on the first pass](#stability).
 - For [every input](#conformance), HTML never prevents formatting outside debug mode, and rejected regions print exactly as plain Prettier prints them.
-- The plugin makes two [corrections](#corrections) to HTML closing tags, each in place.
 
 ## Overview
 
@@ -425,55 +424,9 @@ HTML allows the `li` closing tags in this list to be omitted. Each new `li` clos
 </ul>
 ```
 
-Beyond [documented corrections](#corrections), the plugin makes no changes of its own to text, attribute values, element order, or which element owns content. It has no additional rules for sorting attributes, renaming elements, rewriting URLs, or inserting escapes. It never adds tags or wrappers just to make a fragment parse.
+The plugin makes no changes of its own to text, attribute values, element order, or which element owns content. It has no additional rules for sorting attributes, renaming elements, rewriting URLs, or inserting escapes. It never adds tags or wrappers just to make a fragment parse.
 
 A closing tag supplied by Prettier stays only if another tag in the same HTML block closes the element. Prettier also closes elements when its input ends. The end of an HTML block alone gives the plugin no reason to keep such a tag.
-
-## Corrections
-
-The plugin corrects [closing tags](#reading-tags) in place outside [opaque content](#comments-scripts-preformatted-text) and [ignored source](#ignore-directives). Neither correction applies inside the label of a shortcut or collapsed reference link. [Rejected regions](#rejected-regions) keep plain Prettier’s text. Both corrections allow any letter case in the name and whitespace before `>`. Each eligible `</br>` becomes `<br />`. Any other eligible HTML void closing tag disappears only when it immediately follows its own opening tag with nothing between them. An uncorrected HTML void closing tag, including one with whitespace between `</` and its name, stays as written and is unpaired, so the region is rejected.
-
-A lone `</br>` supplies the line break between these installation steps. The pair `<br></br>` supplies two breaks.
-
-**Input**
-
-<!-- prettier-ignore -->
-```md
-Install the extension.</br>Restart your editor.
-```
-
-**Output**
-
-<!-- prettier-ignore -->
-```md
-Install the extension.<br />Restart your editor.
-```
-
-**Rendered HTML**
-
-```html
-<p>Install the extension.<br />Restart your editor.</p>
-```
-
-A browser ignores the closing `img` tag after the logo. Formatting drops that token.
-
-**Input**
-
-<!-- prettier-ignore -->
-```md
-<p><img src="prettier.svg" alt="Prettier"></img></p>
-```
-
-**Output**
-
-<!-- prettier-ignore -->
-```md
-<p><img src="prettier.svg" alt="Prettier" /></p>
-```
-
-The plugin uses the original region boundaries to decide which tags it can correct. If a region’s own HTML contains an embedded `prettier-ignore` comment or a raw `svg` or `math` tag, the plugin skips corrections in that region and its descendants, even if a correction would split the region.
-
-Both corrections take effect silently if the corrected region qualifies for formatting. A correction must preserve the fragment’s role. If dropping a closing tag leaves a void tag alone in a paragraph, the [standalone tag layout](#standalone-tags) must keep it in that paragraph or the region is rejected. An unclosed container or stray closing tag causes [rejection](#rejected-regions).
 
 ## Rejected Regions
 
@@ -499,7 +452,7 @@ Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
 Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull request.
 ```
 
-The plugin must reject regions with the input problems defined under [Block Boundaries](#block-boundaries), [Tag Matching](#tag-matching), [Comments, Scripts, Preformatted Text](#comments-scripts-preformatted-text), [Supported Syntax](#supported-syntax), [Corrections](#corrections), and [Ignore Directives](#ignore-directives). A region that passes these checks is still rejected if its printed lines fail the [layout rules](#conformance). Each rejected region takes its text from plain Prettier without HTML formatting or corrections.
+The plugin must reject regions with the input problems defined under [Block Boundaries](#block-boundaries), [Tag Matching](#tag-matching), [Comments, Scripts, Preformatted Text](#comments-scripts-preformatted-text), [Supported Syntax](#supported-syntax), and [Ignore Directives](#ignore-directives). A region that passes these checks is still rejected if its printed lines fail the [layout rules](#conformance). Each rejected region takes its text from plain Prettier without HTML formatting.
 
 A rejection caused by the input covers the [smallest region](#document-regions) containing the problem. Exactly three cases extend rejection from that region through the last block of its Markdown container.
 
@@ -531,9 +484,11 @@ Run Prettier locally<SUP>[install guide](https://prettier.io/docs/install)</SUP>
 Run Prettier locally<sup>[install guide](https://prettier.io/docs/install)</sup>.
 ```
 
-A closing tag pairs with the nearest open element of the same name. Unpaired or crossing raw tags cause rejection. HTML void elements need no closing tag. A self-closing slash on any other HTML element causes rejection.
+A closing tag pairs with the nearest open element of the same name. Unpaired or crossing raw tags cause [rejection](#rejected-regions). An HTML void element ends at its opening tag. Any closing tag for it, such as `</br>` or `</img>`, is unpaired. A self-closing slash on any other HTML element causes rejection.
 
-Within one HTML block, Prettier’s HTML parser determines whether a later tag closes an element, as in the [list example](#normalization). An element still open at the end of that block needs a matching closing tag in a later HTML block of the same Markdown container. Inline tags pair by name within their [inline region](#document-regions). Elements generated from Markdown do not participate.
+Within one HTML block, Prettier’s HTML parser determines whether a later tag implicitly closes an element, as in the [list example](#normalization). If the parser rejects the block, the plugin uses explicit tag matches to determine which elements remain open. A closing tag can end both the element it matches and elements nested inside it. For the region to be accepted, an element still open at the end of the block needs a matching closing tag in a later HTML block of the same Markdown container.
+
+Inline tags pair by name within their [inline region](#document-regions). Elements generated from Markdown do not participate.
 
 The `li` below is still open at the blank line ending the first HTML block. With no closing `li` tag in the later block, the entire `ul` region keeps plain Prettier’s layout. The last paragraph formats independently.
 
@@ -664,7 +619,7 @@ With embedded formatting set to `off`, Prettier skips embedded language formatti
 
 ### Ignore Directives
 
-A [Markdown ignore directive](https://prettier.io/docs/ignore) protects its target from formatting and corrections and silences [notices](#notices) for rejected regions it covers in full.
+A [Markdown ignore directive](https://prettier.io/docs/ignore) protects its target from formatting and silences [notices](#notices) for rejected regions it covers in full.
 
 The range directives protect this generated table of Prettier resources. The link to the CLI reference falls outside the range and gets its usual formatting.
 
@@ -696,7 +651,7 @@ A `prettier-ignore` comment follows Prettier’s Markdown ignore rules when it i
 
 If formatting an HTML block would extend it to include one of these standalone comments, the plugin rejects the block’s region, even when the comment has no target.
 
-A `prettier-ignore` comment embedded in raw HTML turns off HTML formatting and corrections for its entire [region](#document-regions). The region takes plain Prettier’s Markdown text without a rejection notice. The [document-wide depth notice](#limits) depends on individual fragments. In this example the whole download block keeps its original HTML. The link in the next paragraph formats normally.
+A `prettier-ignore` comment embedded in raw HTML turns off HTML formatting for its entire [region](#document-regions). The region takes plain Prettier’s Markdown text without a rejection notice. The [document-wide depth notice](#limits) depends on individual fragments. In this example the whole download block keeps its original HTML. The link in the next paragraph formats normally.
 
 **Input**
 
@@ -742,11 +697,11 @@ Prettier’s Markdown and HTML parsers give MDX, JSX, and template syntax their 
 
 The formatting contract applies when Prettier supplies both the Markdown and HTML parsers and printers. Other plugins can format unrelated languages. Behavior with a replacement Markdown or HTML parser or printer is unspecified.
 
-<a id="region-html"></a>For the acceptance check, the input to Prettier’s HTML parser begins with `<name>` for each enclosing raw element, outermost first, using the name as written. The region’s raw HTML fragments follow in source order, as written after any [corrections](#corrections) and without intervening Markdown. An inline region’s fragments join directly. A block region joins its own HTML blocks and those of its accepted child block regions in the same container with one line break between blocks, leaving out inline HTML in the intervening Markdown.
+<a id="region-html"></a>For the acceptance check, the input to Prettier’s HTML parser begins with `<name>` for each enclosing raw element, outermost first, using the name as written. The region’s raw HTML fragments follow as written, in source order and without intervening Markdown. An inline region’s fragments join directly. A block region joins its own HTML blocks and those of its accepted child block regions in the same container with one line break between blocks, leaving out inline HTML in the intervening Markdown.
 
 #### Reading Tags
 
-For tag matching, closing-tag corrections, and rejection spans, these rules define a fragment’s tags in source order. Tag-like text in [opaque content](#comments-scripts-preformatted-text) is literal. Tag names end at whitespace, NUL, `/`, `<`, `=`, `>`, `'`, or `"`. For these checks, names match if their lowercase forms are identical. Whitespace here is Prettier’s HTML whitespace, U+0009 through U+0020 and U+00A0.
+For tag matching and rejection spans, these rules define a fragment’s tags in source order. Tag-like text in [opaque content](#comments-scripts-preformatted-text) is literal. Tag names end at whitespace, NUL, `/`, `<`, `=`, `>`, `'`, or `"`. For these checks, names match if their lowercase forms are identical. Whitespace here is Prettier’s HTML whitespace, U+0009 through U+0020 and U+00A0.
 
 - An opening tag starts with `<` followed by an ASCII letter. It runs to the first `>` outside a quoted value, or is unfinished if the fragment ends first. Either `'` or `"` opens a value that runs to the next identical quote.
 - A closing tag consists of `</`, a possibly empty name, and `>`, with optional whitespace on either side of the name. If no `>` follows `</` anywhere in the fragment, the tag is unfinished. Any other `</` is text, so a later `<` can still start a tag.
@@ -760,17 +715,17 @@ The plugin decides what to format from Prettier’s Markdown syntax tree and the
 
 - The [limits on replacement parsers and printers](#supported-syntax) apply throughout, including to the [guarantees for every input and the layout rules](#conformance).
 - In a document whose Markdown syntax tree is more than 100 levels deep, the plugin formats no HTML, and every region takes plain Prettier’s text. Each node on the path from the document root through the deepest leaf counts as one level. A nested list adds two levels, and a block quote or an inline element such as emphasis adds one. For the depth [notice](#notices), the plugin skips HTML in [footnote definitions and setext headings](#formatting-scope), fragments protected by a [Markdown ignore directive](#ignore-directives), and fragments consisting entirely of a `prettier-ignore`, `prettier-ignore-start`, or `prettier-ignore-end` comment. If any HTML fragment remains, the plugin reports the depth limit once for the whole document, even when that fragment’s region contains an embedded `prettier-ignore` comment. When both limits apply, the plugin can report only the depth notice.
-- Every region in a Markdown container and its nested containers takes plain Prettier’s text if the plugin counts more than 100 open raw elements after any HTML block in that container. The count includes elements still open from enclosing Markdown containers. The plugin’s count can differ from the number of elements a browser leaves open. When the relevant tags satisfy [Tag Matching](#tag-matching) and Prettier’s HTML parser accepts the blocks as written in context, the count after each block is exactly the number of elements those rules leave open. In every other case, the limit uses the plugin’s own count. Examples include unpaired or crossing tags, a self-closing slash on a non-void element, and a block Prettier cannot parse as written (even if a [correction](#corrections) could fix it). The count never exceeds the number of non-void [opening tags](#reading-tags) in the HTML blocks read so far in that container and its enclosing containers. With at most 100 such tags, the block cannot trigger this fallback. For [ignore directives](#ignore-directives) and [notices](#notices), all HTML covered by this fallback counts as one region. Separate directives protect this region when their targets together cover all its HTML fragments except those consisting entirely of a `prettier-ignore`, `prettier-ignore-start`, or `prettier-ignore-end` comment.
+- Every region in a Markdown container and its nested containers takes plain Prettier’s text if the plugin counts more than 100 open raw elements after any HTML block in that container. The count includes elements still open from enclosing Markdown containers. The plugin’s count can differ from the number of elements a browser leaves open. When the relevant tags satisfy [Tag Matching](#tag-matching) and Prettier’s HTML parser accepts the blocks as written in context, the count after each block is exactly the number of elements those rules leave open. In every other case, the limit uses the plugin’s own count. Examples include unpaired or crossing tags, a self-closing slash on a non-void element, and a block Prettier cannot parse as written. The count never exceeds the number of non-void [opening tags](#reading-tags) in the HTML blocks read so far in that container and its enclosing containers. With at most 100 such tags, the block cannot trigger this fallback. For [ignore directives](#ignore-directives) and [notices](#notices), all HTML covered by this fallback counts as one region. Separate directives protect this region when their targets together cover all its HTML fragments except those consisting entirely of a `prettier-ignore`, `prettier-ignore-start`, or `prettier-ignore-end` comment.
 - For the rendering comparison, Prettier’s Markdown parser and the reference renderer must read the same source text in the input region as raw HTML, in the same inline or block role and in the same Markdown container. First-pass stability is independent of this agreement.
 - Prettier lays out the surrounding Markdown, measuring the HTML as the plugin prints it when wrapping prose and padding table columns. A printed block must pass the [check on its boundaries and container](#block-html) for its region to qualify for formatting. In a formatted paragraph, each [inline tag](#line-breaks) must stay inline where it lands after wrapping.
 - <a id="rejected-regions-on-later-passes"></a>A rejected region takes plain Prettier’s text. On the next pass, the plugin reads that text anew and may accept what it previously rejected.
 - Prettier’s HTML parser and a browser can give the same tags different meanings. Defects in a successful HTML formatter result pass through. A [formatter failure during layout](#errors) affects the whole Markdown container.
-- The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). If the source or a trial print of the proposed layout leaves no distinct pair of marker characters available to distinguish fragments from paragraph starts, the plugin rejects every accepted region that still contains an unprotected HTML fragment after corrections. The plugin chooses marker characters from U+0000–U+001F (except tab, line feed, and carriage return), U+0080–U+009F, and U+0300–U+036F because Prettier counts each of these characters as zero columns wide. Outside the supported shapes, the plugin makes no rendering or stability promise.
+- The listed [rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot confirm that its printed lines satisfy the [layout rules](#conformance). If the source or a trial print of the proposed layout leaves no distinct pair of marker characters available to distinguish fragments from paragraph starts, the plugin rejects every accepted region that contains an unprotected HTML fragment. The plugin chooses marker characters from U+0000–U+001F (except tab, line feed, and carriage return), U+0080–U+009F, and U+0300–U+036F because Prettier counts each of these characters as zero columns wide. Outside the supported shapes, the plugin makes no rendering or stability promise.
 
 ### Formatting Decisions
 
 1. Prettier identifies raw HTML fragments and the source protected by its directives.
-2. Within each region the plugin applies the two in-place corrections where eligible and checks whether the HTML can be formatted.
+2. The plugin checks whether each region’s HTML can be formatted.
 3. Accepted HTML takes Prettier’s layout under the effective options, with the [block](#block-html) or [inline](#inline-html) boundaries its Markdown context requires.
 4. A rejected region takes plain Prettier’s text on this pass and follows the [notice rules](#notices).
 
@@ -782,7 +737,7 @@ The plugin may reject any one [document region](#document-regions) even when no 
 
 If a later pass rejects HTML previously accepted in a supported shape, [Stability](#stability) still requires that HTML to print identically. The examples in this specification must still format exactly as shown. When several layouts satisfy the [block](#block-html) or [inline](#inline-html) rules, the choice among them is unspecified. If the printed lines cannot satisfy those rules, the region is rejected.
 
-Whether it accepts or rejects a [supported region](#supported-shapes), the plugin must preserve its rendering under the [GFM profile](#gfm-profile) whenever [the parsers agree in the input](#limits) and plain Prettier preserves that rendering. This comparison covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization and the two [corrections](#corrections). A rendering change elsewhere in the document, including in an unsupported region, leaves that guarantee intact.
+Whether it accepts or rejects a [supported region](#supported-shapes), the plugin must preserve its rendering under the [GFM profile](#gfm-profile) whenever [the parsers agree in the input](#limits) and plain Prettier preserves that rendering. This comparison covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization. A rendering change elsewhere in the document, including in an unsupported region, leaves that guarantee intact.
 
 ### Stability
 

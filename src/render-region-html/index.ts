@@ -7,36 +7,23 @@ type RegionHTML = { html: string; segments: Segment[] };
 // Each segment represents text copied from one fragment into the region’s HTML.
 type Segment = {
 	fragment: Regions.Fragment;
-	// This offset is relative to the start of the fragment.
-	fragmentOffset: number;
 	length: number;
 	// This offset is relative to the start of the region’s HTML.
 	start: number;
 };
 
 /**
- * Builds corrected HTML inside the region’s open ancestors. Includes selected
- * nested blocks in the same container and maps copied text back to its source.
+ * Builds the region’s HTML inside its open ancestors. Includes selected nested
+ * blocks in the same container and maps copied text back to its source.
  */
 export default function renderRegionHTML(
 	region: Regions.Region,
-	corrections: Regions.Corrections,
 	isIncluded: (nested: Regions.Region) => boolean
 ): RegionHTML {
 	const segments: Segment[] = [];
 	let html = region.ancestors
 		.map(({ opening }) => `<${opening.sourceName}>`)
 		.join('');
-
-	const copy = (fragment: Regions.Fragment, start: number, end: number) => {
-		segments.push({
-			fragment,
-			fragmentOffset: start,
-			length: end - start,
-			start: html.length,
-		});
-		html += fragment.source.slice(start, end);
-	};
 
 	for (const [index, fragment] of listFragments(
 		region,
@@ -46,22 +33,12 @@ export default function renderRegionHTML(
 			html += '\n';
 		}
 
-		let offset = 0;
-
-		for (const token of fragment.tokens) {
-			const replacement =
-				token.kind === 'closing-tag'
-					? corrections.closingTags?.get(token)
-					: undefined;
-
-			if (token.kind === 'closing-tag' && replacement !== undefined) {
-				copy(fragment, offset, token.start);
-				html += replacement;
-				offset = token.end;
-			}
-		}
-
-		copy(fragment, offset, fragment.source.length);
+		segments.push({
+			fragment,
+			length: fragment.source.length,
+			start: html.length,
+		});
+		html += fragment.source;
 	}
 
 	return { html, segments };
@@ -95,8 +72,7 @@ export function locateHTMLOffset(
 	return locateFragmentOffset(
 		document,
 		segment.fragment,
-		segment.fragmentOffset +
-			Math.min(Math.max(offset - segment.start, 0), segment.length)
+		Math.min(Math.max(offset - segment.start, 0), segment.length)
 	);
 }
 

@@ -1937,10 +1937,6 @@ describe('Line Breaks', () => {
 			input: "<img\n  src='a.png'>\f\n**bold**\n",
 		},
 		{
-			context: 'a corrected closing tag',
-			input: "<img src='a.png'></img>\f\n**bold**\n",
-		},
-		{
 			context: 'a space after a collapsed tag',
 			input: "<meta\n  name='a'> \f\n**bold**\n",
 		},
@@ -1966,10 +1962,6 @@ describe('Line Breaks', () => {
 		{
 			context: 'a collapsed image tag',
 			prefix: "<img\n  src='a.png'>\f\n",
-		},
-		{
-			context: 'a corrected closing tag',
-			prefix: "<img src='a.png'></img>\f\n",
 		},
 		{
 			context: 'a space after a collapsed tag',
@@ -2207,22 +2199,6 @@ describe('Line Breaks', () => {
 			'<span   title="foo bar baz qux quux corge grault garply waldo fred plugh"> **xyzzy** thud</span>\n';
 		const expectedOutput =
 			'<span title="foo bar baz qux quux corge grault garply waldo fred plugh"> **xyzzy**\nthud</span>\n';
-
-		const output = await format(input, options);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-	});
-
-	test('keeps content after leading tags when wrapping prose around corrected tags', async () => {
-		const options = {
-			...SPEC_EXAMPLE_OPTIONS,
-			proseWrap: 'always',
-		} as const;
-		const input =
-			'<img src="a.png"></img> <span   title="foo bar baz qux quux corge grault garply waldo fred plugh"> **xyzzy** thud</span>\n';
-		const expectedOutput =
-			'<img src="a.png" /> <span title="foo bar baz qux quux corge grault garply waldo fred plugh">\n**xyzzy** thud</span>\n';
 
 		const output = await format(input, options);
 
@@ -2680,246 +2656,6 @@ describe('Normalization', () => {
 			output
 		);
 	});
-});
-
-describe('Corrections', () => {
-	// Check this section’s first example from `SPEC.md`.
-	test('rewrites a lone `</br>` as `<br />`', async () => {
-		const input = `Install the extension.</br>Restart your editor.
-`;
-		const expectedOutput = `Install the extension.<br />Restart your editor.
-`;
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	// Check this section’s second example from `SPEC.md`.
-	test('drops a closing `img` tag directly after its opening tag', async () => {
-		const input = `<p><img src="prettier.svg" alt="Prettier"></img></p>
-`;
-		const expectedOutput = `<p><img src="prettier.svg" alt="Prettier" /></p>
-`;
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('keeps both line breaks of `<br></br>`', async () => {
-		const input = 'Install the extension.<br></br>Restart your editor.\n';
-		const expectedOutput =
-			'Install the extension.<br /><br />Restart your editor.\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('splits the standalone opening tag after dropping `</img>`', async () => {
-		const input = '<img src="logo.png" width=200></img>\n';
-		const expectedOutput =
-			'<img\n    src="logo.png"\n    width="200"\n/>\n';
-
-		const { notices, output } = await formatWithNotices(
-			input,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-		expect(notices).toHaveLength(0);
-	});
-
-	test('drops an inline closing `img` tag directly after its opening tag', async () => {
-		const input =
-			'See the <img src="prettier.svg" alt="Prettier"></img> logo.\n';
-		const expectedOutput =
-			'See the <img src="prettier.svg" alt="Prettier" /> logo.\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test.each([
-		{
-			context: 'with a space before `</img>`',
-			input: '<p><img src="prettier.svg" alt="Prettier"> </img></p>\n',
-		},
-		{
-			context:
-				'when dropping `</img>` leaves a tag that Prettier still prints on one line',
-			input: '<img src="logo.png"></img>\n',
-		},
-		{
-			context: 'with an unclosed container',
-			input: '<div align="center">\n\n**[Support Prettier](https://opencollective.com/prettier)**\n',
-		},
-		{
-			context: 'with a stray closing tag',
-			input: '<p align="center">Prettier</p>\n</section>\n',
-		},
-	])(
-		'rejects the region that a correction can’t fix $context',
-		async ({ input }) => {
-			const expectedOutput = await format(input, {
-				...SPEC_EXAMPLE_OPTIONS,
-				plugins: [],
-			});
-
-			const { notices, output } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(output).toBe(expectedOutput);
-			expect(notices).toHaveLength(1);
-		}
-	);
-
-	test('rewrites a `</br>` after an attribute ignore directive', async () => {
-		const input =
-			'Install <!-- prettier-ignore-attribute --> </br> Prettier\n';
-		const expectedOutput =
-			'Install <!-- prettier-ignore-attribute --> <br /> Prettier\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test('corrects nothing in opaque content', async () => {
-		const input =
-			'<!-- Install the extension.</br>Restart your editor. -->\n';
-
-		const { notices, output } = await formatWithNotices(
-			input,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(output).toBe(input);
-		expect(notices).toStrictEqual([]);
-	});
-
-	test.each([
-		{
-			input: '<div>Before</ br>After</div>\n',
-			name: 'br',
-		},
-		{
-			input: '<p><img src="a.png"></ img></p>\n',
-			name: 'img',
-		},
-	])(
-		'leaves `$name` closing tags with whitespace after `</` uncorrected',
-		async ({ input }) => {
-			const { notices, output } = await formatWithNotices(
-				input,
-				SPEC_EXAMPLE_OPTIONS
-			);
-
-			expect(output).toBe(
-				await format(input, {
-					...SPEC_EXAMPLE_OPTIONS,
-					plugins: [],
-				})
-			);
-			expect(notices).toHaveLength(1);
-		}
-	);
-
-	test.each([
-		{ context: 'with a space before `>`', tag: '</br >' },
-		{ context: 'in uppercase', tag: '</BR>' },
-	])('rewrites `</br>` as `<br />` $context', async ({ tag }) => {
-		const input = `<div>Before${tag}After</div>\n`;
-		const expectedOutput = '<div>Before<br />After</div>\n';
-
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
-
-	test.each([
-		{
-			input: '[<img src="logo.png" alt="Prettier"></img>]\n\n[<img src="logo.png" alt="Prettier"></img>]: https://prettier.io\n',
-			place: 'in a shortcut reference link',
-			tag: '</img>',
-		},
-		{
-			input: '[<img src="logo.png" alt="Prettier"></img>][]\n\n[<img src="logo.png" alt="Prettier"></img>]: https://prettier.io\n',
-			place: 'in a collapsed reference link',
-			tag: '</img>',
-		},
-		{
-			input: '| Logo                                        |\n| ------------------------------------------- |\n| [<img src="logo.png" alt="Prettier"></img>] |\n\n[<img src="logo.png" alt="Prettier"></img>]: https://prettier.io\n',
-			place: 'in a table cell’s reference link',
-			tag: '</img>',
-		},
-		{
-			input: '[<img src="logo.png" alt="Prettier" /></img>]\n\n[<img src="logo.png" alt="Prettier" /></img>]: https://prettier.io\n',
-			place: 'after a formatted tag in a reference link',
-			tag: '</img>',
-		},
-		{
-			input: '[Install</br>Restart]\n\n[Install</br>Restart]: https://prettier.io\n',
-			place: 'in a shortcut reference link',
-			tag: '</br>',
-		},
-	])('leaves `$tag` uncorrected $place', async ({ input }) => {
-		const { notices, output } = await formatWithNotices(
-			input,
-			SPEC_EXAMPLE_OPTIONS
-		);
-
-		expect(output).toBe(input);
-		expect(notices).toHaveLength(1);
-	});
-
-	test.each([
-		{
-			context: 'in a full reference link',
-			input: '[<img src="logo.png" alt="Prettier"></img>][logo]\n\n[logo]: https://prettier.io\n',
-			output: '[<img src="logo.png" alt="Prettier" />][logo]\n\n[logo]: https://prettier.io\n',
-		},
-		{
-			context: 'in brackets without a link reference definition',
-			input: '[<img src="logo.png" alt="Prettier"></img>]\n',
-			output: '[<img src="logo.png" alt="Prettier" />]\n',
-		},
-	])(
-		'drops a closing `img` tag directly after its opening tag $context',
-		async ({ input, output: expectedOutput }) => {
-			const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-			expect(output).toBe(expectedOutput);
-			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-				output
-			);
-		}
-	);
 });
 
 describe('Rejected Regions', () => {
@@ -3515,6 +3251,156 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
 		expect(output).toBe(expectedOutput);
+	});
+
+	test.each(
+		[
+			{
+				context: 'a lone `</br>`',
+				input: 'Install the extension.</br>Restart your editor.\n',
+			},
+			{
+				context: 'a closing `img` tag after its opening tag',
+				input: '<p><img src="prettier.svg" alt="Prettier"></img></p>\n',
+			},
+			{
+				context: 'a standalone `img` tag and its closing tag',
+				input: '<img src="logo.png" width=200></img>\n',
+			},
+			{
+				context: 'an inline closing `img` tag',
+				input: 'See the <img src="prettier.svg" alt="Prettier"></img> logo.\n',
+			},
+			{
+				context: '`<br></br>`',
+				input: 'Install the extension.<br></br>Restart your editor.\n',
+			},
+			{
+				context: 'whitespace after `</`',
+				input: '<div>Install</ br>Restart</div>\n',
+			},
+			{
+				context: 'an uppercase `</BR>`',
+				input: '<div>Install</BR>Restart</div>\n',
+			},
+			{
+				context: '`</hr>` in a table cell',
+				input: '| Step |\n| --- |\n| Install</hr>Restart |\n',
+			},
+			{
+				context: '`</br>` in a heading',
+				input: '# Install</br>Restart\n',
+			},
+			{
+				context: '`</br>` in a list item',
+				input: '- Install</br>Restart\n',
+			},
+			{
+				context: '`</img>` in an element spanning Markdown',
+				formats: { '<div   class="logo">': '<div class="logo">' },
+				input: '<div   class="logo">\n\n<img src="logo.png"></img> Prettier\n\n</div>\n',
+			},
+		].flatMap((row) =>
+			(['always', 'preserve'] as const).map((proseWrap) => ({
+				...row,
+				proseWrap,
+			}))
+		)
+	)(
+		'rejects only the region with $context when `proseWrap` is `$proseWrap`',
+		async ({ formats = {}, input: region, proseWrap }) => {
+			const input = `${region}${LATER_HTML}`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, proseWrap };
+			let expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			for (const [tag, formattedTag] of Object.entries({
+				...formats,
+				'<b   class="x">': '<b class="x">',
+				"<p   class='y'>": '<p class="y">',
+			})) {
+				expectedOutput = expectedOutput.replace(tag, formattedTag);
+			}
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			context: 'a comment',
+			input: '<!-- Install the extension.</br>Restart your editor. -->\n',
+			output: '<!-- Install the extension.</br>Restart your editor. -->\n',
+		},
+		{
+			context: 'a `script` element',
+			input: '<script>document.write("Install</br>Restart");</script>\n',
+			output: '<script>\n    document.write("Install</br>Restart");\n</script>\n',
+		},
+		{
+			context: 'protected source',
+			input: '<!-- prettier-ignore -->\n<p   >Install</br>Restart</p>\n',
+			output: '<!-- prettier-ignore -->\n<p   >Install</br>Restart</p>\n',
+		},
+	])(
+		'preserves `</br>` in $context without a notice',
+		async ({ input, output: expectedOutput }) => {
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
+	test('leaves the later paragraph to plain Prettier when `<div>` follows `</br>` in `p`', async () => {
+		const input = '<p>foo</br>\n<div>bar</div>\n\nNext <b   >x</b>.\n';
+		const expectedOutput = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('formats the later paragraph when `</p>` follows `</br>`', async () => {
+		const input = '<p>foo</br></p>\n<div>bar</div>\n\nNext <b   >x</b>.\n';
+		const plainOutput = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
+		const expectedOutput = plainOutput.replace('<b   >', '<b>');
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
 	});
 
 	test('rejects a `pre` element that only self-closing syntax closes', async () => {
@@ -5858,9 +5744,9 @@ describe('Supported Syntax', () => {
 			shape: 'SVG enclosed by a paired HTML element',
 		},
 	])(
-		'falls back for $shape and corrects a later HTML block',
+		'falls back for $shape and formats a later HTML block',
 		async ({ fragment }) => {
-			const input = `${fragment}\n<p>foo</br>bar</p>\n`;
+			const input = `${fragment}\n<p>foo<br>bar</p>\n`;
 			const plain = await format(input, {
 				...SPEC_EXAMPLE_OPTIONS,
 				plugins: [],
@@ -5872,7 +5758,7 @@ describe('Supported Syntax', () => {
 			);
 
 			expect(output).toBe(
-				plain.replace('<p>foo</br>bar</p>', '<p>foo<br />bar</p>')
+				plain.replace('<p>foo<br>bar</p>', '<p>foo<br />bar</p>')
 			);
 			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 				output
@@ -5887,19 +5773,19 @@ describe('Supported Syntax', () => {
 			shape: 'an inline SVG with an unclosed pre element',
 		},
 		{
-			input: "See <svg><foreignObject><title/></foreignObject></svg>.\n\n<p class='a'>foo</br>bar</p>\n",
+			input: "See <svg><foreignObject><title/></foreignObject></svg>.\n\n<p class='a'>foo<br>bar</p>\n",
 			shape: 'an inline SVG with an unclosed title',
 		},
 		{
-			input: "See <math><mi><title/></mi></math>.\n\n<p class='a'>foo</br>bar</p>\n",
+			input: "See <math><mi><title/></mi></math>.\n\n<p class='a'>foo<br>bar</p>\n",
 			shape: 'inline MathML with an unclosed title',
 		},
 		{
-			input: '<svg attr=/>\n\n<g   id="a">\n</br>\n</g>\n',
+			input: '<svg attr=/>\n\n<g   id="a">\n<br>\n</g>\n',
 			shape: 'an SVG root with a slash in an unquoted attribute',
 		},
 		{
-			input: '<math attr=1/>\n\n<mrow   id="a">\n</br>\n</mrow>\n',
+			input: '<math attr=1/>\n\n<mrow   id="a">\n<br>\n</mrow>\n',
 			shape: 'a MathML root with a trailing slash in an unquoted attribute',
 		},
 		{
@@ -5907,11 +5793,11 @@ describe('Supported Syntax', () => {
 			shape: 'an unclosed SVG root with significant text in a later block',
 		},
 		{
-			input: '<SVG   width="16"/>\n\n<p>foo</br>bar</p>\n',
+			input: '<SVG   width="16"/>\n\n<p>foo<br>bar</p>\n',
 			shape: 'a self-closing SVG root with a quoted attribute',
 		},
 		{
-			input: '<math/>\n\n<p>foo</br>bar</p>\n',
+			input: '<math/>\n\n<p>foo<br>bar</p>\n',
 			shape: 'a self-closing MathML root',
 		},
 	])(
@@ -6110,7 +5996,7 @@ describe('Reading Tags', () => {
 			input: '<div>Before</br x>After</div>\n',
 		},
 	])(
-		'corrects nothing in `</` text that forms no closing tag $context',
+		'keeps `</` text that forms no closing tag as written $context',
 		async ({ input }) => {
 			const { notices, output } = await formatWithNotices(
 				input,

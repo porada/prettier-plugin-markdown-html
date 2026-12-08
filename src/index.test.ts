@@ -1404,7 +1404,7 @@ test.each([
 ])(
 	'leaves $context with an embedded ignore comment to plain Prettier',
 	async ({ region }) => {
-		const input = `${region}\nRead <a href='guide.md'>the guide</a>.</br>\n`;
+		const input = `${region}\nRead <a href='guide.md'>the guide</a>.<br>\n`;
 		const baseline = {
 			parser: 'markdown' as const,
 			printWidth: 80,
@@ -1413,7 +1413,7 @@ test.each([
 		const options = { ...baseline, plugins: [pluginMarkdownHTML] };
 		const plainOutput = await format(input, baseline);
 		const expectedOutput = plainOutput.replace(
-			"<a href='guide.md'>the guide</a>.</br>",
+			"<a href='guide.md'>the guide</a>.<br>",
 			'<a href="guide.md">the guide</a>.<br />'
 		);
 
@@ -2570,9 +2570,9 @@ test('formats ignored ranges without errors when `PRETTIER_DEBUG` is set', async
 
 test('formats enclosing HTML and sibling regions around an embedded ignore comment', async () => {
 	const input =
-		'<section   >\n\n<p><!-- prettier-ignore -->foo</br></p>\n\n<p   >bar</br></p>\n\n</section>\n';
+		'<section   >\n\n<p><!-- prettier-ignore -->foo<br></p>\n\n<p   >bar<br></p>\n\n</section>\n';
 	const expectedOutput =
-		'<section>\n\n<p><!-- prettier-ignore -->foo</br></p>\n\n<p>bar<br /></p>\n\n</section>\n';
+		'<section>\n\n<p><!-- prettier-ignore -->foo<br></p>\n\n<p>bar<br /></p>\n\n</section>\n';
 	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
 
 	const { notices, output } = await formatWithNotices(input, options);
@@ -2585,7 +2585,7 @@ test('formats enclosing HTML and sibling regions around an embedded ignore comme
 test.each([
 	{
 		context: 'an attribute value',
-		input: "<div title='<!-- prettier-ignore -->'>foo</br></div>\n",
+		input: "<div title='<!-- prettier-ignore -->'>foo<br></div>\n",
 		output: '<div title="<!-- prettier-ignore -->">foo<br /></div>\n',
 	},
 	{

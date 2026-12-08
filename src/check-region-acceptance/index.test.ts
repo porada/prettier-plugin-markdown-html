@@ -6,17 +6,12 @@ import findDocumentRegions from '../find-document-regions/index.ts';
 import readRawHTML from '../read-raw-html/index.ts';
 import checkRegionAcceptance from './index.ts';
 
-async function decideRegions(
-	markdown: string,
-	getCorrections?: (tokens: Regions.Token[]) => Regions.Corrections
-): Promise<string[]> {
+async function decideRegions(markdown: string): Promise<string[]> {
 	const root = (await pluginMarkdown.parsers.markdown.parse(markdown, {
 		originalText: markdown,
 	} as unknown as ParserOptions)) as AST.RootNode;
-	const document = readRawHTML(root, markdown);
 	const documentRegions = await findDocumentRegions(
-		document,
-		getCorrections?.(document.fragments.flatMap(({ tokens }) => tokens))
+		readRawHTML(root, markdown)
 	);
 	const verdicts = await checkRegionAcceptance(documentRegions);
 
@@ -60,16 +55,6 @@ function describeVerdict(verdict: Regions.Verdict): string {
 	const { column, line } = problem.position;
 
 	return `${problem.kind} at ${line}:${column}`;
-}
-
-function selectClosingTags(
-	tokens: ReadonlyArray<Regions.Token>,
-	name: string
-): Regions.ClosingTag[] {
-	return tokens.filter(
-		(token): token is Regions.ClosingTag =>
-			token.kind === 'closing-tag' && token.name === name
-	);
 }
 
 test('decides the regions of the Overview example', async () => {
@@ -215,23 +200,6 @@ test('decides the regions of the Normalization example', async () => {
 	).resolves.toStrictEqual(['block 1-1: accepted']);
 });
 
-test('decides the regions of the Corrections example', async () => {
-	await expect(
-		decideRegions(`Prettier is free to use.</br>Donations support its development.
-
-<div align="center">
-
-**[Support Prettier on Open Collective](https://opencollective.com/prettier)**
-
-</section>
-`)
-	).resolves.toStrictEqual([
-		'inline 1: input at 1:25',
-		'block 3-7: input at 3:1',
-		'  block 7-7: input at 7:1',
-	]);
-});
-
 test('decides the regions of the Rejected Regions example', async () => {
 	await expect(
 		decideRegions(`Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
@@ -303,21 +271,19 @@ See the <a href='https://prettier.io/docs/cli'>CLI reference</a> for options.
 	]);
 });
 
-test('accepts the Corrections examples once their corrections apply', async () => {
+test('rejects only the regions with void closing tags', async () => {
 	await expect(
-		decideRegions(
-			`Install the extension.</br>Restart your editor.
+		decideRegions(`Install the extension.</br>Restart your editor.
 
 <p><img src="prettier.svg" alt="Prettier"></img></p>
-`,
-			(tokens) => ({
-				closingTags: new Map([
-					[selectClosingTags(tokens, 'br')[0]!, '<br />'],
-					[selectClosingTags(tokens, 'img')[0]!, ''],
-				]),
-			})
-		)
-	).resolves.toStrictEqual(['inline 1: accepted', 'block 3-3: accepted']);
+
+See the <b>logo</b>.
+`)
+	).resolves.toStrictEqual([
+		'inline 1: input at 1:23',
+		'block 3-3: input at 3:43',
+		'inline 5: accepted',
+	]);
 });
 
 test('rejects unpaired closing tags', async () => {
