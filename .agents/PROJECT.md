@@ -1,6 +1,10 @@
 # Project Documentation
 
-This document records constraints, durable facts, maintenance decisions, and rationale that are not obvious from source and configuration. `AGENTS.md` remains authoritative for agent instructions.
+See [`AGENTS.md`](../AGENTS.md) for project instructions.
+
+## Accepted Limitations
+
+None recorded.
 
 ## Formatting Contract
 
@@ -40,7 +44,9 @@ Raw HTML inside footnote definitions stays with plain Prettier. The reference pr
 
 An HTML error used to prevent Prettier from formatting even the surrounding Markdown. When an acceptance check finds a problem, the [rejected region](../SPEC.md#rejected-regions) takes its exact text from plain Prettier’s output, and formatting can continue elsewhere.
 
-When the HTML formatter itself fails during layout, formatting regions separately can miss a failure that occurs only when their HTML is combined. Falling back for the [affected container and its descendants](../SPEC.md#errors) avoids relying on that diagnosis. The same scope lets formatting finish when the plugin detects a layout violation but cannot identify the responsible region. If a later check identifies only regions already rejected, falling back for every remaining region in the document ends the retry loop. Audits, fuzzing, and corpus tests with Prettier’s own parsers and printers have found no input that produces either the unidentified violation or the repeated rejection. The specification therefore defines how far each fallback extends.
+The [container fallback](../SPEC.md#errors) avoids having to isolate the region responsible for an HTML layout error. Formatting regions separately can miss an error that occurs only when their HTML is combined.
+
+The layout fallbacks also let formatting finish when the plugin cannot identify which region violated a layout rule or when retrying would reject the same regions again. Audits, fuzzing, and corpus tests with Prettier’s own parsers and printers have found no input that triggers either case. The specification therefore defines how far each fallback extends and leaves open which inputs can trigger it.
 
 The [next pass](../SPEC.md#limits) can see an HTML block where the first pass rejected a paragraph. Plain Prettier can expose such a block by removing indentation before a `<p>` tag on a continuation line of the paragraph.
 

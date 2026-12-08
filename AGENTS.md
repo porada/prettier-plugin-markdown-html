@@ -1,22 +1,16 @@
 # Agent Instructions
 
-## Overview
-
-- **Repository:** Formats raw HTML in Markdown with Prettier.
-- **Disclosure:** The repository is public and open source.
-
-## Agent Documentation
-
 | Source | Authority and Ownership |
 | --- | --- |
 | `AGENTS.md` | Defines project instructions, scope, and documentation authority. Applicable project instructions override global defaults. |
-| `.agents/PROJECT.md` | Records constraints, durable facts, maintenance decisions, and rationale. It doesn’t override agent instructions. |
-| `SPEC.md` | Defines the formatting contract. |
+| [`.agents/PROJECT.md`](.agents/PROJECT.md) | Consult the relevant sections for project constraints, durable facts, maintenance decisions, and rationale. This file doesn’t override agent instructions. |
+| [`SPEC.md`](SPEC.md) | Defines the formatting contract. |
 
 ## General
 
-- **Navigation:** Consult the relevant sections of `.agents/PROJECT.md`.
-- **Durable knowledge:** Add project knowledge to `.agents/PROJECT.md` only when its absence would likely cause a wrong future decision or substantial repeated investigation. Capture non-obvious constraints and rationale not already clear from canonical configuration, instructions, or source. Don’t record optimization recaps, routine implementation details, or workflow summaries. Prefer updating existing material over adding another explanation. If the task doesn’t permit the edit, report deferred documentation work only if it meets this threshold.
+- **Disclosure:** The repository is public and open source.
+- **Accepted limitations:** When the project chooses to leave a known shortfall in observable behavior, record it as an [accepted limitation](.agents/PROJECT.md#accepted-limitations). Name the affected inputs or conditions and link to any details documented elsewhere.
+- **Option documentation:** The `PluginOptions` block in the [README](README.md#options) mirrors the JSDoc on [`PluginOptions`](src/types/index.d.ts). Update both in the same change.
 - **Case matching:** Match case as the parser or tool that defines the syntax does. HTML tag names match without regard to case, GFM block starts match as the reference renderer reads them, and Prettier’s ignore directives match exactly as Prettier writes them. A case variant that Prettier doesn’t recognize as a directive is an ordinary comment.
 - **Project references:** Keep third-party project names and links out of tracked files, including documentation, comments, test titles, and fixtures. When you need an example from one of those projects, paste the relevant fragment. Replace identifying project names, account names, and URLs while preserving the markup that illustrates the behavior. The exceptions are the maintainer’s own projects and the tools and references that define the plugin’s behavior, including Prettier, GFM, and the reference renderer. When a real document or user report justifies a formatting decision, cite it in an audit report or proposal outside tracked files.
 
@@ -45,7 +39,7 @@
 - **Contract Consistency:** When implementing or changing a rule illustrated by a spec example, keep the example and corresponding test expectations consistent. Resolve disagreements against the intended rule rather than updating examples or test expectations to match current plugin output. Additional tests may cover variations without adding examples to the spec.
 - **Conformance Status:** `SPEC.md` may define contracts ahead of their tests and implementation. When reporting coverage, distinguish examples with passing integration tests for the intended behavior from examples whose coverage remains outstanding. Skipped tests and expected failures remain outstanding. An example’s presence alone doesn’t establish coverage.
 - **Proposals:** When proposing a formatting rule, show its intended output and the current plugin’s output. Use slightly unformatted input so the example shows what the plugin formats. Check a second pass, and distinguish observed behavior from the proposed contract.
-- **Verification:** Follow [Verify Examples](#verify-examples). Use only the specified renderer for the rendered HTML comparison. Recheck all affected examples after edits and preserve the spec’s literal examples during document formatting.
+- **Verification:** Follow [Verify Examples](#verify-examples). Recheck all affected examples after edits and preserve the spec’s literal examples during document formatting.
 
 ## Verify Examples
 
