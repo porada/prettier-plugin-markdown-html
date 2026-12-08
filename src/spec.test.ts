@@ -5577,6 +5577,29 @@ describe('Reading Tags', () => {
 		expect(notices).toStrictEqual([]);
 	});
 
+	test.each([
+		{ character: '\u000B', name: 'a line tabulation' },
+		{ character: ' ', name: 'a no-break space' },
+	])(
+		'lays out Markdown in a raw `p` tag whose name ends in $name',
+		async ({ character }) => {
+			const input = `<div>\n<p${character}id="foo">\n\nbar\n\n</p>\n</div>\n`;
+			const expectedOutput =
+				'<div>\n    <p id="foo">\n\nbar\n\n</p>\n</div>\n';
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
 	test('reads a closing tag with whitespace after `</`', async () => {
 		const input = '<div>Network map</ div>\n\nPress <KBD>Enter</KBD>.\n';
 		const expectedOutput =

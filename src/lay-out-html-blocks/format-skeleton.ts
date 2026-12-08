@@ -2,6 +2,7 @@ import type { ParserOptions } from 'prettier';
 import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { AST } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
+import { HTML_WHITESPACE } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import formatHTML, {
 	checkFormattedHTML,
@@ -46,7 +47,10 @@ type Skeleton = {
 };
 
 // Match the start of an opening `p` tag in raw HTML.
-const RAW_P_PATTERN = /<p(?=[\t\n\f\r />]|$)/i;
+const RAW_P_PATTERN = new RegExp(
+	String.raw`<p(?=[${HTML_WHITESPACE}/>]|$)`,
+	'i'
+);
 
 export type SkeletonFormatter = (
 	scope: AST.BlockScope,
