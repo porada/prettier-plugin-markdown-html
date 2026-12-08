@@ -1,16 +1,13 @@
-import type { ContainerFilter } from '../find-document-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import findDocumentRegions from '../find-document-regions/index.ts';
 import { findForeignTag, isVoidTag } from '../html-tags/index.ts';
 import { findEmbeddedIgnore } from '../markdown-ignore/index.ts';
 
 /**
- * Decides which void closing tags formatting rewrites or drops in place. The
- * optional filter limits the decisions to the containers it reads.
+ * Decides which void closing tags formatting rewrites or drops in place.
  */
 export default async function decideCorrections(
-	document: Regions.Document,
-	isRead?: ContainerFilter
+	document: Regions.Document
 ): Promise<Regions.Corrections> {
 	// Documents without source offsets receive no corrections.
 	if (
@@ -20,7 +17,7 @@ export default async function decideCorrections(
 		return {};
 	}
 
-	const { regions } = await findDocumentRegions(document, {}, isRead);
+	const { regions } = await findDocumentRegions(document);
 	const closingTags = decideVoidClosingTags(listCorrectableRegions(regions));
 
 	return { closingTags };

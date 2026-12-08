@@ -1,16 +1,44 @@
 import type { ParserOptions } from 'prettier';
 import type { AST, Regions } from '../types/index.d.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
-import { expect, test } from 'vite-plus/test';
+import { expect, onTestFinished, test } from 'vite-plus/test';
 import readRawHTML, { locateFragmentOffset, locateOffset } from './index.ts';
 
-async function readMarkdown(markdown: string): Promise<Regions.Document> {
-	const root = (await pluginMarkdown.parsers.markdown.parse(markdown, {
+async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
+	return (await pluginMarkdown.parsers.markdown.parse(markdown, {
 		originalText: markdown,
 	} as unknown as ParserOptions)) as AST.RootNode;
-
-	return readRawHTML(root, markdown);
 }
+
+async function readMarkdown(markdown: string): Promise<Regions.Document> {
+	return readRawHTML(await parseMarkdown(markdown), markdown);
+}
+
+function nestOpenElements(depth: number): string {
+	return Array.from({ length: depth }, (_, index) => {
+		const prefix = '> '.repeat(index);
+
+		return `${prefix}<div>\n${prefix}\n`;
+	}).join('');
+}
+
+// Each input nests HTML the given number of levels deep.
+const NESTING_CASES = [
+	{
+		nest: (depth: number) => `${'> '.repeat(depth)}<b>foo</b>\n`,
+		nesting: 'block quotes',
+	},
+	{
+		nest: (depth: number) => `${'- '.repeat(depth)}<b>foo</b>\n`,
+		nesting: 'lists',
+	},
+	{
+		nest: (depth: number) =>
+			`${'*foo '.repeat(depth)}<b>bar</b>${'*'.repeat(depth)}\n`,
+		nesting: 'emphasis',
+	},
+	{ nest: nestOpenElements, nesting: 'raw elements in block quotes' },
+];
 
 function describeContainer(container: Regions.Container): unknown {
 	return {
@@ -242,3 +270,55 @@ test('locates the tokens of long HTML blocks in linear time', async () => {
 		offset: document.source.lastIndexOf('</table>'),
 	});
 });
+
+test.each(NESTING_CASES)(
+	'reads `children` at the same peak stack depth for 110 and 210 levels of $nesting',
+	async ({ nest }) => {
+		// V8 limits how many frames a stack trace lists.
+		const v8Error = Error as ErrorConstructor & { stackTraceLimit: number };
+		const { stackTraceLimit } = v8Error;
+		v8Error.stackTraceLimit = Number.POSITIVE_INFINITY;
+		onTestFinished(() => {
+			v8Error.stackTraceLimit = stackTraceLimit;
+		});
+
+		const countFrames = async (markdown: string): Promise<number> => {
+			const root = await parseMarkdown(markdown);
+			const nodes: AST.Node[] = [root];
+			let frameCount = 0;
+
+			const recordFrames = (): void => {
+				frameCount = Math.max(
+					frameCount,
+					new Error('foo').stack!.split('\n').length
+				);
+			};
+
+			// Track the deepest stack seen when the reader accesses `children`.
+			for (const node of nodes) {
+				const { children } = node;
+
+				if (!children) {
+					continue;
+				}
+
+				nodes.push(...children);
+				Object.defineProperty(node, 'children', {
+					get() {
+						recordFrames();
+
+						return children;
+					},
+				});
+			}
+
+			readRawHTML(root, markdown);
+
+			return frameCount;
+		};
+
+		const frameCount = await countFrames(nest(110));
+
+		await expect(countFrames(nest(210))).resolves.toBe(frameCount);
+	}
+);

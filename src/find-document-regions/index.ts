@@ -21,15 +21,6 @@ const UNKNOWN_POINT: Regions.Location['position'] = {
 	offset: 0,
 };
 
-/**
- * Selects nested Markdown containers and their subtrees. Each call receives the
- * nearest enclosing block region, if one exists.
- */
-export type ContainerFilter = (
-	container: Regions.Container,
-	enclosing: Regions.BlockRegion | undefined
-) => boolean;
-
 // Follow enclosing elements from the innermost source tag outward.
 type ElementPath = { element: Regions.Element; outer: ElementPath } | undefined;
 
@@ -43,21 +34,18 @@ type Matching = {
 	unpairedClosingTags: Regions.ClosingTag[];
 };
 
-// Reuse the complete region tree if the first pass finds no closing tags to
-// correct. Filtered reads need their own traversal.
+// Reuse the region tree if the first pass finds no closing tags to correct.
 const uncorrectedRegions = new WeakMap<Regions.Document, Regions.Region[]>();
 
 /**
  * Pairs the raw tags of a document in source order, applying any corrections,
  * and divides the document into the regions that the plugin formats or rejects.
- * The optional filter skips nested containers and their regions.
  */
 export default async function findDocumentRegions(
 	document: Regions.Document,
-	corrections: Regions.Corrections = {},
-	isRead?: ContainerFilter
+	corrections: Regions.Corrections = {}
 ): Promise<Regions.DocumentRegions> {
-	const isReused = !corrections.closingTags?.size && !isRead;
+	const isReused = !corrections.closingTags?.size;
 	let regions = isReused ? uncorrectedRegions.get(document) : undefined;
 
 	if (!regions) {
@@ -66,8 +54,7 @@ export default async function findDocumentRegions(
 			undefined,
 			[],
 			document,
-			corrections,
-			isRead
+			corrections
 		);
 
 		if (isReused) {
@@ -398,8 +385,7 @@ async function findContainerRegions(
 	enclosing: Regions.BlockRegion | undefined,
 	ancestors: ReadonlyArray<Regions.Element>,
 	document: Regions.Document,
-	corrections: Regions.Corrections,
-	isRead: ContainerFilter | undefined
+	corrections: Regions.Corrections
 ): Promise<Regions.Region[]> {
 	const children = container.node.children ?? [];
 	const matching = await matchRawTags(
@@ -624,17 +610,12 @@ async function findContainerRegions(
 	for (const nested of container.containers) {
 		const parent = findInnermostRegion(nested.index!);
 
-		if (isRead && !isRead(nested, parent ?? enclosing)) {
-			continue;
-		}
-
 		for (const region of await findContainerRegions(
 			nested,
 			parent ?? enclosing,
 			findAncestors(nested.index!),
 			document,
-			corrections,
-			isRead
+			corrections
 		)) {
 			(parent?.regions ?? outerRegions).push(region);
 

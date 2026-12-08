@@ -48,10 +48,6 @@ function quoteBeyondDepthLimit(markdown: string): string {
 	return markdown.replaceAll(/^(?=[\s\S])/gmu, '> '.repeat(101));
 }
 
-// Use unformatted tags to tell whether rejection reaches the later HTML.
-const LATER_HTML =
-	'\n\nPara <b   class="x">ok</b>.\n\n<p   class=\'y\'>later</p>\n';
-
 // Nest `div` elements in separate HTML blocks around the content. The marker
 // starts a block quote or list item, and the prefix continues it.
 function nestInHTMLBlocks(
@@ -206,24 +202,20 @@ test.each([
 		head: '<!-- prettier-ignore -->\nRead *this*.\n\n',
 	},
 	{
-		content: 'HTML after an inline ignore comment',
-		head: 'Press <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n',
-	},
-	{
 		content: 'a range comment in a paragraph',
 		head: 'Read <!-- prettier-ignore-end --> here.\n\n',
 	},
 	{
-		content: 'protected HTML beside HTML after an inline ignore comment',
-		head: '<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\nPress <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n',
+		content: 'protected inline HTML',
+		head: '<!-- prettier-ignore -->\nPress <kbd   >S</kbd> to save.\n\n',
 	},
 	{
-		content: 'split HTML with an ignore comment',
-		head: "<div class='download'><!-- prettier-ignore -->\n\nRead *this*.\n\n</div>\n\n",
+		content: 'split HTML with a directive before each block',
+		head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n<!-- prettier-ignore -->\n</div>\n\n",
 	},
 	{
-		content: 'HTML nested in a region with an ignore comment',
-		head: '<div><!-- prettier-ignore -->\n\n<p   class="foo">bar</p>\n\n> Press <kbd   >S</kbd> to save.\n\n</div>\n\n',
+		content: 'split HTML with an ignored range around each block',
+		head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\n<!-- prettier-ignore-end -->\n\nRead *this*.\n\n<!-- prettier-ignore-start -->\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
 	},
 	{
 		content: 'split HTML in one ignored range',
@@ -234,48 +226,8 @@ test.each([
 		head: `<!-- prettier-ignore-start -->\n${'<div>\n\n'.repeat(101)}${'</div>\n\n'.repeat(101)}<!-- prettier-ignore-end -->\n\n`,
 	},
 	{
-		content: 'more than 100 open elements with an ignore comment',
-		head: `<div><!-- prettier-ignore -->\n\n${'<div>\n\n'.repeat(100)}${'</div>\n\n'.repeat(101)}`,
-	},
-	{
-		// The outer `div` holds no ignore comment of its own. The fallback region
-		// covers the comment in the next `div`.
-		content:
-			'more than 100 open elements with an ignore comment in an inner element',
-		head: `<div>\n\n<div><!-- prettier-ignore -->\n\n${'<div>\n\n'.repeat(100)}${'</div>\n\n'.repeat(102)}`,
-	},
-	{
 		content: 'a range around an unclosed `div`',
 		head: '<!-- prettier-ignore-start -->\n<div>\n\n<!-- prettier-ignore-end -->\n\nPlain prose.\n\n',
-	},
-	{
-		// Prettier rejects `</br>`. Before correction, the later `</p>` closes
-		// a different paragraph in the same block. The block quote stays inside
-		// the paragraph with the ignore comment.
-		content: 'HTML that corrections join to ignore comments',
-		head: [
-			'<div>',
-			'',
-			'<p>Draft<!-- prettier-ignore -->',
-			'',
-			'</div>',
-			'',
-			'<p>Line</br><p>Line</br><div></div>',
-			'',
-			'</p>',
-			'',
-			'> <div>',
-			'>',
-			'> <p>Draft<!-- prettier-ignore -->',
-			'>',
-			'> </div>',
-			'>',
-			'> <p>Line</br><p>Line</br><div></div>',
-			'>',
-			'> </p>',
-			'',
-			'',
-		].join('\n'),
 	},
 ])('reports nothing beyond the depth limit for $content', async ({ head }) => {
 	const input = `${head}${nestInBlockQuotes(101)}`;
@@ -303,20 +255,16 @@ test.each([
 		head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n</div>\n\n",
 	},
 	{
-		content: 'split HTML with a directive before each block',
-		head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n<!-- prettier-ignore -->\n</div>\n\n",
+		content: 'HTML after an inline ignore comment',
+		head: 'Press <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n',
 	},
 	{
-		content: 'split HTML with an ignored range around each block',
-		head: "<!-- prettier-ignore-start -->\n<div class='download'>\n\n<!-- prettier-ignore-end -->\n\nRead *this*.\n\n<!-- prettier-ignore-start -->\n</div>\n\n<!-- prettier-ignore-end -->\n\n",
+		content: 'split HTML with an ignore comment',
+		head: "<div class='download'><!-- prettier-ignore -->\n\nRead *this*.\n\n</div>\n\n",
 	},
 	{
-		content: 'HTML around a nested region with an ignore comment',
-		head: '<div   class="foo">\n\n<p><!-- prettier-ignore --><kbd   >S</kbd></p>\n\n</div>\n\n',
-	},
-	{
-		content: 'HTML around a block quote with an ignore comment',
-		head: '<div   class="foo">\n\n> Press <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n</div>\n\n',
+		content: 'HTML in an unclosed range',
+		head: '<!-- prettier-ignore-start -->\n<div   class="foo">bar</div>\n\n',
 	},
 	{
 		content: 'ignore comment text in an attribute',
@@ -329,10 +277,6 @@ test.each([
 	{
 		content: 'a range comment embedded in HTML',
 		head: '<div><!-- prettier-ignore-start --><kbd   >S</kbd></div>\n\n',
-	},
-	{
-		content: 'raw text that a paragraph leaves open',
-		head: 'Run <script>\n\nfoo\n\n',
 	},
 	{
 		content: 'more than 100 open elements',
@@ -367,112 +311,12 @@ test.each([
 test.each([
 	...[
 		{
-			input: `<div><!-- prettier-ignore -->${LATER_HTML}`,
-			shape: 'HTML after an ignored unclosed `div`',
-		},
-		{
-			input: '<div>\n\n<section><!-- prettier-ignore -->\n\nPlain prose.\n',
-			shape: 'an unclosed `div` around an ignored `section`',
-		},
-		{
-			input: `<div   class="a">\n\n<section   class="b"><!-- prettier-ignore -->${LATER_HTML}`,
-			shape: 'HTML after a `div` and an ignored `section`',
-		},
-		{
-			input: `<div><!-- prettier-ignore -->\n\n<section>${LATER_HTML}`,
-			shape: 'HTML after an ignored `div` and a `section`',
-		},
-		{
-			input: `<div><!-- prettier-ignore --></div><!-- open${LATER_HTML}`,
-			shape: 'HTML after an unfinished comment',
-		},
-		{
-			input: '> <div><!-- prettier-ignore -->\n>\n> Para <b   class="x">ok</b>.\n\nAfter <i   class="z">x</i>.\n',
-			shape: 'an ignored unclosed `div` in a block quote',
-		},
-		{
-			input: '<div>\n\nPlain prose.\n',
-			shape: 'prose after an unclosed `div`',
-		},
-		{
-			input: '<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
-			shape: 'ignored HTML after an unclosed `div`',
-		},
-		{
-			input: `<!-- prettier-ignore -->\n<div>${LATER_HTML}`,
-			shape: 'HTML after a directive-protected `div`',
-		},
-		{
-			input: `<div>\n\n<span><!-- prettier-ignore --></span>${LATER_HTML}`,
-			shape: 'HTML after a `div` and an ignored `span`',
-		},
-		{
-			input: `Para <!-- prettier-ignore --> with <pre>${LATER_HTML}`,
-			shape: 'HTML after an ignored paragraph opening `pre`',
-		},
-		{
-			input: 'Para with <pre>\n',
-			shape: 'a paragraph opening `pre`',
-		},
-		{
-			input: 'Para with <pre>x</pre> and <b   class="x">ok</b>.\n',
-			shape: 'a paragraph with a closed `pre`',
-		},
-		{
-			input: '<div   >\n\n<!-- prettier-ignore -->\n<p   >foo\n',
-			shape: 'a directive-protected `p` after a `div`',
-		},
-		{
-			input: `<div><!-- prettier-ignore --></div>${LATER_HTML}`,
-			shape: 'HTML after an ignored closed `div`',
-		},
-		{
-			input: `</div><!-- prettier-ignore -->${LATER_HTML}`,
-			shape: 'HTML after an ignored stray closing tag',
-		},
-		{
-			input: '<section>\n\n<div><!-- prettier-ignore -->\n\n</section>\n\nPara <b   class="x">ok</b>.\n',
-			shape: 'HTML after an ignored `div` in a `section`',
-		},
-		{
-			input: '<span><!-- prettier-ignore -->\n\nPara with <pre>\n\n</span>\n',
-			shape: 'a paragraph opening `pre` in an ignored `span`',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="x">ok</b>.\n',
-			shape: 'HTML after an ignored `div` holding `pre`',
-		},
-		{
-			input: '<div>\n\nPara <!-- prettier-ignore --> with <pre>\n\n</div>\n',
-			shape: 'an ignored paragraph opening `pre` in a `div`',
+			input: '<div><!-- prettier-ignore -->\n',
+			shape: 'an unclosed `div` with an embedded ignore comment',
 		},
 		{
 			input: '<!-- prettier-ignore-start -->\n<div>\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
 			shape: 'a range that ends inside an unclosed `div`',
-		},
-		{
-			input: '<!-- prettier-ignore-start -->\n<div>\n\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
-			shape: 'a range around an unclosed `div`',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore-start -->\n<p   class="y">x</p>\n\nPara <b   class="x">ok</b>.\n\n<!-- prettier-ignore-end -->\n',
-			shape: 'an ignored range after an ignored `div`',
-		},
-		{
-			input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
-			shape: 'HTML after a setext heading opening `pre`',
-		},
-		{
-			input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
-			shape: 'HTML after an ignored setext heading',
-		},
-		{
-			input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="y">x</p>\n',
-			shape: 'HTML in a block that an unfinished comment reaches',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n\n<svg>\n',
-			shape: 'an unclosed `svg` after an ignored `div`',
 		},
 	].map((row) => ({
 		...row,
@@ -487,84 +331,12 @@ test.each([
 	})),
 	...[
 		{
-			input: 'Para <!-- prettier-ignore --> with <pre>\n',
-			shape: 'an ignored paragraph opening `pre`',
-		},
-		{
-			input: 'Para <!-- prettier-ignore --> with <pre>\n\nPlain prose.\n',
-			shape: 'prose after an ignored paragraph opening `pre`',
-		},
-		{
-			input: 'Para with <pre><!-- prettier-ignore -->\n',
-			shape: 'a paragraph with an ignored `pre`',
-		},
-		{
-			input: 'Para with <pre><!-- prettier-ignore -->\n\nPlain prose.\n',
-			shape: 'prose after a paragraph with an ignored `pre`',
-		},
-		{
-			input: '<!-- prettier-ignore -->\n<div>\n\nPlain prose.\n',
-			shape: 'prose after a directive-protected `div`',
-		},
-		{
-			input: '<!-- prettier-ignore -->\n<div>\n\n<!-- prettier-ignore -->\n<p   class="y">later</p>\n',
-			shape: 'protected HTML after a protected `div`',
-		},
-		{
-			input: '<!-- prettier-ignore -->\n<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
-			shape: 'ignored HTML after a protected `div`',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n',
-			shape: 'an ignored unclosed `div`',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n\nPlain prose.\n',
-			shape: 'prose after an ignored unclosed `div`',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
-			shape: 'ignored HTML after an ignored `div`',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore -->\n<p   class="y">x</p>\n',
-			shape: 'protected HTML after an ignored `div`',
-		},
-		{
 			input: '<!-- prettier-ignore -->\n<div>\n',
 			shape: 'a directive-protected unclosed `div`',
 		},
 		{
-			input: `<div><!-- prettier-ignore -->${LATER_HTML}\n</div>\n`,
-			shape: 'HTML in an ignored paired `div`',
-		},
-		{
-			input: 'Para <!-- prettier-ignore --> with <pre>x</pre> and <b   class="x">ok</b>.\n',
-			shape: 'a paragraph with an ignored closed `pre`',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n\n<section><!-- prettier-ignore -->\n\nPara <b   class="x">ok</b>.\n\n</section>\n',
-			shape: 'an ignored `section` in an ignored `div`',
-		},
-		{
-			input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n',
-			shape: 'an ignored `div` holding `pre`',
-		},
-		{
 			input: 'Release <pre>notes</br>\n======================\n',
 			shape: 'a setext heading opening `pre`',
-		},
-		{
-			input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore -->\n',
-			shape: 'a directive after an unfinished comment',
-		},
-		{
-			input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-start -->\n',
-			shape: 'a range start after an unfinished comment',
-		},
-		{
-			input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-end -->\n',
-			shape: 'a range end after an unfinished comment',
 		},
 	].map((row) => ({
 		...row,
@@ -614,7 +386,7 @@ test('prints ignored HTML beyond the depth limit in debug mode', async () => {
 	onTestFinished(() => {
 		vi.unstubAllEnvs();
 	});
-	const input = `<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\nPress <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n${nestInBlockQuotes(101)}`;
+	const input = `<!-- prettier-ignore -->\n<div   class="foo">bar</div>\n\n${nestInBlockQuotes(101)}`;
 	const options = {
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
@@ -629,33 +401,35 @@ test('prints ignored HTML beyond the depth limit in debug mode', async () => {
 	expect(notices).toStrictEqual([]);
 });
 
-test.each(
-	[
-		{
-			input: 'Release <pre>notes</br>\n======================\n',
-			shape: 'a setext heading opening `pre`',
-		},
-		{
-			input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore -->\n',
-			shape: 'a directive after an unfinished comment',
-		},
-		{
-			input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-start -->\n',
-			shape: 'a range start after an unfinished comment',
-		},
-		{
-			input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-end -->\n',
-			shape: 'a range end after an unfinished comment',
-		},
-	].flatMap(({ input, shape }) => [
-		{ depth: 'within the depth limit', input, shape },
-		{
-			depth: 'beyond the depth limit',
-			input: quoteBeyondDepthLimit(input),
-			shape,
-		},
-	])
-)('raises nothing for $shape $depth in debug mode', async ({ input }) => {
+test.each([
+	{
+		depth: 'within the depth limit',
+		input: 'Release <pre>notes</br>\n======================\n',
+		shape: 'a setext heading opening `pre`',
+	},
+	{
+		depth: 'beyond the depth limit',
+		input: quoteBeyondDepthLimit(
+			'Release <pre>notes</br>\n======================\n'
+		),
+		shape: 'a setext heading opening `pre`',
+	},
+	{
+		depth: 'within the depth limit',
+		input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore -->\n',
+		shape: 'a directive after an unfinished comment',
+	},
+	{
+		depth: 'within the depth limit',
+		input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-start -->\n',
+		shape: 'a range start after an unfinished comment',
+	},
+	{
+		depth: 'within the depth limit',
+		input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-end -->\n',
+		shape: 'a range end after an unfinished comment',
+	},
+])('raises nothing for $shape $depth in debug mode', async ({ input }) => {
 	vi.stubEnv('PRETTIER_DEBUG', '1');
 	onTestFinished(() => {
 		vi.unstubAllEnvs();

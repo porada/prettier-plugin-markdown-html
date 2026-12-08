@@ -4,15 +4,16 @@ import type { AST, PluginOptions } from './types/index.d.ts';
 import { doc } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
-import { hasUnprotectedRegion } from './decide-regions/index.ts';
 import findNodeBeyondDepth, {
 	MAX_MARKDOWN_DEPTH,
 } from './markdown-depth/index.ts';
+import { getIgnoreCommentKind } from './markdown-ignore/index.ts';
 import preprocessMarkdown, {
 	formattedHTMLNodesByRoot,
 	listItemHTMLIndentation,
 } from './preprocess-markdown/index.ts';
 import printTrial from './print-trial/index.ts';
+import readRawHTML from './read-raw-html/index.ts';
 import reportNotices from './report-notices/index.ts';
 
 // Keep this printer separate from Prettier’s other users of `mdast`.
@@ -92,7 +93,7 @@ const mdastPrinter: Printer<AST.Node> = {
 
 		if (deepNode) {
 			if (
-				await hasUnprotectedRegion(
+				hasUnprotectedHTML(
 					prepared as AST.RootNode,
 					options.originalText
 				)
@@ -127,6 +128,17 @@ const mdastPrinter: Printer<AST.Node> = {
 		return laidOut;
 	},
 };
+
+/**
+ * Checks whether any HTML warrants a depth-limit notice. Skips protected
+ * fragments and fragments that consist of an ignore directive.
+ */
+function hasUnprotectedHTML(root: AST.RootNode, source: string): boolean {
+	return readRawHTML(root, source).fragments.some(
+		({ node, protection }) =>
+			protection === undefined && getIgnoreCommentKind(node) === undefined
+	);
+}
 
 /**
  * Reports the depth-limit notice after the root prints, so printing errors take

@@ -1,5 +1,4 @@
 import type { ParserOptions } from 'prettier';
-import type { ContainerFilter } from '../find-document-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
 import decideCorrections from '../decide-corrections/index.ts';
@@ -46,12 +45,6 @@ const fragmentOwners = new WeakMap<
 	ReadonlyMap<Regions.Fragment, Regions.Region>
 >();
 
-// Record whether every region that an extended rejection joins is silenced.
-const joinedSilences = new WeakMap<
-	ReadonlyArray<Regions.JoinedRegion>,
-	boolean
->();
-
 /**
  * Divides the Markdown tree into regions and decides which can be formatted.
  */
@@ -77,128 +70,6 @@ export default async function decideRegions(
 	}
 
 	return decisions;
-}
-
-/**
- * Checks whether any outermost region warrants a notice when the Markdown tree
- * exceeds the depth limit. Ignore directives can suppress the notice.
- */
-export async function hasUnprotectedRegion(
-	root: AST.RootNode,
-	source: string
-): Promise<boolean> {
-	const document = readRawHTML(root, source);
-	// Limit tag matching to containers that could affect the depth notice.
-	// Revisit containers exposed by a closing tag correction.
-	const uncovered = new Set<Regions.Container>();
-
-	for (;;) {
-		const readWithoutCorrections = new Set<Regions.Container>();
-		const isUndecidedWithoutCorrections = createUndecidedFilter();
-		const corrections = await decideCorrections(
-			document,
-			(container, enclosing) => {
-				const isRead =
-					isUndecidedWithoutCorrections(container, enclosing) ||
-					uncovered.has(container);
-
-				if (isRead) {
-					readWithoutCorrections.add(container);
-				}
-
-				return isRead;
-			}
-		);
-		const read = new Set<Regions.Container>();
-		const isUndecided = createUndecidedFilter();
-		const { regions } = await findDocumentRegions(
-			document,
-			corrections,
-			(container, enclosing) => {
-				const isRead = isUndecided(container, enclosing);
-
-				if (isRead) {
-					read.add(container);
-				}
-
-				return isRead;
-			}
-		);
-
-		// Both reads find the same containers when no closing tags change.
-		const newlyUncovered = corrections.closingTags?.size
-			? [...read].filter(
-					(container) => !readWithoutCorrections.has(container)
-				)
-			: [];
-
-		if (newlyUncovered.length === 0) {
-			return regions.some(
-				(region) => !isSilenced(region) && hasFormattableHTML(region)
-			);
-		}
-
-		for (const container of newlyUncovered) {
-			uncovered.add(container);
-		}
-	}
-}
-
-/**
- * Creates a filter for the depth notice. An ordinary region decides the notice
- * for its descendants. Within an extended rejection, check containers outside
- * the joined regions only when all joined regions are silent.
- */
-function createUndecidedFilter(): ContainerFilter {
-	const isUndecided = new Map<Regions.Container, boolean>();
-	// Containers arrive in source order, so the search can resume at the last
-	// joined region it reached.
-	const nextJoinedRegions = new Map<
-		ReadonlyArray<Regions.JoinedRegion>,
-		number
-	>();
-
-	const isOutsideJoinedRegions = (
-		joinedRegions: ReadonlyArray<Regions.JoinedRegion>,
-		index: number
-	): boolean => {
-		let next = nextJoinedRegions.get(joinedRegions) ?? 0;
-
-		while (
-			next < joinedRegions.length &&
-			joinedRegions[next]!.lastIndex < index
-		) {
-			next++;
-		}
-
-		nextJoinedRegions.set(joinedRegions, next);
-
-		return (
-			next === joinedRegions.length ||
-			index < joinedRegions[next]!.firstIndex
-		);
-	};
-
-	return (container, enclosing) => {
-		// Only the document root has no parent, and it’s always read.
-		const isParentUndecided = isUndecided.get(container.parent!) ?? true;
-		let result = isParentUndecided;
-
-		// An enclosing region from an outer container leaves this container
-		// with its parent’s status.
-		if (enclosing && enclosing.container === container.parent) {
-			const { joinedRegions } = enclosing;
-
-			result &&=
-				joinedRegions !== undefined &&
-				areJoinedRegionsSilenced(joinedRegions) &&
-				isOutsideJoinedRegions(joinedRegions, container.index!);
-		}
-
-		isUndecided.set(container, result);
-
-		return result;
-	};
 }
 
 /**
@@ -246,21 +117,14 @@ function isSilenced(region: Regions.Region): boolean {
 function areJoinedRegionsSilenced(
 	joinedRegions: ReadonlyArray<Regions.JoinedRegion>
 ): boolean {
-	let areSilenced = joinedSilences.get(joinedRegions);
-
-	if (areSilenced === undefined) {
-		areSilenced = joinedRegions.every(
-			(joined) =>
-				joined.isProtected ||
-				findEmbeddedIgnore(joined) !== undefined ||
-				joined.fragments.every(
-					({ node }) => getIgnoreCommentKind(node) !== undefined
-				)
-		);
-		joinedSilences.set(joinedRegions, areSilenced);
-	}
-
-	return areSilenced;
+	return joinedRegions.every(
+		(joined) =>
+			joined.isProtected ||
+			findEmbeddedIgnore(joined) !== undefined ||
+			joined.fragments.every(
+				({ node }) => getIgnoreCommentKind(node) !== undefined
+			)
+	);
 }
 
 /**
