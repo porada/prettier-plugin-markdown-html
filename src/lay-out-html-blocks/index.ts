@@ -11,7 +11,10 @@ import {
 	needsCompleteTagLine,
 	readTakenInHTML,
 } from '../markdown-html-blocks/index.ts';
-import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
+import {
+	getIgnoreCommentKind,
+	IGNORE_COMMENT_PATTERN,
+} from '../markdown-ignore/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 import createSkeletonFormatter, {
@@ -44,7 +47,11 @@ export default async function layOutHTMLBlocks(
 	const values = new Map<AST.HTMLNode, string>();
 
 	for (const node of fragments) {
-		if (scope.ignoredNodes.has(node)) {
+		// Let Prettier print protected source and standalone ignore directives.
+		if (
+			scope.ignoredNodes.has(node) ||
+			getIgnoreCommentKind(node) !== undefined
+		) {
 			continue;
 		}
 

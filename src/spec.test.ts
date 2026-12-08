@@ -3743,6 +3743,11 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				input: '<div><!-- prettier-ignore -->\n\n<svg>\n',
 				shape: 'an unclosed `svg` after an ignored `div`',
 			},
+			{
+				formats: { '<ul>\n<li>': '<ul>\n    <li>' },
+				input: '<ul>\n<li>\n\n> <!-- prettier-ignore -->\n> <li   >foo</li>\n>\n> <div   >bar</div>\n\n</li>\n</ul>\n',
+				shape: 'HTML after a directive in a block quote that fails layout',
+			},
 		].map((row) => ({ ...row, notice: 'one notice', noticeCount: 1 })),
 		...[
 			{
@@ -3854,6 +3859,11 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<!-- prettier-ignore-end -->\n',
 				shape: 'a range end after an unfinished comment',
 			},
+			{
+				formats: { '<ul>\n<li>': '<ul>\n    <li>' },
+				input: '<ul>\n<li>\n\n> <!-- prettier-ignore -->\n> <li   >foo</li>\n\n</li>\n</ul>\n',
+				shape: 'a directive in a block quote that fails layout',
+			},
 		].map((row) => ({ ...row, notice: 'no notice', noticeCount: 0 })),
 	])(
 		'gives $notice for $shape',
@@ -3877,6 +3887,49 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				output
 			);
 			expect(notices).toHaveLength(noticeCount);
+		}
+	);
+
+	test.each([
+		{
+			comment: '<!-- prettier-ignore-start -->',
+			kind: '`prettier-ignore-start`',
+			notice: 'no notice',
+			notices: [],
+		},
+		{
+			comment: '<!-- prettier-ignore-end -->',
+			kind: '`prettier-ignore-end`',
+			notice: 'no notice',
+			notices: [],
+		},
+		{
+			comment: '<!-- note -->',
+			kind: 'ordinary',
+			notice: 'a notice',
+			notices: [[expect.stringContaining('(7:3)')]],
+		},
+	])(
+		'gives $notice for an inline $kind comment in a quote that fails layout',
+		async ({ comment, notices: expectedNotices }) => {
+			const input = `<ul>\n<li>\n\n> <!-- prettier-ignore -->\n> <li   >foo</li>\n>\n> bar ${comment}\n\n</li>\n</ul>\n`;
+			const plainOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(
+				plainOutput.replace('<ul>\n<li>', '<ul>\n    <li>')
+			);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toStrictEqual(expectedNotices);
 		}
 	);
 
@@ -3906,6 +3959,16 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 		await expect(format(input, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 			expectedOutput
 		);
+	});
+
+	test('formats a directive before a script that fails layout in debug mode', async () => {
+		vi.stubEnv('PRETTIER_DEBUG', '1');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const input = '<!-- prettier-ignore -->\n<script>const =;</script>\n';
+
+		await expect(format(input, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(input);
 	});
 });
 
@@ -4608,6 +4671,84 @@ Release notes <textarea>
 		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 			output
 		);
+	});
+
+	test.each([
+		'prettier-ignore',
+		'prettier-ignore-start',
+		'prettier-ignore-end',
+	])(
+		'places a `%s` comment after a task as plain Prettier does',
+		async (directive) => {
+			const input = `- [x] foo\n\n  <!-- ${directive} -->\n`;
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
+	test('keeps an ordinary comment after a task in the list item', async () => {
+		const input = '- [x] foo\n\n  <!-- bar -->\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(input);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('places a task directive before an item with HTML as plain Prettier does', async () => {
+		const input =
+			'- [x] foo\n\n  <!-- prettier-ignore -->\n- [ ] bar <b   >baz</b>\n';
+		const sibling = '- [ ] bar <b>baz</b>\n';
+		const plainOptions = { ...SPEC_EXAMPLE_OPTIONS, plugins: [] };
+		const plainOutput = await format(input, plainOptions);
+		const plainSecondOutput = await format(plainOutput, plainOptions);
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+		const secondOutput = await format(output, SPEC_EXAMPLE_OPTIONS);
+
+		// Plain Prettier moves the directive out of the list. On the next pass,
+		// the directive protects the item and loses the blank line after it.
+		expect(output).toBe(plainOutput.replace('<b   >', '<b>'));
+		expect(secondOutput).toBe(plainSecondOutput.replace('<b   >', '<b>'));
+		expect(output.slice(-sibling.length)).toBe(sibling);
+		expect(secondOutput.slice(-sibling.length)).toBe(sibling);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('keeps an ordinary comment after a task before an item with HTML', async () => {
+		const input = '- [x] foo\n\n  <!-- bar -->\n- [ ] baz <b   >qux</b>\n';
+		const expectedOutput =
+			'- [x] foo\n\n  <!-- bar -->\n\n- [ ] baz <b>qux</b>\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
 	});
 
 	test('keeps partly covered tabs in an ignored `pre` when its prefix stays the same', async () => {

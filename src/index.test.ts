@@ -2306,7 +2306,7 @@ test.each([
 	}
 );
 
-test('reports a notice for each region that marker characters running out reject', async () => {
+test('reports each rejected region when the input uses every marker character', async () => {
 	const input = `\`\`\`\n\0${MARKER_CHARACTERS.join('')}\n\`\`\`\n\n<div   >foo</div>\n\nbar <b   >baz</b>\n`;
 	const options = {
 		parser: 'markdown' as const,
@@ -2319,6 +2319,21 @@ test('reports a notice for each region that marker characters running out reject
 	expect(output).toBe(expectedOutput);
 	await expect(format(output, options)).resolves.toBe(output);
 	expect(notices).toHaveLength(2);
+});
+
+test('skips ignore directive notices when the input uses every marker character', async () => {
+	const input = `\`\`\`\n\0${MARKER_CHARACTERS.join('')}\n\`\`\`\n\n<!-- prettier-ignore -->\n<div   >foo</div>\n`;
+	const options = {
+		parser: 'markdown' as const,
+		plugins: [pluginMarkdownHTML],
+	};
+	const expectedOutput = await format(input, { parser: 'markdown' });
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
 });
 
 test.each([

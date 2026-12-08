@@ -595,7 +595,7 @@ When a `pre` or raw text element opens and closes in separate sibling HTML block
 
 ### Notices
 
-By default, the plugin returns the formatted document. On the first pass, it reports rejections on standard error. A rejection that [extends through the last block of a container](#rejected-regions) counts once. The plugin reports it when at least one outermost [region](#document-regions) it covers contains HTML beyond whole-fragment `prettier-ignore`, `prettier-ignore-start`, or `prettier-ignore-end` comments, lacks full protection from ignore directives, and has no `prettier-ignore` comment embedded in its own HTML. A rejected region inside another rejection gets no separate notice. An [ignore directive](#ignore-directives) that protects the entire region silences its notice.
+By default, the plugin returns the formatted document. On the first pass, it reports rejections on standard error. A rejection that [extends through the last block of a container](#rejected-regions) counts once. The plugin reports it when at least one outermost [region](#document-regions) it covers contains HTML beyond whole-fragment `prettier-ignore`, `prettier-ignore-start`, or `prettier-ignore-end` comments, lacks full protection from ignore directives, and has no `prettier-ignore` comment embedded in its own HTML. A rejected region inside another rejection gets no separate notice. An [ignore directive](#ignore-directives) that protects the entire region silences its notice. A region whose only HTML is whole-fragment `prettier-ignore`, `prettier-ignore-start`, or `prettier-ignore-end` comments gets no notice.
 
 The first five notices per document appear individually. If more remain, a final line gives their count. The wording and source position are unspecified.
 

@@ -203,9 +203,9 @@ function createUndecidedFilter(): ContainerFilter {
 
 /**
  * Checks whether ignore directives silence a rejection. An ordinary region
- * needs full protection or a `prettier-ignore` comment in its own HTML. Unless
- * fully protected, an extended rejection needs each outermost region it covers
- * to qualify separately or contain only ignore directives.
+ * needs full protection, a `prettier-ignore` comment in its own HTML, or only
+ * ignore directives. Unless fully protected, an extended rejection needs each
+ * outermost region it covers to qualify separately.
  */
 function isSilenced(region: Regions.Region): boolean {
 	const pending = [region];
@@ -231,7 +231,7 @@ function isSilenced(region: Regions.Region): boolean {
 			continue;
 		}
 
-		if (current === region || hasFormattableHTML(current)) {
+		if (hasFormattableHTML(current)) {
 			return false;
 		}
 	}
