@@ -438,6 +438,8 @@ A browser ignores the closing `img` tag after the logo. Formatting drops that to
 <p><img src="prettier.svg" alt="Prettier" /></p>
 ```
 
+The plugin uses the original region boundaries to decide which tags it can correct. If a region’s own HTML contains an embedded `prettier-ignore` comment or a raw `svg` or `math` tag, the plugin skips corrections in that region and its descendants, even if a correction would split the region.
+
 Both corrections take effect silently if the corrected region qualifies for formatting. A correction must preserve the fragment’s role, so the region is rejected if dropping a closing tag would leave a paragraph containing only a complete tag that GFM reads as an HTML block. An unclosed container or stray closing tag causes [rejection](#rejected-regions).
 
 ## Rejected Regions
@@ -657,7 +659,7 @@ See the <a href='https://prettier.io/docs/cli'>CLI reference</a> for options.
 See the <a href="https://prettier.io/docs/cli">CLI reference</a> for options.
 ```
 
-A `prettier-ignore` comment follows Prettier’s Markdown ignore rules when it is the entire source of its HTML block. Those rules also determine whether a `prettier-ignore-start` or `prettier-ignore-end` comment that occupies a whole [fragment](#formatting-scope) protects a range. The directive and any protected source print as plain Prettier prints them. If a raw element crosses a directive’s target boundary, the plugin rejects the smallest region containing the crossing.
+A `prettier-ignore` comment follows Prettier’s Markdown ignore rules when it is the entire source of its HTML block. Those rules also determine whether a `prettier-ignore-start` or `prettier-ignore-end` comment that occupies a whole [fragment](#formatting-scope) protects a range. The directive and any protected source print as plain Prettier prints them. Protected HTML blocks in accepted regions still take part in their container’s layout, so an HTML formatter error on one of those blocks triggers the [container fallback](#errors). If a raw element crosses a directive’s target boundary, the plugin rejects the smallest region containing the crossing.
 
 If formatting an HTML block would extend it to include one of these standalone comments, the plugin rejects the block’s region, even when the comment has no target.
 
