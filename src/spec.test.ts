@@ -1279,7 +1279,7 @@ para
 
 	test('rejects a one-line HTML block led by a comment that formatting would break', async () => {
 		const input =
-			'<!-- sponsors --><a href="https://github.com/maartene"><img src="https://github.com/maartene.png" width="60px" alt="Maarten" /></a><!-- sponsors -->\n';
+			'<!-- sponsors --><a href="https://example.com/sponsor"><img src="https://example.com/sponsor.png" width="60px" alt="Sponsor" /></a><!-- sponsors -->\n';
 
 		const { notices, output } = await formatWithNotices(
 			input,

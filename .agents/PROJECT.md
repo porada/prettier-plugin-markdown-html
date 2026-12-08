@@ -6,7 +6,7 @@ This document records constraints, durable facts, maintenance decisions, and rat
 
 ### Block Placement
 
-Plain Prettier can reindent a list while keeping an HTML block’s original indentation. That moves the outer item’s `</details>` into the nested RepoCloud item in the [Flowise README](https://github.com/FlowiseAI/Flowise/blob/9291856d1ea4a4ceea9f8fef8ce14f4f6c81e8eb/README.md#L188-L219). In the [TrendRadar README](https://github.com/sansan0/TrendRadar/blob/86584f5544c66d4e22132f9b87c44a7ea3a32fea/README.md#L1358-L1364), it moves `<br>` into the last nested item and makes the list loose. Printing each block at [its container’s content edge](../SPEC.md#block-html) preserves both list structures.
+Plain Prettier can reindent a list while keeping an HTML block’s original indentation. In one list, this moved the outer item’s `</details>` into a nested item. In another, it moved `<br>` into the last nested item and made the list loose. Printing each block at [its container’s content edge](../SPEC.md#block-html) preserves both list structures.
 
 ### Corrections
 
@@ -28,7 +28,7 @@ The [nesting limits](../SPEC.md#limits) define both thresholds in terms of the i
 
 [Plain Prettier’s output](../SPEC.md#baseline) shows whether its Markdown formatting already changed how the input renders. That distinction matters around wraps, fences, tables, and math near raw HTML.
 
-The [space after a leading inline tag](../SPEC.md#line-breaks) can determine whether Markdown parses the whole paragraph as HTML. With `proseWrap` set to `always`, plain Prettier wraps an email address to the next line and leaves the image tag alone at the start of a list item in the [k9s README](https://github.com/derailed/k9s/blob/8d011cb21ab9a145220100898bce49f3c3571aa4/README.md#L1528).
+The [space after a leading inline tag](../SPEC.md#line-breaks) can determine whether Markdown parses the whole paragraph as HTML. With `proseWrap` set to `always`, plain Prettier can wrap an email address onto the next line, leaving an image tag alone on the first line of a list item.
 
 ### Raw HTML Recognition
 
@@ -42,7 +42,7 @@ An HTML error used to prevent Prettier from formatting even the surrounding Mark
 
 When the HTML formatter itself fails during layout, formatting regions separately can miss a failure that occurs only when their HTML is combined. Falling back for the [affected container and its descendants](../SPEC.md#errors) avoids relying on that diagnosis. The same scope lets formatting finish when the plugin detects a layout violation but cannot identify the responsible region. If a later check identifies only regions already rejected, falling back for every remaining region in the document ends the retry loop. Audits, fuzzing, and corpus tests with Prettier’s own parsers and printers have found no input that produces either the unidentified violation or the repeated rejection. The specification therefore defines how far each fallback extends.
 
-The [next pass](../SPEC.md#limits) can see an HTML block where the first pass rejected a paragraph. Plain Prettier exposes just such a block when it removes indentation before a `<p>` tag on a paragraph continuation in the [mirai README](https://github.com/mamoe/mirai/blob/5651d642fa65b6f80cedbeddae2851a4fac9fc6f/README.md#L13-L15).
+The [next pass](../SPEC.md#limits) can see an HTML block where the first pass rejected a paragraph. Plain Prettier can expose such a block by removing indentation before a `<p>` tag on a continuation line of the paragraph.
 
 ### Replacement Parsers and Printers
 
