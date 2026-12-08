@@ -22,11 +22,11 @@ type InlineHTML = {
 	tag: AST.Node;
 };
 
-// Tag checks share the first line and any interruption later in the paragraph.
+// Reuse the paragraph’s line checks for each inline tag.
 type PrintedParagraph = {
 	first: { hasPrefixes: boolean; text: string };
-	// A later line can interrupt the paragraph by starting an HTML block.
-	isInterrupted: boolean;
+	// Later lines can start HTML blocks or lack prefixes after prose breaks.
+	hasUnsafeContinuation: boolean;
 };
 
 export type RoleSentinels = {
@@ -40,6 +40,14 @@ const CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
 	'list',
 	'listItem',
 	'root',
+]);
+
+// These inline nodes can contain a code span or an image.
+const INLINE_CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
+	'delete',
+	'emphasis',
+	'link',
+	'strong',
 ]);
 
 const PARAGRAPH_START_SUFFIX = '\0';
@@ -180,11 +188,10 @@ export function locateRoleSentinels(
 }
 
 /**
- * Finds accepted regions whose inline HTML loses its role on reparse, changes
- * its paragraph or heading, adds a hard line break to its paragraph, or starts
- * an HTML block in GFM.
- * HTML in the label of a shortcut or collapsed reference link must also print
- * on one line.
+ * Finds accepted regions where inline HTML loses its role or changes its
+ * enclosing block. A paragraph must not gain hard breaks or lose container
+ * prefixes after breaks in prose. HTML in shortcut and collapsed reference
+ * labels must stay on one line.
  */
 export function findChangedRoles(
 	decisions: RegionDecisions,
@@ -256,8 +263,8 @@ export function findChangedRoles(
 }
 
 /**
- * Detects changes to the paragraph’s role or boundaries, including inline HTML
- * that GFM reads as a block.
+ * Detects changes to paragraph boundaries or roles, HTML block starts in GFM,
+ * and missing container prefixes after breaks in prose.
  */
 function changesParagraph(
 	inline: InlineHTML,
@@ -275,7 +282,7 @@ function changesParagraph(
 		end === undefined ||
 		printedEnd > end ||
 		/[^\t ]/.test(text.slice(printedEnd, end)) ||
-		startsGFMParagraphBlock(text, inline, paragraphs)
+		hasUnsafeParagraphLine(text, inline, paragraphs)
 	);
 }
 
@@ -371,11 +378,12 @@ function indexInlineHTML(
 }
 
 /**
- * Checks whether GFM reads part of a printed paragraph as an HTML block. The
- * block can start at a leading tag on the first line or interrupt the paragraph
- * on a later line, even in literal text.
+ * Checks for HTML block starts in GFM and missing container prefixes after
+ * breaks in prose. Prettier can omit list indentation on one pass and restore
+ * it on the next, changing the output. After literal breaks, lines can stay
+ * unindented on every pass.
  */
-function startsGFMParagraphBlock(
+function hasUnsafeParagraphLine(
 	text: string,
 	{ block, containers, tag }: InlineHTML,
 	paragraphs: Map<AST.Node, PrintedParagraph>
@@ -388,21 +396,24 @@ function startsGFMParagraphBlock(
 			block,
 			containers
 		)!;
+		const start = block.position!.start.offset!;
+		const lineBreaks = [
+			...text.slice(start, block.position!.end.offset).matchAll(/\n/g),
+		].map(({ index }) => start + index);
 		paragraph = {
 			first: first!,
-			// Prettier repeats container prefixes on wrapped lines. Only text
-			// printed as written can have a lazy continuation line.
-			isInterrupted: later.some(
-				(line) =>
-					line.hasPrefixes && canInterruptParagraph(line.text, 'gfm')
+			hasUnsafeContinuation: later.some((line, index) =>
+				line.hasPrefixes
+					? canInterruptParagraph(line.text, 'gfm')
+					: !isInLiteralText(text, block, lineBreaks[index]!)
 			),
 		};
 		paragraphs.set(block, paragraph);
 	}
 
-	const { first, isInterrupted } = paragraph;
+	const { first, hasUnsafeContinuation } = paragraph;
 
-	if (isInterrupted) {
+	if (hasUnsafeContinuation) {
 		return true;
 	}
 
@@ -419,6 +430,57 @@ function startsGFMParagraphBlock(
 		first.hasPrefixes &&
 		first.text.trimStart() === suffix &&
 		startsGFMOnlyHTMLBlock(first.text)
+	);
+}
+
+/**
+ * Checks whether Prettier preserves a break inside a code span, image, link
+ * destination, or link title. Shortcut and collapsed reference labels wrap as
+ * prose, even inside code spans.
+ */
+function isInLiteralText(
+	text: string,
+	node: AST.Node,
+	offset: number
+): boolean {
+	const child = node.children!.find(
+		({ position }) =>
+			position!.start.offset! <= offset && offset < position!.end.offset!
+	);
+
+	if (!child) {
+		// Past the label, a link has only its destination and title.
+		let labelEnd = node.position!.start.offset! + 1;
+
+		for (const { position } of node.children!) {
+			labelEnd = Math.max(labelEnd, position!.end.offset!);
+		}
+
+		return (
+			node.type === 'link' &&
+			offset > labelEnd &&
+			text.startsWith('](', labelEnd)
+		);
+	}
+
+	// Prettier prints an image’s description from the source, so a break
+	// anywhere in an image stays as written.
+	return (
+		child.type === 'image' ||
+		child.type === 'imageReference' ||
+		child.type === 'inlineCode' ||
+		((INLINE_CONTAINER_TYPES.has(child.type) || isFullReference(child)) &&
+			isInLiteralText(text, child, offset))
+	);
+}
+
+/**
+ * Recognizes a reference link with a separate, nonempty label after its text.
+ */
+function isFullReference(node: AST.Node): boolean {
+	return (
+		node.type === 'linkReference' &&
+		(node as { referenceType?: unknown }).referenceType === 'full'
 	);
 }
 

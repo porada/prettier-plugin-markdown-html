@@ -1220,6 +1220,63 @@ para
 		expect(notices).toHaveLength(1);
 	});
 
+	test.each([
+		{
+			context: 'at the document root',
+			input: 'Search the documentation:\n<search   class="docs">\n<input type="search"> <button>Go</button>\n</search>\n',
+		},
+		{
+			context: 'in a block quote',
+			input: '> Search the documentation:\n> <search   class="docs">\n> <input type="search"> <button>Go</button>\n> </search>\n',
+		},
+	])(
+		'rejects an HTML block that only Prettier lets interrupt a paragraph $context',
+		async ({ input }) => {
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			context: 'a paragraph that it interrupts in both parsers',
+			input: 'Search the documentation:\n<div   class="docs">\n<input type="search"> <button>Go</button>\n</div>\n',
+			output: 'Search the documentation:\n<div class="docs"><input type="search" /> <button>Go</button></div>\n',
+		},
+		{
+			context: 'a block quote',
+			input: '> Search the documentation.\n<search   class="docs">\n<input type="search"> <button>Go</button>\n</search>\n',
+			output: '> Search the documentation.\n\n<search class="docs">\n    <input type="search" /> <button>Go</button>\n</search>\n',
+		},
+	])(
+		'formats an HTML block on the line after $context',
+		async ({ input, output: expectedOutput }) => {
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
 	test('rejects a one-line HTML block led by a comment that formatting would break', async () => {
 		const input =
 			'<!-- sponsors --><a href="https://github.com/maartene"><img src="https://github.com/maartene.png" width="60px" alt="Maarten" /></a><!-- sponsors -->\n';
@@ -1666,6 +1723,112 @@ describe('Line Breaks', () => {
 			expect(output).toBe(expectedOutput);
 			await expect(format(output, options)).resolves.toBe(output);
 			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			context: 'in a list item',
+			input: '- See <img src="a.png"> <source>poster\n\n\t<!-- prettier-ignore -->\n',
+			printWidth: 40,
+		},
+		{
+			context: 'in a list item in a block quote',
+			input: '> - See <img src="a.png"> <source>poster\n>\n> \t<!-- prettier-ignore -->\n',
+			printWidth: 42,
+		},
+		{
+			context: 'inside code in a shortcut reference label',
+			input: '- See <img src="a.png"> [`npm run <source>`]\n\n\t<!-- prettier-ignore -->\n\n[`npm run <source>`]: /docs\n',
+			printWidth: 44,
+		},
+		{
+			context: 'inside code in a collapsed reference label',
+			input: '- See <img src="a.png"> [`npm run <source>`][]\n\n\t<!-- prettier-ignore -->\n\n[`npm run <source>`]: /docs\n',
+			printWidth: 46,
+		},
+	])(
+		'rejects a paragraph that Prettier would wrap without list indentation $context',
+		async ({ input, printWidth }) => {
+			const options = { ...WRAPPING_OPTIONS, printWidth };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			context: 'in a code span',
+			input: '- Press <kbd   >Ctrl</kbd> to stop, then run `npm run\n  build` again.\n',
+			output: '- Press <kbd>Ctrl</kbd> to stop, then run `npm run\nbuild` again.\n',
+		},
+		{
+			context: 'in a code span in a block quote',
+			input: '> Press <kbd   >Ctrl</kbd> to stop, then run `npm run\n> build` again.\n',
+			output: '> Press <kbd>Ctrl</kbd> to stop, then run `npm run\nbuild` again.\n',
+		},
+		{
+			context: 'in a code span in emphasis',
+			input: '- *Run `npm run\n  build`* after you press <kbd   >Ctrl</kbd>.\n',
+			output: '- _Run `npm run\nbuild`_ after you press <kbd>Ctrl</kbd>.\n',
+		},
+		{
+			context: 'in a code span in link text',
+			input: '- Press <kbd   >Ctrl</kbd> and see [`npm run\n  build`](/docs/build).\n',
+			output: '- Press <kbd>Ctrl</kbd> and see [`npm run\nbuild`](/docs/build).\n',
+		},
+		{
+			context: 'in a code span in a full reference link',
+			input: '- Press <kbd   >Ctrl</kbd> and see [`npm run\n  build`][docs].\n\n[docs]: /docs/build\n',
+			output: '- Press <kbd>Ctrl</kbd> and see [`npm run\nbuild`][docs].\n\n[docs]: /docs/build\n',
+		},
+		{
+			context: 'in a link title',
+			input: '- Press <kbd   >Ctrl</kbd> and read [the guide](/guide "Build\n  steps").\n',
+			output: '- Press <kbd>Ctrl</kbd> and read [the guide](/guide "Build\nsteps").\n',
+		},
+		{
+			context: 'in an image title',
+			input: '- Press <kbd   >Ctrl</kbd> as in ![the dialog](/dialog.png "Build\n  steps").\n',
+			output: '- Press <kbd>Ctrl</kbd> as in ![the dialog](/dialog.png "Build\nsteps").\n',
+		},
+		{
+			context: 'in an image description',
+			input: '- Press <kbd   >Ctrl</kbd> as in ![the build\ndialog](/dialog.png).\n',
+			output: '- Press <kbd>Ctrl</kbd> as in ![the build\ndialog](/dialog.png).\n',
+		},
+		{
+			context: 'in a reference image description',
+			input: '- Press <kbd   >Ctrl</kbd> as in ![the build\ndialog][dialog].\n\n[dialog]: /dialog.png\n',
+			output: '- Press <kbd>Ctrl</kbd> as in ![the build\ndialog][dialog].\n\n[dialog]: /dialog.png\n',
+		},
+		{
+			context:
+				'in a code span that Prettier prints without list indentation',
+			input: '- See <img src="a.png"> <b   >poster</b> `npm run\n  build`\n\n\t<!-- prettier-ignore -->\n',
+			output: '- See <img src="a.png" /> <b>poster</b> `npm run\nbuild`\n\n  <!-- prettier-ignore -->\n',
+		},
+	])(
+		'formats a paragraph that continues without prefixes after a break $context',
+		async ({ input, output: expectedOutput }) => {
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toStrictEqual([]);
 		}
 	);
 
@@ -5917,6 +6080,78 @@ describe('Stability', () => {
 		});
 
 		await expect(format(input, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(output);
+	});
+
+	test('rejects a paragraph that Prettier would wrap without list indentation', async () => {
+		const input =
+			'- See <img src="a.png"> <b>poster</b>\n\n\t<!-- prettier-ignore -->\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 38 };
+		const expectedOutput = await format(input, { ...options, plugins: [] });
+
+		// The first pass rejects the paragraph. The next pass may accept it
+		// because the directive now sits in the paragraph’s column.
+		const expectedNextOutput =
+			'- See <img src="a.png" />\n  <b>poster</b>\n\n  <!-- prettier-ignore -->\n';
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(expectedNextOutput);
+		expect(notices).toHaveLength(1);
+	});
+
+	test.each([
+		{
+			context: 'after a line break in text',
+			input: '- See <img src="a.png"> <b>poster</b>\n  today\n\n\t<!-- prettier-ignore -->\n',
+			nextOutput:
+				'- See <img src="a.png" /> <b>poster</b>\n  today\n\n  <!-- prettier-ignore -->\n',
+		},
+		{
+			context: 'after a hard line break',
+			input: '- See <img src="a.png"> <b>poster</b>  \n  today\n\n\t<!-- prettier-ignore -->\n',
+			nextOutput:
+				'- See <img src="a.png" /> <b>poster</b>  \n  today\n\n  <!-- prettier-ignore -->\n',
+		},
+		{
+			context: 'after a line break in text that follows a code span',
+			input: '- See <img src="a.png"> <b>poster</b> `npm run\n  build` and\n  today\n\n\t<!-- prettier-ignore -->\n',
+			nextOutput:
+				'- See <img src="a.png" /> <b>poster</b> `npm run\nbuild` and\n  today\n\n  <!-- prettier-ignore -->\n',
+		},
+	])(
+		'rejects a paragraph that Prettier prints without list indentation $context',
+		async ({ input, nextOutput: expectedNextOutput }) => {
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				expectedNextOutput
+			);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test('formats a wrapped paragraph before a comment in its list item', async () => {
+		const input =
+			'- See <img src="a.png"> <b>poster</b>\n\n\t<!-- note -->\n';
+		const expectedOutput =
+			'- See <img src="a.png" />\n  <b>poster</b>\n\n  <!-- note -->\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 38 };
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
 	});
 });
 

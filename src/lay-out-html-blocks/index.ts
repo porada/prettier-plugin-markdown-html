@@ -4,6 +4,7 @@ import type { SkeletonFormatter } from './format-skeleton.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import formatHTML from '../format-html/index.ts';
 import {
+	canInterruptParagraph,
 	endsInContinuingBlock,
 	findBlockStartLines,
 	findNonBlockLine,
@@ -66,7 +67,8 @@ export default async function layOutHTMLBlocks(
 		checkHTMLBlocks(
 			node,
 			value,
-			scope.endsOpenBlocks && scope.children.at(-1) === node
+			scope.endsOpenBlocks && scope.children.at(-1) === node,
+			followsParagraph(scope, node)
 		);
 	}
 
@@ -166,6 +168,15 @@ function needsExpandedLayout(
 		tagEnd !== undefined &&
 		/\S/.test(value.slice(tagEnd, lineEnd === -1 ? undefined : lineEnd))
 	);
+}
+
+/**
+ * Checks whether a paragraph ends on the previous line in the same container.
+ */
+function followsParagraph(scope: AST.BlockScope, node: AST.HTMLNode): boolean {
+	const previous = scope.children[scope.children.indexOf(node) - 1];
+
+	return previous?.type === 'paragraph' && isAdjacent(previous, node);
 }
 
 /**
@@ -350,18 +361,24 @@ function joinTagLines(tag: string): string {
 /**
  * Reports an error unless the source and formatted HTML both form blocks in
  * GitHub Flavored Markdown. An open block must keep its end condition unless
- * its container ends it.
+ * its container ends it. If the block directly follows a paragraph, its first
+ * source line must interrupt that paragraph in GFM.
  */
 function checkHTMLBlocks(
 	node: AST.HTMLNode,
 	value: string,
-	canStayOpen: boolean
+	canStayOpen: boolean,
+	isAfterParagraph: boolean
 ): void {
 	const source = readHTMLBlockText(node);
 
 	// Prettier’s parser reads some HTML as a block that GitHub Flavored
 	// Markdown reads as paragraph text.
-	if (!isHTMLBlockSequence(source, source)) {
+	if (
+		!isHTMLBlockSequence(source, source) ||
+		(isAfterParagraph &&
+			!canInterruptParagraph(source.split('\n', 1)[0]!, 'gfm'))
+	) {
 		reportUnsafeLayout(node);
 	}
 
