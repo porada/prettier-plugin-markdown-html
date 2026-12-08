@@ -273,6 +273,7 @@ function readContainers(root: Regions.Container, state: ReadState): void {
 				container,
 				index,
 				undefined,
+				false,
 				scanStates.get(container),
 				state
 			);
@@ -323,12 +324,13 @@ function readInlineBlock(
 	};
 	let scanState: ScanState | undefined;
 
-	for (const html of findHTMLNodes(node)) {
+	for (const { isInReferenceLabel, node: html } of findHTMLNodes(node)) {
 		const fragment = readFragment(
 			html,
 			container,
 			index,
 			node,
+			isInReferenceLabel,
 			scanState,
 			state
 		);
@@ -346,29 +348,51 @@ function readInlineBlock(
 }
 
 /**
- * Lists the HTML nodes inside a block, in source order.
+ * Lists the HTML nodes inside a block, in source order, noting those inside the
+ * label of a shortcut or collapsed reference link.
  */
-function findHTMLNodes(block: AST.Node): AST.HTMLNode[] {
-	const nodes: AST.HTMLNode[] = [];
+function findHTMLNodes(
+	block: AST.Node
+): Array<{ isInReferenceLabel: boolean; node: AST.HTMLNode }> {
+	const nodes: Array<{ isInReferenceLabel: boolean; node: AST.HTMLNode }> =
+		[];
 	// Blocks with inline content have children. Visit them in source order.
-	const pending = block.children!.toReversed();
+	const pending = block.children!.toReversed().map((node) => ({
+		isInReferenceLabel: false,
+		node,
+	}));
 
 	while (pending.length > 0) {
-		const child = pending.pop()!;
+		const { isInReferenceLabel, node } = pending.pop()!;
 
-		if (child.type === 'html') {
-			nodes.push(child as AST.HTMLNode);
+		if (node.type === 'html') {
+			nodes.push({ isInReferenceLabel, node: node as AST.HTMLNode });
 			continue;
 		}
 
-		const children = child.children ?? [];
+		const children = node.children ?? [];
+		const isLabel =
+			isInReferenceLabel || isShortcutOrCollapsedReference(node);
 
 		for (let index = children.length - 1; index >= 0; index--) {
-			pending.push(children[index]!);
+			pending.push({
+				isInReferenceLabel: isLabel,
+				node: children[index]!,
+			});
 		}
 	}
 
 	return nodes;
+}
+
+/**
+ * Recognizes a reference link whose text also identifies its definition.
+ */
+function isShortcutOrCollapsedReference(node: AST.Node): boolean {
+	return (
+		node.type === 'linkReference' &&
+		(node as { referenceType?: unknown }).referenceType !== 'full'
+	);
 }
 
 /**
@@ -398,6 +422,7 @@ function readFragment(
 	container: Regions.Container,
 	index: number,
 	block: AST.Node | undefined,
+	isInReferenceLabel: boolean,
 	scanState: ScanState | undefined,
 	state: ReadState
 ): { fragment: Regions.Fragment; state: ScanState | undefined } {
@@ -406,6 +431,7 @@ function readFragment(
 		container,
 		index,
 		isBlock: block === undefined,
+		isInReferenceLabel,
 		node,
 		protection: state.protections.get(node),
 		source: node.value,

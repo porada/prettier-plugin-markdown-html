@@ -47,7 +47,8 @@ function decideVoidClosingTags(
 			if (
 				!isVoidTag(tag.name) ||
 				!startsWithName(tag) ||
-				tag.fragment.protection !== undefined
+				tag.fragment.protection !== undefined ||
+				tag.fragment.isInReferenceLabel
 			) {
 				continue;
 			}

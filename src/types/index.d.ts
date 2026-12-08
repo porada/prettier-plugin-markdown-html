@@ -218,6 +218,8 @@ export namespace Regions {
 		// This index locates the fragment’s block within its container.
 		index: number;
 		isBlock: boolean;
+		// This flag marks HTML in shortcut and collapsed reference labels.
+		isInReferenceLabel: boolean;
 		node: AST.HTMLNode;
 		// This field identifies the outermost protected group containing the
 		// fragment, if any.

@@ -71,6 +71,8 @@ Plain Prettier formats Markdown embedded in another document, including fenced M
 
 Inline HTML in a setext heading, marked by an underline in the source, stays as plain Prettier prints it.
 
+In a shortcut or collapsed reference link, raw HTML in the label stays as plain Prettier prints it so the label still matches its definition.
+
 ### Supported Shapes
 
 The [rendering guarantee](#conformance) covers the following shapes, subject to the [limits](#limits). Accepted HTML in these shapes also has [first-pass stability](#stability).
@@ -398,7 +400,7 @@ A closing tag supplied by Prettier stays only if another tag in the same HTML bl
 
 ## Corrections
 
-The plugin corrects [closing tags](#reading-tags) in place outside [opaque content](#comments-scripts-preformatted-text) and [ignored source](#ignore-directives). [Rejected regions](#rejected-regions) keep plain Prettier’s text. Both corrections allow any letter case in the name and whitespace before `>`. Each eligible `</br>` becomes `<br />`. Any other eligible HTML void closing tag disappears only when it immediately follows its own opening tag with nothing between them. An uncorrected HTML void closing tag, including one with whitespace between `</` and its name, stays as written and is unpaired, so the region is rejected.
+The plugin corrects [closing tags](#reading-tags) in place outside [opaque content](#comments-scripts-preformatted-text) and [ignored source](#ignore-directives). Neither correction applies inside the label of a shortcut or collapsed reference link. [Rejected regions](#rejected-regions) keep plain Prettier’s text. Both corrections allow any letter case in the name and whitespace before `>`. Each eligible `</br>` becomes `<br />`. Any other eligible HTML void closing tag disappears only when it immediately follows its own opening tag with nothing between them. An uncorrected HTML void closing tag, including one with whitespace between `</` and its name, stays as written and is unpaired, so the region is rejected.
 
 A lone `</br>` supplies the line break between these installation steps. The pair `<br></br>` supplies two breaks.
 

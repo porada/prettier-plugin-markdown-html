@@ -183,6 +183,8 @@ export function locateRoleSentinels(
  * Finds accepted regions whose inline HTML loses its role on reparse, changes
  * its paragraph or heading, adds a hard line break to its paragraph, or starts
  * an HTML block in GFM.
+ * HTML in the label of a shortcut or collapsed reference link must also print
+ * on one line.
  */
 export function findChangedRoles(
 	decisions: RegionDecisions,
@@ -213,8 +215,11 @@ export function findChangedRoles(
 		const inline =
 			offset === undefined ? undefined : inlineStarts.get(offset);
 
+		// A break inside the label’s HTML can change an attribute value or the
+		// text used to match the link to its definition on the next pass.
 		if (
 			!inline ||
+			(fragment.isInReferenceLabel && inline.tag.value!.includes('\n')) ||
 			(fragment.block?.type === 'heading' &&
 				(inline.block.type !== 'heading' ||
 					inline.block.position!.start.line !==

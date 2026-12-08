@@ -222,10 +222,14 @@ async function layOutDocument(
 			continue;
 		}
 
+		// Leave HTML in shortcut and collapsed reference labels to Prettier so
+		// each label still matches its definition.
 		const fragments = region.fragments
 			.filter(
-				({ node }) =>
-					!ignoredNodes.has(node) && !decisions.removedNodes.has(node)
+				({ isInReferenceLabel, node }) =>
+					!isInReferenceLabel &&
+					!ignoredNodes.has(node) &&
+					!decisions.removedNodes.has(node)
 			)
 			.map((fragment) => toInlineFragment(fragment, parents));
 		const { container, node } = region;

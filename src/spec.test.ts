@@ -245,6 +245,117 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 		expect(output).toBe(expectedOutput);
 	});
 
+	test.each([
+		{
+			input: 'Read the [<span   class="label value">guide</span>] and press <kbd   >S</kbd>.\n\n[<span   class="label value">guide</span>]: https://prettier.io\n',
+			kind: 'shortcut',
+		},
+		{
+			input: 'Read the [<span   class="label value">guide</span>][] and press <kbd   >S</kbd>.\n\n[<span   class="label value">guide</span>]: https://prettier.io\n',
+			kind: 'collapsed',
+		},
+	])(
+		'rejects a paragraph where Prettier wraps HTML in a $kind reference label',
+		async ({ input }) => {
+			const options = { ...WRAPPING_OPTIONS, printWidth: 30 };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			expect(expectedOutput).toContain(
+				'[<span class="label\nvalue">guide</span>]'
+			);
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			context: 'in a block quote',
+			input: '> See <img src="a.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			printWidth: 67,
+		},
+		{
+			context: 'at the document root',
+			input: 'See <img src="a.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			printWidth: 65,
+		},
+	])(
+		'rejects formatting that would wrap HTML in a reference label $context',
+		async ({ input, printWidth }) => {
+			const options = { ...WRAPPING_OPTIONS, printWidth };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			expect(expectedOutput).toContain(
+				'[<span data-label="new york">map</span>][]\n'
+			);
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			input: 'See <img src="a.png"> [<span data-label="new york">map</span>] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			kind: 'shortcut',
+			output: 'See <img src="a.png" /> [<span data-label="new york">map</span>]\nin the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			printWidth: 64,
+		},
+		{
+			input: 'See <img src="a.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			kind: 'collapsed',
+			output: 'See <img src="a.png" /> [<span data-label="new york">map</span>][]\nin the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			printWidth: 66,
+		},
+	])(
+		'formats HTML beside a $kind reference label that stays on one line',
+		async ({ input, output: expectedOutput, printWidth }) => {
+			const options = { ...WRAPPING_OPTIONS, printWidth };
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(output);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
+	test.each([
+		{
+			context: 'a full reference link',
+			input: '[<b   >Prettier</b>][home]\n\n[home]: https://prettier.io\n',
+			output: '[<b>Prettier</b>][home]\n\n[home]: https://prettier.io\n',
+		},
+		{
+			context: 'brackets without a link reference definition',
+			input: '[<b   >Prettier</b>]\n',
+			output: '[<b>Prettier</b>]\n',
+		},
+	])(
+		'formats raw HTML in $context',
+		async ({ input, output: expectedOutput }) => {
+			const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+		}
+	);
+
 	test('formats raw HTML between single dollar signs as inline HTML', async () => {
 		const input = 'foo $<b   >bar</b>$ baz\n';
 		const expectedOutput = 'foo $<b>bar</b>$ baz\n';
@@ -2455,6 +2566,65 @@ describe('Corrections', () => {
 			output
 		);
 	});
+
+	test.each([
+		{
+			input: '[<img src="logo.png" alt="Prettier"></img>]\n\n[<img src="logo.png" alt="Prettier"></img>]: https://prettier.io\n',
+			place: 'in a shortcut reference link',
+			tag: '</img>',
+		},
+		{
+			input: '[<img src="logo.png" alt="Prettier"></img>][]\n\n[<img src="logo.png" alt="Prettier"></img>]: https://prettier.io\n',
+			place: 'in a collapsed reference link',
+			tag: '</img>',
+		},
+		{
+			input: '| Logo                                        |\n| ------------------------------------------- |\n| [<img src="logo.png" alt="Prettier"></img>] |\n\n[<img src="logo.png" alt="Prettier"></img>]: https://prettier.io\n',
+			place: 'in a table cell’s reference link',
+			tag: '</img>',
+		},
+		{
+			input: '[<img src="logo.png" alt="Prettier" /></img>]\n\n[<img src="logo.png" alt="Prettier" /></img>]: https://prettier.io\n',
+			place: 'after a formatted tag in a reference link',
+			tag: '</img>',
+		},
+		{
+			input: '[Install</br>Restart]\n\n[Install</br>Restart]: https://prettier.io\n',
+			place: 'in a shortcut reference link',
+			tag: '</br>',
+		},
+	])('leaves `$tag` uncorrected $place', async ({ input }) => {
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(input);
+		expect(notices).toHaveLength(1);
+	});
+
+	test.each([
+		{
+			context: 'in a full reference link',
+			input: '[<img src="logo.png" alt="Prettier"></img>][logo]\n\n[logo]: https://prettier.io\n',
+			output: '[<img src="logo.png" alt="Prettier" />][logo]\n\n[logo]: https://prettier.io\n',
+		},
+		{
+			context: 'in brackets without a link reference definition',
+			input: '[<img src="logo.png" alt="Prettier"></img>]\n',
+			output: '[<img src="logo.png" alt="Prettier" />]\n',
+		},
+	])(
+		'drops a closing `img` tag directly after its opening tag $context',
+		async ({ input, output: expectedOutput }) => {
+			const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+		}
+	);
 });
 
 describe('Rejected Regions', () => {
