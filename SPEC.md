@@ -70,7 +70,7 @@ Plain Prettier formats Markdown embedded in another document, including fenced M
 
 Inline HTML in a setext heading, marked by an underline in the source, stays as plain Prettier prints it.
 
-In a shortcut or collapsed reference link, raw HTML in the label stays as plain Prettier prints it so the label still matches its definition.
+In a shortcut or collapsed reference link, raw HTML in the label stays as plain Prettier prints it so the label still matches its definition. The plugin rejects a region if formatting its HTML would make the surrounding bracketed text match a definition and become the label of such a link.
 
 ### Supported Shapes
 
@@ -452,7 +452,7 @@ Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
 Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull request.
 ```
 
-The plugin must reject regions with the input problems defined under [Block Boundaries](#block-boundaries), [Tag Matching](#tag-matching), [Comments, Scripts, Preformatted Text](#comments-scripts-preformatted-text), [Supported Syntax](#supported-syntax), and [Ignore Directives](#ignore-directives). A region that passes these checks is still rejected if its printed lines fail the [layout rules](#conformance). Each rejected region takes its text from plain Prettier without HTML formatting.
+The plugin must reject regions with the input problems defined under [Block Boundaries](#block-boundaries), [Tag Matching](#tag-matching), [Comments, Scripts, Preformatted Text](#comments-scripts-preformatted-text), [Supported Syntax](#supported-syntax), and [Ignore Directives](#ignore-directives). A region that passes these checks is still rejected if formatting its HTML would [create a shortcut or collapsed reference link](#formatting-scope) or if its printed lines fail the [layout rules](#conformance). Each rejected region takes its text from plain Prettier without HTML formatting.
 
 A rejection caused by the input covers the [smallest region](#document-regions) containing the problem. Exactly three cases extend rejection from that region through the last block of its Markdown container.
 

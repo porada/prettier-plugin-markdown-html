@@ -19,6 +19,7 @@ import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
 type InlineHTML = {
 	block: AST.Node;
 	containers: ReadonlyArray<AST.Node>;
+	isInReferenceLabel: boolean;
 	tag: AST.Node;
 };
 
@@ -188,10 +189,8 @@ export function locateRoleSentinels(
 }
 
 /**
- * Finds accepted regions where inline HTML loses its role or changes its
- * enclosing block. A paragraph must not gain hard breaks or lose container
- * prefixes after breaks in prose. HTML in shortcut and collapsed reference
- * labels must stay on one line.
+ * Finds accepted regions where the trial print changes the Markdown role of
+ * inline HTML or disrupts a reference label, heading, or paragraph.
  */
 export function findChangedRoles(
 	decisions: RegionDecisions,
@@ -222,10 +221,13 @@ export function findChangedRoles(
 		const inline =
 			offset === undefined ? undefined : inlineStarts.get(offset);
 
-		// A break inside the label’s HTML can change an attribute value or the
-		// text used to match the link to its definition on the next pass.
+		// Even changing quotes in a tag can turn bracketed text into a shortcut
+		// or collapsed reference link. Inside an existing label, a break in the
+		// HTML can change an attribute value or keep the label from matching
+		// its definition on the next pass.
 		if (
 			!inline ||
+			inline.isInReferenceLabel !== fragment.isInReferenceLabel ||
 			(fragment.isInReferenceLabel && inline.tag.value!.includes('\n')) ||
 			(fragment.block?.type === 'heading' &&
 				(inline.block.type !== 'heading' ||
@@ -339,14 +341,14 @@ function startsAtBoundary(
 }
 
 /**
- * Indexes inline HTML by its offset in the trial print, recording the
- * surrounding Markdown block and containers.
+ * Maps offsets in the trial print to inline HTML and its Markdown context.
  */
 function indexInlineHTML(
 	node: AST.Node,
 	containers: ReadonlyArray<AST.Node> = [],
 	nodes = new Map<number | undefined, InlineHTML>(),
-	parentBlock = node
+	parentBlock = node,
+	isInReferenceLabel = false
 ): typeof nodes {
 	const block =
 		node.type === 'heading' ||
@@ -360,6 +362,7 @@ function indexInlineHTML(
 			nodes.set(child.position?.start.offset, {
 				block,
 				containers,
+				isInReferenceLabel,
 				tag: child,
 			});
 		}
@@ -370,7 +373,9 @@ function indexInlineHTML(
 				? [...containers, child]
 				: containers,
 			nodes,
-			block
+			block,
+			isInReferenceLabel ||
+				(child.type === 'linkReference' && !isFullReference(child))
 		);
 	}
 

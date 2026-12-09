@@ -356,6 +356,82 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 		}
 	);
 
+	test.each([
+		{
+			context: 'from collapsed reference syntax',
+			input: 'Press [<kbd class=\'key\'>Esc</kbd>][] to close the dialog.\n\n[<kbd class="key">Esc</kbd>]: #shortcuts\n',
+		},
+		{
+			context: 'from shortcut reference syntax',
+			input: 'Press [<kbd class=\'key\'>Esc</kbd>] to close the dialog.\n\n[<kbd class="key">Esc</kbd>]: #shortcuts\n',
+		},
+		{
+			context: 'by adding a slash to a void tag',
+			input: 'Read the [release<br>notes][] first.\n\n[release<br />notes]: /changelog\n',
+		},
+		{
+			context: 'at the start of a paragraph',
+			input: '[<kbd class=\'key\'>Esc</kbd>] closes the dialog.\n\n[<kbd class="key">Esc</kbd>]: #shortcuts\n',
+		},
+	])(
+		'rejects HTML formatting that would create a reference link $context',
+		async ({ input }) => {
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+			const secondPass = await formatWithNotices(
+				output,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			expect(secondPass.output).toBe(output);
+			expect(notices).toHaveLength(1);
+			expect(secondPass.notices).toHaveLength(1);
+		}
+	);
+
+	test('rejects formatting that would link bracketed text wrapped onto its own line', async () => {
+		const input =
+			'Press [<kbd class=\'key\'>Esc</kbd>][] to close the dialog.\n\n[<kbd class="key">Esc</kbd>]: #shortcuts\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 30 };
+		const expectedOutput = await format(input, { ...options, plugins: [] });
+
+		expect(expectedOutput).toContain("\n[<kbd class='key'>Esc</kbd>][]\n");
+
+		const { notices, output } = await formatWithNotices(input, options);
+		const secondPass = await formatWithNotices(output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(secondPass.output).toBe(output);
+		expect(notices).toHaveLength(1);
+		expect(secondPass.notices).toHaveLength(1);
+	});
+
+	test('leaves HTML in a matching reference label as plain Prettier prints it', async () => {
+		const input =
+			'Press [<kbd class=key>Esc</kbd>][] or <kbd   class=key>Q</kbd> to close the dialog.\n\n[<kbd class=key>Esc</kbd>]: #shortcuts\n';
+		const expectedOutput =
+			'Press [<kbd class=key>Esc</kbd>][] or <kbd class="key">Q</kbd> to close the dialog.\n\n[<kbd class=key>Esc</kbd>]: #shortcuts\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
 	test('formats raw HTML between single dollar signs as inline HTML', async () => {
 		const input = 'foo $<b   >bar</b>$ baz\n';
 		const expectedOutput = 'foo $<b>bar</b>$ baz\n';
