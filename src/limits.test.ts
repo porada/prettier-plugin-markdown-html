@@ -210,6 +210,10 @@ test.each([
 		head: '<!-- prettier-ignore -->\nPress <kbd   >S</kbd> to save.\n\n',
 	},
 	{
+		content: 'an image directly after an inline ignore comment',
+		head: "Press <!-- prettier-ignore --><img src='x'> to save.\n\n",
+	},
+	{
 		content: 'split HTML with a directive before each block',
 		head: "<!-- prettier-ignore -->\n<div class='download'>\n\nRead *this*.\n\n<!-- prettier-ignore -->\n</div>\n\n",
 	},
@@ -257,6 +261,10 @@ test.each([
 	{
 		content: 'HTML after an inline ignore comment',
 		head: 'Press <!-- prettier-ignore --><kbd   >S</kbd> to save.\n\n',
+	},
+	{
+		content: 'an image after an inline ignore comment and a space',
+		head: "Press <!-- prettier-ignore --> <img src='x'> to save.\n\n",
 	},
 	{
 		content: 'split HTML with an ignore comment',
