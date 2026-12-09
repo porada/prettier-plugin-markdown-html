@@ -34,13 +34,13 @@
 	"engines": {
 		"node": ">=22"
 	},
-	"packageManager": "pnpm@12.26.0",
+	"packageManager": "pnpm@12.28.0",
 	"peerDependencies": {
 		"prettier": "^3.10.2"
 	},
 	"devDependencies": {
-		"@standard-config/oxlint": "^2.15.0",
-		"@standard-config/oxlint-stylistic": "^2.15.0",
+		"@standard-config/oxlint": "^2.16.0",
+		"@standard-config/oxlint-stylistic": "^2.16.0",
 		"@standard-config/prettier": "^1.23.1",
 		"@standard-config/tsconfig": "^3.2.0",
 		"@vitest/coverage-v8": "5.1.2",
