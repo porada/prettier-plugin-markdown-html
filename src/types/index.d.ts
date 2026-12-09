@@ -4,38 +4,35 @@ export type ParserName = 'markdown' | 'remark';
 
 export interface PluginOptions {
 	/**
-	 * Keep the closing bracket on the last attribute line in raw HTML. Inherits
-	 * `bracketSameLine` when unset.
+	 * Keep the closing bracket on the last attribute line when formatting raw
+	 * HTML fragments in Markdown. Inherits `bracketSameLine` when unset.
 	 *
 	 * @default undefined
 	 */
 	htmlFragmentBracketSameLine?: PrettierOptions['bracketSameLine'];
 	/**
-	 * Format embedded code in raw HTML. `auto` formats languages Prettier
-	 * recognizes. `off` leaves embedded code as written. Inherits
+	 * Format embedded code in Markdown’s raw HTML fragments. Inherits
 	 * `embeddedLanguageFormatting` when unset.
 	 *
 	 * @default undefined
 	 */
 	htmlFragmentEmbeddedLanguageFormatting?: PrettierOptions['embeddedLanguageFormatting'];
 	/**
-	 * Set the preferred line length for raw HTML fragments. Inherits
-	 * `printWidth` when unset.
+	 * Set the preferred line length for raw HTML fragments in Markdown.
+	 * Inherits `printWidth` when unset.
 	 *
 	 * @default undefined
 	 */
 	htmlFragmentPrintWidth?: PrettierOptions['printWidth'];
 	/**
-	 * Use one attribute per line in raw HTML. Inherits `singleAttributePerLine`
-	 * when unset.
+	 * Use one attribute per line when formatting raw HTML fragments in
+	 * Markdown. Inherits `singleAttributePerLine` when unset.
 	 *
 	 * @default undefined
 	 */
 	htmlFragmentSingleAttributePerLine?: PrettierOptions['singleAttributePerLine'];
 	/**
-	 * Set whitespace sensitivity for raw HTML. `css` follows each element’s
-	 * default CSS display value. `strict` treats whitespace around tags as
-	 * significant. `ignore` treats it as insignificant. Inherits
+	 * Set whitespace sensitivity for raw HTML fragments in Markdown. Inherits
 	 * `htmlWhitespaceSensitivity` when unset.
 	 *
 	 * @default undefined

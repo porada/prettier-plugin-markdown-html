@@ -1,6 +1,6 @@
 # Formatting Specification
 
-`prettier-plugin-markdown-html` formats raw HTML in Markdown. Its contract covers the differences from plain Prettier’s output for the same document and assumes [Prettier’s own Markdown and HTML parsers and printers](#supported-syntax). A [**region**](#document-regions) is the unit the plugin formats or rejects.
+`prettier-plugin-markdown-html` formats raw HTML fragments in GitHub Flavored Markdown (GFM). This specification defines its behavior relative to plain Prettier when [Prettier supplies the Markdown and HTML parsers and printers](#supported-syntax).
 
 ## Principles
 
@@ -8,13 +8,11 @@
 - [Prettier’s HTML formatter](#effective-html-options) determines HTML layout and normalization under the effective options.
 - The plugin’s own tag layout keeps [inline HTML](#inline-html) inline and preserves the opening of an [HTML block](#block-boundaries).
 - For [supported shapes](#supported-shapes), the plugin [preserves the rendering that plain Prettier preserves](#conformance), and accepted HTML reaches its [final layout on the first pass](#stability).
-- For [every input](#conformance), HTML never prevents formatting outside debug mode, and rejected regions print exactly as plain Prettier prints them.
+- For [every input](#conformance), HTML never prevents formatting outside debug mode, and rejected [regions](#document-regions) print exactly as plain Prettier prints them.
 
 ## Overview
 
-The examples use snippets from a project’s guide to Prettier. Each shows the Markdown input and required output under the [reference settings](#settings). Some also show the rendered HTML.
-
-In the guide’s README, the logo and heading each fit on one line. The tagline and its tags exceed the preferred width, so Prettier puts the opening and closing `p` tags on lines of their own.
+In the README example below, the logo and heading each fit on one line. The tagline and its tags exceed the preferred width, so Prettier puts the opening and closing `p` tags on lines of their own.
 
 **Input**
 
@@ -35,6 +33,8 @@ In the guide’s README, the logo and heading each fit on one line. The tagline 
     Format code in your editor.<br />Check it on the command line.
 </p>
 ```
+
+Each example shows the required Markdown output under the [reference settings](#settings) and any options specified for that example.
 
 ## Formatting Scope
 
@@ -78,7 +78,7 @@ The [rendering guarantee](#conformance) covers the following shapes, subject to 
 
 - An HTML block at the document root, in a block quote, or in a list item.
 - An element spanning HTML blocks in the same Markdown container, with its tags paired by name around intervening Markdown.
-- Inline HTML in a paragraph, an ATX heading (marked with `#`), or a table cell, with its tags paired within that region.
+- Inline HTML in a paragraph, an ATX heading (marked with `#`), or a table cell, with its tags paired within that [region](#document-regions).
 - A comment, a `pre` element, or a raw text element that ends in the fragment where it starts.
 - Source protected by a [Markdown ignore directive](#ignore-directives), with no raw element crossing its target boundary, or a raw HTML region containing an embedded `prettier-ignore` comment.
 
@@ -86,7 +86,7 @@ The boundaries for comments, preformatted text, and protected source apply where
 
 ### Document Regions
 
-The plugin rejects the smallest region containing an input problem unless rejection [extends to later blocks](#rejected-regions) or [includes an enclosing region](#comments-scripts-preformatted-text).
+The plugin rejects the smallest region containing an input problem unless rejection [extends to later blocks](#rejected-regions) or [includes an enclosing region](#comments-scripts-preformatted-text). A **region** is the part of the document the plugin formats or rejects as a unit.
 
 Inside `details`, the installation instruction is one paragraph. Its `<project-directory>` placeholder looks like an unclosed tag, so even the valid `KBD` tags in that paragraph keep their spelling. The enclosing `details`, the link in the nested `div`, and the final paragraph each format independently.
 
@@ -270,7 +270,7 @@ Inline fragments receive no padding. The plugin first lays out each tag on one l
 
 ### Line Breaks
 
-An inline tag the plugin prints must never start an HTML block under GFM’s start conditions for that line. This applies even when plain Prettier would make the same break, because the plugin prints the tag and distinguishing those cases would require predicting Prettier’s wrapping.
+An inline tag the plugin prints must never start an HTML block under GFM’s start conditions for that line. GFM reads the tag in its printed position, so the rule applies even when plain Prettier would make the same break.
 
 With `proseWrap` set to `always`, plain Prettier wraps before this link. The image tag would then stand alone on the first line and start an HTML block, where the Markdown link would render as literal text. The plugin keeps the space after the image unbreakable so the link still renders.
 
@@ -597,7 +597,7 @@ When the `PRETTIER_DEBUG` environment variable is non-empty, the plugin throws a
 
 ### Effective HTML Options
 
-Each fragment option in the table overrides its paired Prettier option when set explicitly, including to `false` or `off`. Otherwise the ordinary Prettier option applies, with its usual default.
+Each fragment option inherits the corresponding Prettier setting when unset. An explicit value overrides that setting, including `false` or `off`.
 
 | Prettier Option              | Fragment Option                          |
 | ---------------------------- | ---------------------------------------- |

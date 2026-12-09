@@ -174,12 +174,12 @@ export const options: Plugin['options'] = {
 	htmlFragmentBracketSameLine: {
 		category: 'Markdown HTML',
 		description:
-			'Keep the closing bracket on the last attribute line in raw HTML fragments.',
+			'Keep the closing bracket on the last attribute line when formatting raw HTML fragments in Markdown.',
 		type: 'boolean',
 	},
 	htmlFragmentEmbeddedLanguageFormatting: {
 		category: 'Markdown HTML',
-		description: 'Format embedded code in raw HTML fragments.',
+		description: 'Format embedded code in Markdown’s raw HTML fragments.',
 		type: 'choice',
 		choices: [
 			{
@@ -194,17 +194,20 @@ export const options: Plugin['options'] = {
 	},
 	htmlFragmentPrintWidth: {
 		category: 'Markdown HTML',
-		description: 'Set the preferred line length for raw HTML fragments.',
+		description:
+			'Set the preferred line length for raw HTML fragments in Markdown.',
 		type: 'int',
 	},
 	htmlFragmentSingleAttributePerLine: {
 		category: 'Markdown HTML',
-		description: 'Use one attribute per line in raw HTML fragments.',
+		description:
+			'Use one attribute per line when formatting raw HTML fragments in Markdown.',
 		type: 'boolean',
 	},
 	htmlFragmentWhitespaceSensitivity: {
 		category: 'Markdown HTML',
-		description: 'Set whitespace sensitivity for raw HTML fragments.',
+		description:
+			'Set whitespace sensitivity for raw HTML fragments in Markdown.',
 		type: 'choice',
 		choices: [
 			{

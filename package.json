@@ -1,7 +1,7 @@
 {
 	"name": "prettier-plugin-markdown-html",
 	"version": "1.6.2",
-	"description": "Format raw HTML in Markdown with Prettier",
+	"description": "Format HTML in GitHub Flavored Markdown with Prettier",
 	"license": "MIT",
 	"author": {
 		"name": "Dom Porada",
@@ -25,6 +25,7 @@
 		"prettier-plugin"
 	],
 	"files": [
+		"SPEC.md",
 		"dist/**"
 	],
 	"type": "module",

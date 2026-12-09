@@ -20,7 +20,7 @@
 
 <h1 align="center">prettier-plugin-markdown&#8209;html</h1>
 
-<p align="center">Format raw HTML in&nbsp;Markdown with&nbsp;Prettier.</p>
+<p align="center">Format HTML in GitHub&nbsp;Flavored Markdown&nbsp;with&nbsp;Prettier.</p>
 
 <p align="center">
     <a href="https://npmx.dev/package/prettier-plugin-markdown-html"
@@ -41,14 +41,6 @@
 </p>
 
 <div>&nbsp;</div>
-
-## Overview
-
-This plugin adds an extra level of consistency to Markdown files by formatting raw HTML fragments.
-
-- Works with `README.md` and any other GitHub-Flavored Markdown document.
-- Respects Prettier’s built-in HTML options.
-- Comes without any additional dependencies.
 
 ## Install
 
@@ -72,6 +64,8 @@ Reference `prettier-plugin-markdown-html` in your [Prettier config](https://pret
 }
 ```
 
+See the [formatting specification](SPEC.md) for examples.
+
 ## Options
 
 In addition to Prettier’s [built-in options](https://prettier.io/docs/options) that affect HTML formatting, `prettier-plugin-markdown-html` offers additional configuration options.
@@ -79,38 +73,35 @@ In addition to Prettier’s [built-in options](https://prettier.io/docs/options)
 ```ts
 interface PluginOptions {
     /**
-     * Keep the closing bracket on the last attribute line in raw HTML. Inherits
-     * `bracketSameLine` when unset.
+     * Keep the closing bracket on the last attribute line when formatting raw
+     * HTML fragments in Markdown. Inherits `bracketSameLine` when unset.
      *
      * @default undefined
      */
     htmlFragmentBracketSameLine?: boolean | undefined;
     /**
-     * Format embedded code in raw HTML. `auto` formats languages Prettier
-     * recognizes. `off` leaves embedded code as written. Inherits
+     * Format embedded code in Markdown’s raw HTML fragments. Inherits
      * `embeddedLanguageFormatting` when unset.
      *
      * @default undefined
      */
     htmlFragmentEmbeddedLanguageFormatting?: 'auto' | 'off' | undefined;
     /**
-     * Set the preferred line length for raw HTML fragments. Inherits
-     * `printWidth` when unset.
+     * Set the preferred line length for raw HTML fragments in Markdown.
+     * Inherits `printWidth` when unset.
      *
      * @default undefined
      */
     htmlFragmentPrintWidth?: number | undefined;
     /**
-     * Use one attribute per line in raw HTML. Inherits `singleAttributePerLine`
-     * when unset.
+     * Use one attribute per line when formatting raw HTML fragments in
+     * Markdown. Inherits `singleAttributePerLine` when unset.
      *
      * @default undefined
      */
     htmlFragmentSingleAttributePerLine?: boolean | undefined;
     /**
-     * Set whitespace sensitivity for raw HTML. `css` follows each element’s
-     * default CSS display value. `strict` treats whitespace around tags as
-     * significant. `ignore` treats it as insignificant. Inherits
+     * Set whitespace sensitivity for raw HTML fragments in Markdown. Inherits
      * `htmlWhitespaceSensitivity` when unset.
      *
      * @default undefined
