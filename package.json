@@ -1,6 +1,6 @@
 {
 	"name": "prettier-plugin-markdown-html",
-	"version": "1.6.2",
+	"version": "2.0.0",
 	"description": "Format HTML in GitHub Flavored Markdown with Prettier",
 	"license": "MIT",
 	"author": {
