@@ -3,7 +3,11 @@ import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import { findEndFragment } from '../find-document-regions/index.ts';
-import { findForeignTag, isRawTextTag } from '../html-tags/index.ts';
+import {
+	findForeignTag,
+	isPreformattedTag,
+	isRawTextTag,
+} from '../html-tags/index.ts';
 import { endsAtEndCondition } from '../markdown-html-blocks/index.ts';
 import {
 	findEmbeddedIgnore,
@@ -117,8 +121,8 @@ async function decideRegion(
  */
 function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	const problems: Regions.Problem[] = [];
-	// An unfinished construct or open raw text or `pre` element can consume
-	// later closing tags. Skip its unclosed ancestors to report the cause.
+	// Skip unclosed ancestors when an unfinished construct or an open raw text
+	// or preformatted element could hide their closing tags.
 	const aroundOpenContent = new Set<Regions.Element>();
 	const unfinishedOffsets = region.fragments
 		.filter(({ isBlock }) => isBlock)
@@ -134,7 +138,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	for (const element of region.elements) {
 		if (
 			element.end === 'unclosed' &&
-			(element.name === 'pre' || isRawTextTag(element.name))
+			(isPreformattedTag(element.name) || isRawTextTag(element.name))
 		) {
 			for (
 				let current = element.parent;
@@ -180,7 +184,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 		const endFragment = findEndFragment(element);
 
 		if (
-			(element.name === 'pre' || isRawTextTag(element.name)) &&
+			(isPreformattedTag(element.name) || isRawTextTag(element.name)) &&
 			endFragment !== opening.fragment
 		) {
 			problems.push({ kind: 'input', position });

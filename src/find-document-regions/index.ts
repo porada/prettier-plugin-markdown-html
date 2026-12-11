@@ -2,7 +2,11 @@ import type { ParserOptions } from 'prettier';
 import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
-import { isRawTextTag, isVoidTag } from '../html-tags/index.ts';
+import {
+	isPreformattedTag,
+	isRawTextTag,
+	isVoidTag,
+} from '../html-tags/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 
 // Append a custom element to reveal which ancestors Prettier leaves open at the
@@ -380,7 +384,8 @@ async function findContainerRegions(
 
 	const inlineMatchings = new Map<Regions.InlineBlock, Matching>();
 	const leftOpenElements = new Map<number, Regions.Element[]>();
-	// Keep the first inline region per block to leave raw text or `pre` open.
+	// At each block index, keep the first inline block that leaves raw or
+	// preformatted text open. All cells in a table share one index.
 	const firstLeftOpenInlines = new Map<number, Regions.InlineBlock>();
 
 	for (const inline of container.inlines) {
@@ -892,7 +897,7 @@ function leavesInlineTextOpen(element: Regions.Element): boolean {
 	return (
 		element.end !== 'closing-tag' &&
 		element.end !== 'opening-tag' &&
-		(element.name === 'pre' || isRawTextTag(element.name))
+		(isPreformattedTag(element.name) || isRawTextTag(element.name))
 	);
 }
 

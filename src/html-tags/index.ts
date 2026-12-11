@@ -1,5 +1,12 @@
 import type { AST, Regions } from '../types/index.d.ts';
 
+const HTML_PREFORMATTED_TAG_NAMES = new Set([
+	'listing',
+	'plaintext',
+	'pre',
+	'xmp',
+]);
+
 const HTML_RAW_TEXT_TAG_NAMES = new Set([
 	'script',
 	'style',
@@ -46,6 +53,13 @@ export function findForeignTag(
 	}
 
 	return undefined;
+}
+
+/**
+ * Checks whether the plugin treats an element as preformatted.
+ */
+export function isPreformattedTag(tagName: string): boolean {
+	return HTML_PREFORMATTED_TAG_NAMES.has(tagName.toLowerCase());
 }
 
 /**

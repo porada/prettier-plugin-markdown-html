@@ -3624,6 +3624,86 @@ Press <kbd>Enter</kbd> to run it.
 		);
 	});
 
+	const PREFORMATTED_MARKUP = "<b  class='x'>bold</b>";
+
+	test.each(
+		['listing', 'plaintext', 'xmp'].flatMap((name) =>
+			[
+				{
+					context: 'in a paragraph',
+					input: `Use <${name}>${PREFORMATTED_MARKUP}</${name}> to show markup.\n`,
+				},
+				{
+					context: 'at the start of a paragraph line',
+					input: `<${name}>${PREFORMATTED_MARKUP}</${name}> shows markup.\n`,
+				},
+				{
+					context: 'in an ATX heading',
+					input: `# Use <${name}>${PREFORMATTED_MARKUP}</${name}> here\n`,
+				},
+				{
+					context: 'in a table cell',
+					input: `| Markup |\n| --- |\n| <${name}>${PREFORMATTED_MARKUP}</${name}> |\n`,
+				},
+				{
+					context: 'spanning HTML blocks',
+					input: `<${name}>\n\n${PREFORMATTED_MARKUP} text\n\n</${name}>\n`,
+				},
+				{
+					context: 'left open in a paragraph before later HTML',
+					input: `Use <${name}>${PREFORMATTED_MARKUP} to show markup.${LATER_HTML}`,
+				},
+				{
+					context: 'with an uppercase name in a paragraph',
+					input: `Use <${name.toUpperCase()}>${PREFORMATTED_MARKUP}</${name.toUpperCase()}> to show markup.\n`,
+				},
+			].map((row) => ({ ...row, name }))
+		)
+	)(
+		'falls back to plain Prettier for `$name` $context',
+		async ({ input }) => {
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+
+			const firstPass = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(firstPass.output).toBe(expectedOutput);
+			expect(firstPass.notices).toHaveLength(1);
+
+			const secondPass = await formatWithNotices(
+				firstPass.output,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(secondPass.output).toBe(firstPass.output);
+			expect(secondPass.notices).toHaveLength(1);
+		}
+	);
+
+	test.each(['listing', 'plaintext', 'xmp'])(
+		'preserves the contents of `%s` when one HTML block contains the whole element',
+		async (name) => {
+			const input = `<div   class="demo">\n<${name}>${PREFORMATTED_MARKUP}</${name}>\n</div>\n`;
+			const expectedOutput = `<div class="demo">\n    <${name}>${PREFORMATTED_MARKUP}</${name}>\n</div>\n`;
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			expect(notices).toHaveLength(0);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+		}
+	);
+
 	test.each([
 		{
 			context: 'an opaque script before an ignore comment',

@@ -79,7 +79,7 @@ The [rendering guarantee](#conformance) covers the following shapes, subject to 
 - An HTML block at the document root, in a block quote, or in a list item.
 - An element spanning HTML blocks in the same Markdown container, with its tags paired by name around intervening Markdown.
 - Inline HTML in a paragraph, an ATX heading (marked with `#`), or a table cell, with its tags paired within that [region](#document-regions).
-- A comment, a `pre` element, or a raw text element that ends in the fragment where it starts.
+- A [comment, preformatted element, or raw text element](#comments-scripts-preformatted-text) that ends in the fragment where it starts.
 - Source protected by a [Markdown ignore directive](#ignore-directives), with no raw element crossing its target boundary, or a raw HTML region containing an embedded `prettier-ignore` comment.
 
 The boundaries for comments, preformatted text, and protected source apply wherever that content occurs. A region receives HTML formatting only when its tags [match](#tag-matching) and its [syntax](#supported-syntax) is accepted.
@@ -398,7 +398,7 @@ Prettier formats Markdown between raw tags. Inside an HTML block, neither an add
 
 Prettier’s HTML formatter applies its whitespace directives, its rules for preformatted elements, and the effective `htmlWhitespaceSensitivity` setting. With `css` or `strict`, it accounts for spacing between inline items. With `ignore`, it may change that spacing. A whitespace directive applies to an inline tag only when the directive and tag share an HTML fragment. [Embedded languages](#embedded-languages) and source protected by an [ignore directive](#ignore-directives) follow their own formatting rules.
 
-The plugin uses the HTML formatter’s result and keeps comments where the formatter places them. If the indentation, container prefixes, or line joins the plugin adds around that result would change any text or whitespace inside `pre` or [opaque content](#comments-scripts-preformatted-text), it rejects the region. The plugin introduces no comments, wrappers, markers, or escapes to control parsing or indentation.
+The plugin uses the HTML formatter’s result and keeps comments where the formatter places them. If the indentation, container prefixes, or line joins the plugin adds around that result would change any text or whitespace inside a preformatted element or [opaque content](#comments-scripts-preformatted-text), it rejects the region. The plugin introduces no comments, wrappers, markers, or escapes to control parsing or indentation.
 
 ### Normalization
 
@@ -457,7 +457,7 @@ The plugin must reject regions with the input problems defined under [Block Boun
 A rejection caused by the input covers the [smallest region](#document-regions) containing the problem. Exactly three cases extend rejection from that region through the last block of its Markdown container.
 
 - An HTML block leaves an element open, and no later HTML block in that container closes it with its own closing tag or an enclosing element’s closing tag. A closing tag in a paragraph, heading, or table cell does not close an element opened in a block.
-- A paragraph, heading, or table cell leaves a `pre` or [raw text element](#comments-scripts-preformatted-text) open. This also applies to a setext heading, whose own HTML stays as plain Prettier prints it.
+- A paragraph, heading, or table cell leaves a [preformatted or raw text element](#comments-scripts-preformatted-text) open. This also applies to a setext heading, whose own HTML stays as plain Prettier prints it.
 - An HTML block contains an [unfinished tag, comment, CDATA section, declaration, or processing instruction](#reading-tags). In an inline fragment, such a construct rejects only the inline region.
 
 ### Tag Matching
@@ -522,7 +522,7 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 
 ### Comments, Scripts, Preformatted Text
 
-A tag, comment, raw text element, or preformatted `pre` element must end in the fragment where it starts.
+A tag, comment, preformatted element, or raw text element must end in the fragment where it starts.
 
 The blank line ends the HTML block while `pre` is still open. The command then becomes a Markdown paragraph inside `pre`, so the `table` region is rejected. The instruction after the table still formats.
 
@@ -579,9 +579,13 @@ Press <kbd>Enter</kbd> to run it.
 <p>Press <kbd>Enter</kbd> to run it.</p>
 ```
 
-Here, **raw text elements** are the `script`, `style`, `textarea`, and `title` elements that Prettier’s HTML parser reads as raw text. Comments and the contents of these elements are **opaque**. Tag-like text within them is literal. The raw text element’s own tags still open and close it.
+The **preformatted elements** are `listing`, `plaintext`, `pre`, and `xmp`. Prettier’s HTML formatter prints their contents as written.
 
-When a `pre` or raw text element opens and closes in separate sibling HTML blocks, rejection covers the smallest region containing both tags. Inline opening and closing tags are separate fragments, so even a matched inline `pre` or raw text element rejects its inline region. The [rejection span](#rejected-regions) includes an enclosing region when its closing tag falls within the rejected range.
+The only **raw text elements** are `script`, `style`, `textarea`, and `title`. Prettier’s HTML parser reads their contents as raw text. For every other element, the plugin follows the parser even when a browser would read the contents as text.
+
+Comments and the contents of raw text elements are **opaque**. Tag-like text within them is literal. The raw text element’s own tags still open and close it.
+
+When a preformatted or raw text element opens and closes in separate sibling HTML blocks, rejection covers the smallest region containing both tags. Inline opening and closing tags are separate fragments, so the plugin rejects an inline region containing either kind of element even when its tags match. The [rejection span](#rejected-regions) includes an enclosing region when its closing tag falls within the rejected range.
 
 ### Notices
 
