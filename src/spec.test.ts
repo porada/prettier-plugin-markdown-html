@@ -2150,6 +2150,72 @@ describe('Line Breaks', () => {
 		await expect(format(output, WRAPPING_OPTIONS)).resolves.toBe(output);
 	});
 
+	test.each([
+		{
+			context: 'with a form feed beside a pipe',
+			input: 'Shows the status icons <img src=a> -\f|\n',
+		},
+		{
+			context: 'with a vertical tab beside a pipe',
+			input: 'Shows the status icons <img src=a> -\v|\n',
+		},
+		{
+			context: 'with a form feed before its hyphens',
+			input: 'Show the status icons <img src=a> \f---\n',
+		},
+		{
+			context: 'with a vertical tab before its hyphens',
+			input: 'Show the status icons <img src=a> \v---\n',
+		},
+		{
+			context: 'in a list item',
+			input: '- Show the status icon <img src=a> -\f|\n',
+		},
+		{
+			context: 'in a block quote',
+			input: '> Show the menu icons <img src=a> \v---\n',
+		},
+		{
+			context: 'on a later line',
+			input: 'The toolbar lists each of the buttons\nand shows their status <img src=a> -\f|\n',
+		},
+		{
+			context: 'with two cells and a form feed before the pipe',
+			input: 'Name | Show the icons <img src=a> -\f|-\n',
+		},
+		{
+			context: 'with two cells and a form feed after the pipe',
+			input: 'Name | Show the icons <img src=a> -|\f-\n',
+		},
+	])(
+		'rejects a paragraph if wrapping would start a delimiter row $context',
+		async ({ input }) => {
+			const options = { ...WRAPPING_OPTIONS, printWidth: 40 };
+			const plain = await format(input, { ...options, plugins: [] });
+
+			const first = await formatWithNotices(input, options);
+			const second = await formatWithNotices(first.output, options);
+
+			expect(plain).toBe(input);
+			expect(first.output).toBe(plain);
+			expect(second.output).toBe(first.output);
+			expect(first.notices).toHaveLength(1);
+			expect(second.notices).toHaveLength(1);
+		}
+	);
+
+	test('formats wrapped text that starts with a hyphen and a form feed', async () => {
+		const input = 'Shows the status icons <img src=a> -\fx\n';
+		const expectedOutput = 'Shows the status icons <img src="a" />\n-\fx\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 40 };
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
+
 	test('joins line breaks after leading tags that fit on one line', async () => {
 		const input = '<span\n    title="foo">\nbar</span>\n';
 		const expectedOutput = '<span title="foo"> bar</span>\n';

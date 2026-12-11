@@ -23,10 +23,9 @@ type InlineHTML = {
 	tag: AST.Node;
 };
 
-// Reuse the paragraph’s line checks for each inline tag.
+// Only the first line’s check depends on the inline tag’s position.
 type PrintedParagraph = {
 	first: { hasPrefixes: boolean; text: string };
-	// Later lines can start HTML blocks or lack prefixes after prose breaks.
 	hasUnsafeContinuation: boolean;
 };
 
@@ -42,6 +41,11 @@ const CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
 	'listItem',
 	'root',
 ]);
+
+// GFM allows vertical tabs and form feeds in table delimiter rows. Prettier’s
+// Markdown parser reads those lines as paragraph text.
+const GFM_ONLY_DELIMITER_ROW_PATTERN =
+	/^(?=.*[\v\f])[\t ]*\|?[\t\v\f ]*:?-+:?[\t\v\f ]*(?:\|[\t\v\f ]*:?-+:?[\t\v\f ]*)*\|?[\t\v\f ]*$/;
 
 // These inline nodes can contain a code span or an image.
 const INLINE_CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
@@ -265,8 +269,8 @@ export function findChangedRoles(
 }
 
 /**
- * Detects changes to paragraph boundaries or roles, HTML block starts in GFM,
- * and missing container prefixes after breaks in prose.
+ * Checks whether the trial print could change the paragraph’s structure or how
+ * Prettier indents it on the next pass.
  */
 function changesParagraph(
 	inline: InlineHTML,
@@ -383,10 +387,8 @@ function indexInlineHTML(
 }
 
 /**
- * Checks for HTML block starts in GFM and missing container prefixes after
- * breaks in prose. Prettier can omit list indentation on one pass and restore
- * it on the next, changing the output. After literal breaks, lines can stay
- * unindented on every pass.
+ * Checks for HTML block starts in GFM, delimiter rows that only GFM reads, and
+ * missing container prefixes after breaks in prose.
  */
 function hasUnsafeParagraphLine(
 	text: string,
@@ -405,11 +407,15 @@ function hasUnsafeParagraphLine(
 		const lineBreaks = [
 			...text.slice(start, block.position!.end.offset).matchAll(/\n/g),
 		].map(({ index }) => start + index);
+
+		// Prettier can omit list indentation when wrapping prose and restore it
+		// on the next pass. Lines after literal breaks can stay unindented.
 		paragraph = {
 			first: first!,
 			hasUnsafeContinuation: later.some((line, index) =>
 				line.hasPrefixes
-					? canInterruptParagraph(line.text, 'gfm')
+					? canInterruptParagraph(line.text, 'gfm') ||
+						GFM_ONLY_DELIMITER_ROW_PATTERN.test(line.text)
 					: !isInLiteralText(text, block, lineBreaks[index]!)
 			),
 		};
