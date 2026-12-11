@@ -489,6 +489,37 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 		);
 	});
 
+	test.each([
+		{
+			input: 'Title <svg><path /></svg>\n===\n',
+			markup: 'SVG',
+			site: 'a setext heading',
+		},
+		{
+			input: 'Text[^1]\n\n[^1]: Note <svg><path /></svg>\n',
+			markup: 'SVG',
+			site: 'a footnote definition',
+		},
+		{
+			input: "Text[^1]\n\n[^1]: Note <b  class='x'>bold</b>\n",
+			markup: 'a `b` element',
+			site: 'a footnote definition',
+		},
+	])(
+		'leaves $markup in $site to Prettier without a notice',
+		async ({ input }) => {
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(
+				await format(input, { ...SPEC_EXAMPLE_OPTIONS, plugins: [] })
+			);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
 	test('pads table columns to the width of formatted HTML', async () => {
 		const input = '| foo | <b   >bar</b> |\n| --- | --- |\n';
 		const expectedOutput = '| foo | <b>bar</b> |\n| --- | ---------- |\n';
@@ -3571,6 +3602,77 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 		expect(output).toBe(expectedOutput);
 	});
 
+	test.each([
+		'area',
+		'base',
+		'br',
+		'col',
+		'embed',
+		'hr',
+		'img',
+		'input',
+		'link',
+		'meta',
+		'param',
+		'source',
+		'track',
+		'wbr',
+	])('formats `%s` as a void element without a closing tag', async (name) => {
+		const input = `See <${name}  title='k'> here.\n`;
+		const expectedOutput = `See <${name} title="k" /> here.\n`;
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	const nonVoidNames = ['basefont', 'bgsound', 'frame', 'image', 'keygen'];
+
+	test.each(nonVoidNames)(
+		'formats `%s` as a non-void element with a closing tag',
+		async (name) => {
+			const input = `See <${name}  title='k'></${name}> here.\n`;
+			const expectedOutput = `See <${name} title="k"></${name}> here.\n`;
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toStrictEqual([]);
+		}
+	);
+
+	test.each(
+		nonVoidNames.flatMap((name) => [
+			{ context: 'with a self-closing slash', name, tail: ' />' },
+			{ context: 'without a closing tag', name, tail: '>' },
+		])
+	)('rejects non-void `$name` $context', async ({ name, tail }) => {
+		const input = `See <${name}  title='k'${tail} here.\n`;
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(
+			await format(input, { ...SPEC_EXAMPLE_OPTIONS, plugins: [] })
+		);
+		expect(notices).toHaveLength(1);
+	});
+
 	test('keeps a supplied closing tag when a later tag in the block closes the element', async () => {
 		const input = '<p   >foo\n<div   >bar</div>\n';
 		const expectedOutput = '<p>foo</p>\n<div>bar</div>\n';
@@ -5767,6 +5869,50 @@ describe('Range Formatting', () => {
 			...options,
 			plugins: [],
 		});
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test.each([
+		{
+			context: 'that stops before the final newline',
+			kind: 'partial',
+			range: (length: number) => ({
+				rangeEnd: length - 1,
+				rangeStart: 0,
+			}),
+		},
+		{
+			context: 'that starts after the first character',
+			kind: 'partial',
+			range: (length: number) => ({ rangeEnd: length, rangeStart: 1 }),
+		},
+		{
+			context: 'from offset `0` through the final newline',
+			kind: 'the entire document',
+			range: (length: number) => ({ rangeEnd: length, rangeStart: 0 }),
+		},
+		{
+			context: 'from offset `0` to one character past the end',
+			kind: 'the entire document',
+			range: (length: number) => ({
+				rangeEnd: length + 1,
+				rangeStart: 0,
+			}),
+		},
+	])('treats a range $context as $kind', async ({ kind, range }) => {
+		const input = "Text <b  class='x'>bold</b> more.\n";
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			...range(input.length),
+		} satisfies Options;
+		const expectedOutput =
+			kind === 'partial'
+				? await format(input, { ...options, plugins: [] })
+				: 'Text <b class="x">bold</b> more.\n';
 
 		const { notices, output } = await formatWithNotices(input, options);
 
