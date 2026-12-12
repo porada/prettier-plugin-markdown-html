@@ -26,7 +26,11 @@ export default async function checkPrintedRegions(
 	root: AST.RootNode,
 	decisions: LayoutDecisions,
 	options: ParserOptions,
-	print: TrialPrinter
+	print: TrialPrinter,
+	checkListWidths: (
+		root: AST.RootNode,
+		printed: ReturnType<typeof locateRoleSentinels>
+	) => Promise<void>
 ): Promise<Array<{ problem: LayoutProblem; region: Regions.Region }>> {
 	// Exclude characters that also appear outside sentinels in the trial print.
 	const excluded = new Set<string>();
@@ -57,7 +61,9 @@ export default async function checkPrintedRegions(
 
 	const formattedRoot = (await markdownParsers[
 		options.parser === 'remark' ? 'remark' : 'markdown'
-	].parse(printed.text, { originalText: '' } as ParserOptions)) as AST.Node;
+	].parse(printed.text, {
+		originalText: '',
+	} as ParserOptions)) as AST.RootNode;
 	const changedBlocks = findChangedBlocks(decisions, formattedRoot, printed);
 
 	// Check roles on the next pass. A changed block can absorb later fragments.
@@ -65,5 +71,11 @@ export default async function checkPrintedRegions(
 		return changedBlocks;
 	}
 
-	return findChangedRoles(decisions, formattedRoot, printed);
+	const changes = findChangedRoles(decisions, formattedRoot, printed);
+
+	if (changes.length === 0) {
+		await checkListWidths(formattedRoot, printed);
+	}
+
+	return changes;
 }

@@ -5,25 +5,26 @@ import type {
 	LayoutRejection,
 } from '../decide-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
+import { printers as markdownPrinters } from 'prettier/plugins/markdown';
 import checkPrintedRegions from '../check-printed-regions/index.ts';
 import decideRegions, {
 	describeLayoutFailure,
 	listNotices,
 	prepareLayout,
 } from '../decide-regions/index.ts';
-import layOutHTMLBlocks from '../lay-out-html-blocks/index.ts';
+import layOutHTMLBlocks, {
+	formatFragments,
+} from '../lay-out-html-blocks/index.ts';
 import layOutInlineHTML from '../lay-out-inline-html/index.ts';
-import { getLayoutNode } from '../report-error/index.ts';
+import { getLayoutNode, reportUnsafeLayout } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
 type ScopeLayout = Pick<
 	AST.BlockScope,
-	| 'ancestors'
-	| 'endsOpenBlocks'
-	| 'isListItem'
-	| 'isPrintedTight'
-	| 'prefixWidth'
->;
+	'endsOpenBlocks' | 'isListItem' | 'isPrintedTight' | 'prefixWidth'
+> & { inOrderedList: boolean };
+
+type ListScope = { container: AST.ParentNode; scope: AST.BlockScope };
 
 type ScopeState = {
 	decisions: LayoutDecisions;
@@ -38,9 +39,6 @@ type NodeSnapshot = {
 	properties: Record<string, unknown>;
 };
 
-// Prettier prints no list item number above this one.
-const MAX_LIST_NUMBER = 999_999_999;
-
 // Trial and final prints share the HTML nodes formatted in each prepared tree.
 export const formattedHTMLNodesByRoot = new WeakMap<
 	AST.Node,
@@ -50,6 +48,17 @@ export const formattedHTMLNodesByRoot = new WeakMap<
 // Record the marker width when Prettier omits list indentation and reindenting
 // the whole item would rewrap rejected content.
 export const listItemHTMLIndentation = new WeakMap<AST.Node, number>();
+
+// Prettier caps ordered list numbers at nine digits.
+const MAX_LIST_NUMBER = 999_999_999;
+
+const ROOT_LAYOUT: ScopeLayout = {
+	endsOpenBlocks: true,
+	inOrderedList: false,
+	isListItem: false,
+	isPrintedTight: false,
+	prefixWidth: 0,
+};
 
 /**
  * Identifies regions to reject before retrying Markdown layout.
@@ -92,23 +101,30 @@ export default async function preprocessMarkdown(
 	// Each failed attempt rejects at least one more region.
 	for (;;) {
 		try {
-			const layout = prepareLayout(decisions);
-
-			await layOutDocument(root, {
-				decisions: layout,
+			const state = {
+				decisions: prepareLayout(decisions),
 				formattedNodes,
 				ignoredNodes,
 				options,
-			});
+			};
+			const listScopes = await layOutDocument(root, state);
 
 			// Without fragments, no role can change.
-			const changes =
-				print && decisions.documentRegions.document.fragments.length > 0
-					? await checkPrintedRegions(root, layout, options, print)
-					: [];
+			if (
+				print &&
+				decisions.documentRegions.document.fragments.length > 0
+			) {
+				const changes = await checkPrintedRegions(
+					root,
+					state.decisions,
+					options,
+					print,
+					checkListWidths.bind(undefined, state, listScopes)
+				);
 
-			if (changes.length > 0) {
-				throw new RegionLayoutError(undefined, changes);
+				if (changes.length > 0) {
+					throw new RegionLayoutError(undefined, changes);
+				}
 			}
 
 			break;
@@ -168,21 +184,39 @@ export default async function preprocessMarkdown(
 async function layOutDocument(
 	root: AST.RootNode,
 	state: ScopeState
-): Promise<void> {
+): Promise<ListScope[]> {
 	const { decisions, formattedNodes, ignoredNodes, options } = state;
-	const { rejectedNodes } = decisions;
+	const { blockFragments, containerAncestors, rejectedNodes } = decisions;
+	const listScopes: ListScope[] = [];
 
-	await formatScopes(
+	for (const { container, inOrderedList, ...layout } of listBlockScopes(
 		root,
-		{
-			ancestors: [],
-			endsOpenBlocks: true,
-			isListItem: false,
-			isPrintedTight: false,
-			prefixWidth: 0,
-		},
-		state
-	);
+		options
+	)) {
+		if (!container.children.some((node) => blockFragments.has(node))) {
+			continue;
+		}
+
+		const scope = {
+			...layout,
+			ancestors: containerAncestors.get(container)!,
+			blockFragments,
+			children: container.children,
+			formattedNodes,
+			ignoredNodes,
+		};
+
+		try {
+			await layOutHTMLBlocks(scope, options);
+		} catch (error: unknown) {
+			throw createLayoutError(error, container, decisions);
+		}
+
+		if (inOrderedList) {
+			listScopes.push({ container, scope });
+		}
+	}
+
 	alignListItemHTML(root, { formattedNodes, options, rejectedNodes });
 
 	for (const region of decisions.regions) {
@@ -211,19 +245,20 @@ async function layOutDocument(
 			throw createLayoutError(error, container.node, decisions, region);
 		}
 	}
+
+	return listScopes;
 }
 
 /**
- * Formats HTML blocks together within each Markdown container.
+ * Measures the same Markdown prefixes in the source and the trial print.
  */
-async function formatScopes(
+function* listBlockScopes(
 	container: AST.ParentNode,
-	layout: ScopeLayout,
-	state: ScopeState,
+	options: ParserOptions,
+	layout: ScopeLayout = ROOT_LAYOUT,
 	nestingIndentation = 0
-): Promise<void> {
-	const { formattedNodes, ignoredNodes, options } = state;
-	const { blockFragments, containerAncestors } = state.decisions;
+): Generator<ScopeLayout & { container: AST.ParentNode }> {
+	const nestedWidth = layout.prefixWidth + nestingIndentation;
 
 	for (const [index, child] of container.children.entries()) {
 		if (!isParentNode(child)) {
@@ -231,60 +266,124 @@ async function formatScopes(
 		}
 
 		if (child.type === 'blockquote') {
-			await formatScopes(
-				child,
-				{
-					ancestors: containerAncestors.get(child) ?? [],
-					endsOpenBlocks: layout.endsOpenBlocks,
-					isListItem: false,
-					isPrintedTight: false,
-					prefixWidth:
-						layout.prefixWidth +
-						(index > 0 ? nestingIndentation : 0) +
-						2,
-				},
-				state
-			);
+			yield* listBlockScopes(child, options, {
+				...layout,
+				isListItem: false,
+				isPrintedTight: false,
+				prefixWidth:
+					(index === 0 ? layout.prefixWidth : nestedWidth) + 2,
+			});
 		} else if (child.type === 'list') {
-			await formatListScopes(
-				child,
-				layout.prefixWidth + nestingIndentation,
-				state
-			);
+			const inOrderedList =
+				layout.inOrderedList ||
+				(child as { ordered?: boolean }).ordered === true;
+
+			for (const [itemIndex, item] of child.children.entries()) {
+				if (!isParentNode(item)) {
+					continue;
+				}
+
+				const width = getListMarkerWidth(child, itemIndex, options);
+
+				// Prettier indents nested lists by up to three extra spaces. It
+				// does the same for block quotes after the first child.
+				yield* listBlockScopes(
+					item,
+					options,
+					{
+						endsOpenBlocks: false,
+						inOrderedList,
+						isListItem: true,
+						isPrintedTight: !isPrintedLooseItem(
+							item,
+							child.children[itemIndex + 1]
+						),
+						prefixWidth: nestedWidth + width,
+					},
+					Math.min(Math.max(options.tabWidth - width, 0), 3)
+				);
+			}
 		}
 	}
 
-	const hasFragments = container.children.some(
-		(child) => child.type === 'html' && blockFragments.has(child)
-	);
+	// HTML after an initial nested list shares the nested list’s indentation.
+	yield {
+		...layout,
+		container,
+		prefixWidth:
+			layout.isListItem && container.children[0]?.type === 'list'
+				? nestedWidth
+				: layout.prefixWidth,
+	};
+}
 
-	if (!hasFragments) {
+/**
+ * Rechecks HTML blocks whose available width changes with ordered list
+ * alignment. Prettier uses the trial print’s columns on the next pass.
+ */
+async function checkListWidths(
+	{ decisions, options }: ScopeState,
+	listScopes: ListScope[],
+	root: AST.RootNode,
+	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
+): Promise<void> {
+	if (listScopes.length === 0) {
 		return;
 	}
 
-	// If a list item starts with a nested list, indent the HTML blocks that
-	// follow to match the nested list.
-	const blockLayout =
-		layout.isListItem && container.children[0]?.type === 'list'
-			? {
-					...layout,
-					prefixWidth: layout.prefixWidth + nestingIndentation,
-				}
-			: layout;
+	const trialOptions = { ...options, originalText: text };
+	const prepared = (await markdownPrinters.mdast.preprocess!(
+		root,
+		trialOptions
+	)) as AST.RootNode;
+	const widths = new Map<number, number>();
 
-	try {
-		await layOutHTMLBlocks(
-			{
-				...blockLayout,
-				blockFragments,
-				children: container.children,
-				formattedNodes,
-				ignoredNodes,
-			},
-			options
+	for (const { container, prefixWidth } of listBlockScopes(
+		prepared,
+		trialOptions
+	)) {
+		for (const child of container.children) {
+			if (child.type === 'html') {
+				widths.set(child.position!.start.offset!, prefixWidth);
+			}
+		}
+	}
+
+	// Retry layout once for all items affected by realignment.
+	const rejections = [];
+
+	for (const { container, scope } of listScopes) {
+		const block = scope.children.find((child) =>
+			scope.formattedNodes.has(child)
 		);
-	} catch (error: unknown) {
-		throw createLayoutError(error, container, state.decisions);
+		const prefixWidth = block && widths.get(offsets.get(block)!);
+
+		if (prefixWidth === undefined || prefixWidth === scope.prefixWidth) {
+			continue;
+		}
+
+		try {
+			const values = await formatFragments(
+				{ ...scope, prefixWidth },
+				options
+			);
+
+			for (const [node, value] of values) {
+				if (node.value !== value) {
+					reportUnsafeLayout(node);
+				}
+			}
+		} catch (error: unknown) {
+			const failure = createLayoutError(error, container, decisions);
+
+			for (const rejection of failure.rejections) {
+				rejections.push(rejection);
+			}
+		}
+	}
+
+	if (rejections.length > 0) {
+		throw new RegionLayoutError(undefined, rejections);
 	}
 }
 
@@ -465,45 +564,6 @@ function restoreNodes(
 		Object.assign(node, properties);
 		formattedNodes.delete(node);
 		listItemHTMLIndentation.delete(node);
-	}
-}
-
-/**
- * Formats the HTML blocks in each item of a list.
- */
-async function formatListScopes(
-	list: AST.ParentNode,
-	prefixWidth: number,
-	state: ScopeState
-): Promise<void> {
-	for (const [index, item] of list.children.entries()) {
-		if (!isParentNode(item)) {
-			continue;
-		}
-
-		const markerWidth = getListMarkerWidth(list, index, state.options);
-		const isPrintedTight = !isPrintedLooseItem(
-			item,
-			list.children[index + 1]
-		);
-
-		// A blank line after a list item’s content doesn’t necessarily end the
-		// item, so an HTML block can remain open past that content.
-		await formatScopes(
-			item,
-			{
-				ancestors: state.decisions.containerAncestors.get(item) ?? [],
-				endsOpenBlocks: false,
-				isListItem: true,
-				isPrintedTight,
-				prefixWidth: prefixWidth + markerWidth,
-			},
-			state,
-			// Prettier adds indentation to nested lists and to block quotes
-			// after an item’s first child. The extra width is
-			// `tabWidth - markerWidth`, clamped to zero through three columns.
-			Math.min(Math.max(state.options.tabWidth - markerWidth, 0), 3)
-		);
 	}
 }
 

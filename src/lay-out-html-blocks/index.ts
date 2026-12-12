@@ -32,6 +32,33 @@ export default async function layOutHTMLBlocks(
 	scope: AST.BlockScope,
 	options: ParserOptions
 ): Promise<void> {
+	const values = await formatFragments(scope, options);
+
+	for (const [node, value] of values) {
+		checkBlockEnd(scope, node, values);
+		checkHTMLBlocks(
+			node,
+			value,
+			scope.endsOpenBlocks && scope.children.at(-1) === node,
+			followsParagraph(scope, node)
+		);
+	}
+
+	checkBlockBoundaries(scope, values);
+
+	for (const [node, value] of values) {
+		node.value = value;
+		scope.formattedNodes.add(node);
+	}
+}
+
+/**
+ * Formats HTML blocks without changing the Markdown tree.
+ */
+export async function formatFragments(
+	scope: AST.BlockScope,
+	options: ParserOptions
+): Promise<ReadonlyMap<AST.HTMLNode, string>> {
 	const formatSkeleton = createSkeletonFormatter(scope);
 	const formattingOptions = getScopeOptions(scope, options);
 	const fragments = scope.children.filter((child) =>
@@ -60,22 +87,7 @@ export default async function layOutHTMLBlocks(
 		);
 	}
 
-	for (const [node, value] of values) {
-		checkBlockEnd(scope, node, values);
-		checkHTMLBlocks(
-			node,
-			value,
-			scope.endsOpenBlocks && scope.children.at(-1) === node,
-			followsParagraph(scope, node)
-		);
-	}
-
-	checkBlockBoundaries(scope, values);
-
-	for (const [node, value] of values) {
-		node.value = value;
-		scope.formattedNodes.add(node);
-	}
+	return values;
 }
 
 /**

@@ -6440,6 +6440,121 @@ describe('Reading Tags', () => {
 });
 
 describe('Stability', () => {
+	const twoDigitItems = Array.from(
+		{ length: 90 },
+		(_, index) => `${index + 10}. foo\n`
+	).join('');
+
+	test.each([
+		// Prettier pads the first marker for the nested list. On the next pass
+		// it aligns the other markers, so the HTML has less room.
+		{
+			context: 'in a later item',
+			input: '1. 1. foo\n2. <p   >bar baz</p>\n',
+			nextOutput: '1.  1. foo\n2.  <p>\n        bar baz\n    </p>\n',
+			printWidth: 17,
+		},
+		{
+			context: 'beyond the first tab stop',
+			input: `9. - foo\n${twoDigitItems}100. <p   >bar baz</p>\n`,
+			nextOutput: `9.  - foo\n${twoDigitItems}100.    <p>\n            bar\n            baz\n        </p>\n`,
+			printWidth: 17,
+		},
+		{
+			context: 'in a block quote',
+			input: '1. - foo\n2. > <p   >bar baz</p>\n',
+			nextOutput: '1.  - foo\n2.  > <p>\n    >     bar baz\n    > </p>\n',
+			printWidth: 19,
+		},
+		{
+			context: 'in a quoted list',
+			input: '1. 1. foo\n2. > - <p   >bar baz</p>\n',
+			nextOutput:
+				'1.  1. foo\n2.  > - <p>\n    >       bar baz\n    >   </p>\n',
+			printWidth: 21,
+		},
+		{
+			// Aligning the outer list moves the inner item to a tab stop.
+			context: 'when a quoted item moves to a tab stop',
+			input: '1.  foo\n2. > 1. <p   >bar baz</p>\n',
+			nextOutput:
+				'1.   foo\n2.   > 1.   <p>\n     >           bar baz\n     >      </p>\n',
+			printWidth: 24,
+			tabWidth: 5,
+		},
+		{
+			context: 'after Prettier inserts a space in a quote prefix',
+			input: '>1. <p   >bar baz</p>\n',
+			nextOutput: '> 1.   <p>\n>           bar baz\n>      </p>\n',
+			printWidth: 19,
+			tabWidth: 5,
+		},
+	])(
+		'rejects HTML if ordered list alignment would change its wrapping $context',
+		async ({
+			input,
+			nextOutput: expectedNextOutput,
+			printWidth,
+			tabWidth = SPEC_EXAMPLE_OPTIONS.tabWidth,
+		}) => {
+			const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth, tabWidth };
+			const expectedOutput = await format(input, {
+				...options,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, options)).resolves.toBe(
+				expectedNextOutput
+			);
+			await expect(format(expectedNextOutput, options)).resolves.toBe(
+				expectedNextOutput
+			);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test('formats HTML when the first marker needs no extra padding', async () => {
+		const input = '99. - foo\n1. <p   >bar baz</p>\n';
+		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 17 };
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe('99. - foo\n1. <p>bar baz</p>\n');
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('keeps a `br` tag on one line before and after list alignment', async () => {
+		const input = '1. - foo\n2. <br   data-foo="bar"/>\n';
+		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 24 };
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe('1.  - foo\n2. <br data-foo="bar" />\n');
+		await expect(format(output, options)).resolves.toBe(
+			'1.  - foo\n2.  <br data-foo="bar" />\n'
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('formats neighboring HTML that still fits after list alignment', async () => {
+		const input = '1. 1. foo\n2. <p   >bar baz</p>\n3. <p   >qux</p>\n';
+		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 17 };
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(
+			'1.  1. foo\n2. <p   >bar baz</p>\n3. <p>qux</p>\n'
+		);
+		await expect(format(output, options)).resolves.toBe(
+			'1.  1. foo\n2.  <p>\n        bar baz\n    </p>\n3.  <p>qux</p>\n'
+		);
+		expect(notices).toHaveLength(1);
+	});
+
 	test('formats documents without depending on earlier calls', async () => {
 		const input = '- <div   >foo\n  <p   >bar</p></div>\n';
 
