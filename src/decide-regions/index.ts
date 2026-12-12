@@ -18,6 +18,11 @@ export type LayoutProblem = {
 export type LayoutRejection =
 	Extract<Regions.Problem, { kind: 'unformattable' }> | LayoutProblem;
 
+export type LayoutRejections = Array<{
+	problem: LayoutRejection;
+	region: Regions.Region;
+}>;
+
 // The Markdown tree exceeds the depth limit for HTML formatting.
 export type NestingProblem = {
 	kind: 'nesting';

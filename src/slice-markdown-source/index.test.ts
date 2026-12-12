@@ -133,6 +133,29 @@ test('expands indentation tabs at their original columns', () => {
 	]);
 });
 
+test('expands only indentation tabs in a block quote inside a list item', () => {
+	const source = '- > foo\n\t>\tbar\tbaz\n';
+	const end = source.length - 1;
+
+	expect(
+		readLinesFromContentEdge(source, createNode('paragraph', 4, end), [
+			createNode('listItem', 0, end),
+			createNode('blockquote', 2, end),
+		])
+	).toStrictEqual([
+		{ hasPrefixes: true, text: 'foo' },
+		{ hasPrefixes: true, text: '  bar\tbaz' },
+	]);
+});
+
+test('reads from the start of the line when a list item lacks a position and marker', () => {
+	expect(
+		readLinesFromContentEdge('foo', createNode('paragraph', 0, 3), [
+			{ type: 'listItem' },
+		])
+	).toStrictEqual([{ hasPrefixes: true, text: 'foo' }]);
+});
+
 test('returns `undefined` when the node has no source position', () => {
 	expect(readLinesFromContentEdge('foo', {}, [])).toBeUndefined();
 });

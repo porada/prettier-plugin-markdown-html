@@ -1,5 +1,6 @@
 import type { ScanState } from '../scan-raw-html/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
+import { walkMarkdown } from '../markdown-depth/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import scanRawHTML from '../scan-raw-html/index.ts';
 import { recordHTMLBlockText } from '../slice-markdown-source/index.ts';
@@ -26,11 +27,60 @@ export default function readRawHTML(
 	const document: Regions.Document = {
 		...collectProtections(root),
 		fragments: [],
-		root: createContainer(root, 'root', undefined, undefined),
+		root: createContainer(root),
 		source,
 	};
 
-	readContainers(document);
+	const states = new Map<
+		Regions.Container | Regions.InlineBlock,
+		ScanState | undefined
+	>();
+
+	for (const {
+		container,
+		index,
+		inline,
+		isInReferenceLabel,
+		node,
+	} of walkHTML(document.root, 'source')) {
+		const scope = inline ?? container;
+		const fragment: Regions.Fragment = {
+			block: inline?.node,
+			container,
+			index,
+			isBlock: !inline,
+			isInReferenceLabel,
+			node,
+			protection: document.protections.get(node),
+			source: node.value,
+			tokens: [],
+		};
+		const scanned = scanRawHTML(node.value, states.get(scope));
+		states.set(scope, scanned.state);
+		fragment.tokens = scanned.tokens.map((token) =>
+			Object.assign(token, {
+				fragment,
+				position: locateFragmentOffset(document, fragment, token.start),
+			})
+		);
+
+		if (inline) {
+			if (inline.fragments.length === 0) {
+				container.inlines.push(inline);
+			}
+
+			inline.fragments.push(fragment);
+
+			if (inline.isSetext) {
+				continue;
+			}
+		} else {
+			recordHTMLBlockText(source, node, listContainerNodes(container));
+			container.blocks.push(fragment);
+		}
+
+		document.fragments.push(fragment);
+	}
 
 	return document;
 }
@@ -175,10 +225,7 @@ function collectProtections(root: AST.RootNode) {
 		}
 	}
 
-	const pending: AST.Node[] = [root];
-
-	while (pending.length > 0) {
-		const node = pending.pop()!;
+	for (const { node } of walkMarkdown(root)) {
 		const protection = protections.get(node);
 		const children = node.children ?? [];
 
@@ -200,8 +247,6 @@ function collectProtections(root: AST.RootNode) {
 					);
 				}
 			}
-
-			pending.push(child);
 		}
 	}
 
@@ -211,11 +256,11 @@ function collectProtections(root: AST.RootNode) {
 /**
  * Creates an empty record of a Markdown container.
  */
-function createContainer(
+export function createContainer(
 	node: AST.ParentNode,
-	kind: Regions.Container['kind'],
-	parent: Regions.Container | undefined,
-	index: number | undefined
+	kind: Regions.Container['kind'] = 'root',
+	parent?: Regions.Container,
+	index?: number
 ): Regions.Container {
 	return {
 		blocks: [],
@@ -228,61 +273,48 @@ function createContainer(
 	};
 }
 
+type HTMLLocation = {
+	container: Regions.Container;
+	index: number;
+	inline?: Regions.InlineBlock | undefined;
+	isInReferenceLabel: boolean;
+	node: AST.HTMLNode;
+};
+
 /**
- * Records nested containers and reads block and inline HTML in source order.
+ * Visits HTML in source order without recursing through the Markdown tree.
+ * Includes footnotes in the trial print to locate tags that moved into them.
  */
-function readContainers(document: Regions.Document): void {
-	const { root } = document;
-	// Resume each container’s HTML scan where its previous block left off.
-	const scanStates = new Map<Regions.Container, ScanState | undefined>();
-	// Keep the containing block’s index when descending through its children.
-	const pending: Array<{
-		container: Regions.Container;
-		index: number;
-		node: AST.Node;
-	}> = [];
-
-	const addChildren = (
-		node: AST.Node,
-		container: Regions.Container,
-		index?: number
-	): void => {
-		const children = node.children ?? [];
-
-		for (
-			let childIndex = children.length - 1;
-			childIndex >= 0;
-			childIndex--
-		) {
-			pending.push({
-				container,
-				index: index ?? childIndex,
-				node: children[childIndex]!,
-			});
-		}
-	};
-
-	addChildren(root.node, root);
+export function* walkHTML(
+	root: Regions.Container,
+	mode: 'source' | 'trial'
+): Generator<HTMLLocation> {
+	const pending: Array<Omit<HTMLLocation, 'node'> & { node: AST.Node }> = [
+		{
+			container: root,
+			index: 0,
+			isInReferenceLabel: false,
+			node: root.node,
+		},
+	];
 
 	while (pending.length > 0) {
-		const { container, index, node } = pending.pop()!;
+		const entry = pending.pop()!;
+		const { index, node } = entry;
+		let { container, inline } = entry;
 
-		// Only a container holds HTML blocks, since other blocks with HTML
-		// children form inline regions.
 		if (node.type === 'html') {
-			const fragment = readFragment(
-				node as AST.HTMLNode,
-				container,
-				index,
-				undefined,
-				false,
-				scanStates.get(container),
-				document
-			);
-			scanStates.set(container, fragment.state);
-			container.blocks.push(fragment.fragment);
-			document.fragments.push(fragment.fragment);
-		} else if (node.type === 'blockquote' || node.type === 'listItem') {
+			yield { ...entry, node: node as AST.HTMLNode };
+			continue;
+		}
+
+		if (node.type === 'footnoteDefinition' && mode === 'source') {
+			continue;
+		}
+
+		const children = node.children ?? [];
+
+		if (node.type === 'blockquote' || node.type === 'listItem') {
 			const nested = createContainer(
 				node as AST.ParentNode,
 				node.type,
@@ -290,110 +322,48 @@ function readContainers(document: Regions.Document): void {
 				index
 			);
 			container.containers.push(nested);
-			addChildren(node, nested);
-		} else if (node.type !== 'footnoteDefinition') {
-			// Read HTML in unfamiliar blocks as inline content.
-			if (
-				INLINE_BLOCK_TYPES.has(node.type) ||
-				node.children?.some(({ type }) => type === 'html')
-			) {
-				readInlineBlock(node, container, index, document);
-			} else {
-				addChildren(node, container, index);
-			}
-		}
-	}
-}
-
-/**
- * Reads inline HTML from a paragraph, heading, table cell, or another block
- * with HTML children.
- */
-function readInlineBlock(
-	node: AST.Node,
-	container: Regions.Container,
-	index: number,
-	document: Regions.Document
-): void {
-	const inline: Regions.InlineBlock = {
-		container,
-		fragments: [],
-		index,
-		isSetext:
-			node.type === 'heading' &&
-			node.position!.start.line < node.position!.end.line,
-		node,
-	};
-	let scanState: ScanState | undefined;
-
-	for (const { isInReferenceLabel, node: html } of findHTMLNodes(node)) {
-		const fragment = readFragment(
-			html,
-			container,
-			index,
-			node,
-			isInReferenceLabel,
-			scanState,
-			document
-		);
-		scanState = fragment.state;
-		inline.fragments.push(fragment.fragment);
-
-		if (!inline.isSetext) {
-			document.fragments.push(fragment.fragment);
-		}
-	}
-
-	if (inline.fragments.length > 0) {
-		container.inlines.push(inline);
-	}
-}
-
-/**
- * Lists the HTML nodes inside a block, in source order, noting those inside the
- * label of a shortcut or collapsed reference link.
- */
-function findHTMLNodes(
-	block: AST.Node
-): Array<{ isInReferenceLabel: boolean; node: AST.HTMLNode }> {
-	const nodes: Array<{ isInReferenceLabel: boolean; node: AST.HTMLNode }> =
-		[];
-	// Blocks with inline content have children. Visit them in source order.
-	const pending = block.children!.toReversed().map((node) => ({
-		isInReferenceLabel: false,
-		node,
-	}));
-
-	while (pending.length > 0) {
-		const { isInReferenceLabel, node } = pending.pop()!;
-
-		if (node.type === 'html') {
-			nodes.push({ isInReferenceLabel, node: node as AST.HTMLNode });
-			continue;
+			container = nested;
+			inline = undefined;
+		} else if (
+			node !== container.node &&
+			(INLINE_BLOCK_TYPES.has(node.type) ||
+				(!inline && children.some((child) => child.type === 'html')))
+		) {
+			inline = {
+				container,
+				fragments: [],
+				index,
+				isSetext:
+					node.type === 'heading' &&
+					node.position!.start.line < node.position!.end.line,
+				// A direct tag in a trial footnote has no enclosing paragraph.
+				node: node.type === 'footnoteDefinition' ? root.node : node,
+			};
 		}
 
-		const children = node.children ?? [];
-		const isLabel =
-			isInReferenceLabel || isShortcutOrCollapsedReference(node);
+		const isInReferenceLabel =
+			entry.isInReferenceLabel ||
+			(node.type === 'linkReference' && !isFullReference(node));
 
-		for (let index = children.length - 1; index >= 0; index--) {
+		for (let child = children.length - 1; child >= 0; child--) {
 			pending.push({
-				isInReferenceLabel: isLabel,
-				node: children[index]!,
+				container,
+				index: node === container.node ? child : index,
+				inline,
+				isInReferenceLabel,
+				node: children[child]!,
 			});
 		}
 	}
-
-	return nodes;
 }
 
 /**
- * Recognizes a reference link whose text also identifies its definition.
+ * Checks whether a reference link has a separate label after its text.
  */
-function isShortcutOrCollapsedReference(node: AST.Node): boolean {
+export function isFullReference(node: AST.Node): boolean {
 	return (
 		node.type === 'linkReference' &&
-		(node as { referenceType?: unknown }).referenceType !== 'full'
+		(node as { referenceType?: unknown }).referenceType === 'full'
 	);
 }
 
@@ -401,7 +371,7 @@ function isShortcutOrCollapsedReference(node: AST.Node): boolean {
  * Lists the enclosing block quotes and list items from the outside in,
  * including the container itself.
  */
-function listContainerNodes(container: Regions.Container): AST.Node[] {
+export function listContainerNodes(container: Regions.Container): AST.Node[] {
 	const nodes: AST.Node[] = [];
 
 	for (
@@ -413,47 +383,4 @@ function listContainerNodes(container: Regions.Container): AST.Node[] {
 	}
 
 	return nodes;
-}
-
-/**
- * Reads one fragment and its tokens, continuing any raw text or opaque
- * construct that an earlier fragment left unfinished.
- */
-function readFragment(
-	node: AST.HTMLNode,
-	container: Regions.Container,
-	index: number,
-	block: AST.Node | undefined,
-	isInReferenceLabel: boolean,
-	scanState: ScanState | undefined,
-	document: Regions.Document
-): { fragment: Regions.Fragment; state: ScanState | undefined } {
-	const fragment: Regions.Fragment = {
-		block,
-		container,
-		index,
-		isBlock: block === undefined,
-		isInReferenceLabel,
-		node,
-		protection: document.protections.get(node),
-		source: node.value,
-		tokens: [],
-	};
-	const scanned = scanRawHTML(fragment.source, scanState);
-
-	if (fragment.isBlock) {
-		recordHTMLBlockText(
-			document.source,
-			node,
-			listContainerNodes(container)
-		);
-	}
-
-	fragment.tokens = scanned.tokens.map((token) => ({
-		...token,
-		fragment,
-		position: locateFragmentOffset(document, fragment, token.start),
-	}));
-
-	return { fragment, state: scanned.state };
 }

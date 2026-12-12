@@ -1,13 +1,11 @@
 import type { AST } from '../types/index.d.ts';
 
-type LineCursor = {
-	column: number;
-	index: number;
-	// A partially consumed tab before `index` can still cover columns.
-	pending: number;
-};
-
-type ListItemIndentations = Map<AST.Node, number>;
+// Record where indentation ends. A list item or block quote can use only some
+// of the columns occupied by a tab.
+type Indent = { column: number; index: number };
+type Prefix =
+	| 'quote'
+	| { column: number; indent: Indent; lineStart: number; width: number };
 
 const LIST_MARKER_PATTERN = /^(?:[*+-]|\d{1,9}[).])/;
 
@@ -59,241 +57,122 @@ export function readLinesFromContentEdge(
 		return undefined;
 	}
 
-	// A list item has the same enclosing containers throughout this read. Reuse
-	// its indentation across lines and when measuring nested items.
-	const indentations: ListItemIndentations = new Map();
-	let lineStart = source.lastIndexOf('\n', start - 1) + 1;
+	// Measure each list item once, relative to the prefixes outside it.
+	const prefixes: Prefix[] = [];
 
+	for (const container of containers) {
+		if (container.type === 'blockquote') {
+			prefixes.push('quote');
+			continue;
+		}
+
+		const marker = container.position?.start.offset ?? 0;
+		const lineStart = source.lastIndexOf('\n', marker - 1) + 1;
+		const line = source.slice(lineStart, end).split('\n', 1)[0]!;
+		const outer = readPrefixes(line, lineStart, prefixes);
+		const { column, indent } = readListMarker(line, marker - lineStart);
+		prefixes.push({
+			column,
+			indent,
+			lineStart,
+			width: column - outer.column,
+		});
+	}
+
+	let lineStart = source.lastIndexOf('\n', start - 1) + 1;
 	return source
 		.slice(lineStart, end)
 		.split('\n')
 		.map((line) => {
-			const cursor = readPrefixes(
-				source,
-				lineStart,
+			const { column, hasPrefixes, indent } = readPrefixes(
 				line,
-				containers,
-				indentations
+				lineStart,
+				prefixes
 			);
 			lineStart += line.length + 1;
-
-			if (!cursor.isComplete) {
-				return { hasPrefixes: false, text: line };
-			}
-
-			let column = cursor.column + cursor.pending;
-
-			while (line[cursor.index] === ' ' || line[cursor.index] === '\t') {
-				column = advance(line[cursor.index]!, column);
-				cursor.index += 1;
-			}
-
 			return {
-				hasPrefixes: true,
-				text:
-					' '.repeat(column - cursor.column) +
-					line.slice(cursor.index),
+				hasPrefixes,
+				text: hasPrefixes
+					? ' '.repeat(Math.max(0, indent.column - column)) +
+						line.slice(indent.index)
+					: line,
 			};
 		});
 }
 
 /**
- * Reads the container prefixes present at the start of a line. An incomplete
- * prefix marks a lazy continuation and leaves the remaining indentation intact.
+ * Tracks prefix widths separately from indentation. A single tab can supply
+ * columns to several prefixes.
  */
 function readPrefixes(
-	source: string,
-	lineStart: number,
 	line: string,
-	containers: ReadonlyArray<AST.Node>,
-	indentations: ListItemIndentations
-): LineCursor & { isComplete: boolean } {
-	const cursor: LineCursor = { column: 0, index: 0, pending: 0 };
-	let isComplete = true;
+	lineStart: number,
+	prefixes: ReadonlyArray<Prefix>
+) {
+	let column = 0;
+	let indent = readIndent(line, 0, 0);
 
-	for (const [index, container] of containers.entries()) {
-		/* v8 ignore next -- @preserve */
-		const start = container.position?.start.offset ?? 0;
-
-		if (container.type === 'blockquote') {
-			if (!readQuoteMarker(line, cursor)) {
-				isComplete = false;
-				break;
+	for (const prefix of prefixes) {
+		if (prefix === 'quote') {
+			if (line[indent.index] !== '>' || indent.column - column > 3) {
+				return { column, indent, hasPrefixes: false };
 			}
-		} else if (start >= lineStart && start <= lineStart + line.length) {
-			cursor.column = measureColumns(line.slice(0, start - lineStart));
-			cursor.index = start - lineStart;
-			cursor.pending = 0;
-			readListMarker(line, cursor);
+
+			column = indent.column + 1;
+			indent = readIndent(line, indent.index + 1, column);
+			column = Math.min(column + 1, indent.column);
+		} else if (prefix.lineStart === lineStart) {
+			({ column, indent } = prefix);
 		} else {
-			const indentation = getListItemIndentation(
-				source,
-				container,
-				containers.slice(0, index),
-				indentations
-			);
-			const carried = { ...cursor };
-
-			skipColumns(line, cursor, indentation);
-
-			// A partial indent belongs to the lazy continuation line. Leave the
-			// cursor after the last complete prefix.
-			if (cursor.column - carried.column !== indentation) {
-				Object.assign(cursor, carried);
-				isComplete = false;
-				break;
-			}
-		}
-	}
-
-	return { ...cursor, isComplete };
-}
-
-/**
- * Measures a list item’s continuation indent after outer container prefixes.
- */
-function getListItemIndentation(
-	source: string,
-	item: AST.Node,
-	containers: ReadonlyArray<AST.Node>,
-	indentations: ListItemIndentations
-): number {
-	const known = indentations.get(item);
-
-	if (known !== undefined) {
-		return known;
-	}
-
-	/* v8 ignore next -- @preserve */
-	const start = item.position?.start.offset ?? 0;
-	const lineStart = source.lastIndexOf('\n', start - 1) + 1;
-	// Later lines follow, so a line break ends the item’s first line.
-	const line = source.slice(lineStart, source.indexOf('\n', start));
-	const contentStart = readPrefixes(
-		source,
-		lineStart,
-		line,
-		containers,
-		indentations
-	).column;
-	const cursor: LineCursor = {
-		column: measureColumns(line.slice(0, start - lineStart)),
-		index: start - lineStart,
-		pending: 0,
-	};
-
-	readListMarker(line, cursor);
-
-	const indentation = cursor.column - contentStart;
-	indentations.set(item, indentation);
-
-	return indentation;
-}
-
-/**
- * Moves past a list marker and its following whitespace. A marker with no
- * content on its line uses one column of indentation. If more than four columns
- * separate the marker from its content, the first belongs to the marker and the
- * rest start indented code.
- */
-function readListMarker(line: string, cursor: LineCursor): void {
-	/* v8 ignore next -- @preserve */
-	const marker =
-		LIST_MARKER_PATTERN.exec(line.slice(cursor.index))?.[0] ?? '';
-	cursor.column += marker.length;
-	cursor.index += marker.length;
-
-	let { column, index } = cursor;
-
-	while (line[index] === ' ' || line[index] === '\t') {
-		column = advance(line[index]!, column);
-		index += 1;
-	}
-
-	const spaces = column - cursor.column;
-
-	// The implied space has no source character for `skipColumns` to consume.
-	if (index === line.length && spaces === 0) {
-		cursor.column += 1;
-		return;
-	}
-
-	skipColumns(line, cursor, index === line.length || spaces > 4 ? 1 : spaces);
-}
-
-/**
- * Reads a block quote marker after up to three columns of indentation,
- * including its optional following space. Leaves the cursor unchanged if the
- * line has no marker there.
- */
-function readQuoteMarker(line: string, cursor: LineCursor): boolean {
-	let column = cursor.column + cursor.pending;
-	let { index } = cursor;
-
-	while (line[index] === ' ' || line[index] === '\t') {
-		column = advance(line[index]!, column);
-		index += 1;
-	}
-
-	if (line[index] !== '>' || column - cursor.column > 3) {
-		return false;
-	}
-
-	cursor.column = column + 1;
-	cursor.index = index + 1;
-	cursor.pending = 0;
-
-	// A tab after the marker may extend beyond its optional space.
-	if (line[cursor.index] === ' ' || line[cursor.index] === '\t') {
-		cursor.pending =
-			advance(line[cursor.index]!, cursor.column) - cursor.column;
-		cursor.index += 1;
-		skipColumns(line, cursor, 1);
-	}
-
-	return true;
-}
-
-/**
- * Consumes up to the requested width in whitespace. Part of a tab can remain
- * for the next read.
- */
-function skipColumns(line: string, cursor: LineCursor, width: number): void {
-	let remaining = width;
-
-	while (remaining > 0) {
-		if (cursor.pending === 0) {
-			if (line[cursor.index] !== ' ' && line[cursor.index] !== '\t') {
-				return;
+			if (indent.column - column < prefix.width) {
+				return { column, indent, hasPrefixes: false };
 			}
 
-			cursor.pending =
-				advance(line[cursor.index]!, cursor.column) - cursor.column;
-			cursor.index += 1;
+			column += prefix.width;
 		}
-
-		const skipped = Math.min(cursor.pending, remaining);
-		cursor.column += skipped;
-		cursor.pending -= skipped;
-		remaining -= skipped;
 	}
+	return { column, indent, hasPrefixes: true };
 }
 
 /**
- * Measures the columns that text covers from the start of a line.
+ * A list marker takes one column of padding on an otherwise blank line or
+ * before indented code. Otherwise it takes the whole following indent.
  */
-function measureColumns(text: string): number {
+function readListMarker(line: string, start: number) {
+	const marker = LIST_MARKER_PATTERN.exec(line.slice(start))?.[0] ?? '';
+	const index = start + marker.length;
 	let column = 0;
 
-	for (const character of text) {
+	for (const character of line.slice(0, index)) {
 		column = advance(character, column);
 	}
 
-	return column;
+	const indent = readIndent(line, index, column);
+	return {
+		indent,
+		column:
+			indent.index === line.length || indent.column - column > 4
+				? column + 1
+				: indent.column,
+	};
 }
 
 /**
- * Returns the column after a character, advancing a tab to the next tab stop.
+ * Measures spaces and tabs starting at the given source column.
+ */
+function readIndent(line: string, start: number, startColumn: number): Indent {
+	let index = start;
+	let column = startColumn;
+
+	while (line[index] === ' ' || line[index] === '\t') {
+		column = advance(line[index]!, column);
+		index++;
+	}
+	return { column, index };
+}
+
+/**
+ * Advances to the next tab stop for a tab and one column otherwise.
  */
 function advance(character: string, column: number): number {
 	return character === '\t'

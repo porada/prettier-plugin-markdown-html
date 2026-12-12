@@ -4,12 +4,19 @@ import type {
 } from '../../decide-regions/index.ts';
 import type { AST, Regions } from '../../types/index.d.ts';
 import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';
+import { walkMarkdown } from '../../markdown-depth/index.ts';
 import {
 	canInterruptParagraph,
 	endsInContinuingBlock,
 	startsGFMOnlyHTMLBlock,
 } from '../../markdown-html-blocks/index.ts';
-import { locateOffset } from '../../read-raw-html/index.ts';
+import {
+	createContainer,
+	isFullReference,
+	listContainerNodes,
+	locateOffset,
+	walkHTML,
+} from '../../read-raw-html/index.ts';
 import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
 
 type InlineHTML = {
@@ -29,14 +36,6 @@ export type RoleSentinels = {
 	markers: ReadonlyMap<AST.Node, string>;
 	paragraphStartSuffix: string;
 };
-
-// These Markdown nodes have blocks as children.
-const CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
-	'blockquote',
-	'list',
-	'listItem',
-	'root',
-]);
 
 // GFM allows vertical tabs and form feeds in table delimiter rows. Prettier’s
 // Markdown parser reads those lines as paragraph text.
@@ -197,7 +196,7 @@ export function locateRoleSentinels(
  */
 export function findChangedRoles(
 	decisions: LayoutDecisions,
-	formattedRoot: AST.Node,
+	{ inlineStarts }: TrialIndex,
 	{
 		offsets,
 		paragraphStarts,
@@ -207,8 +206,7 @@ export function findChangedRoles(
 		'offsets' | 'paragraphStarts' | 'text'
 	>
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
-	const inlineStarts = indexInlineHTML(formattedRoot);
-	const changes = new Map<Regions.Region, LayoutProblem>();
+	const changes = new Map<Regions.Region, AST.Point>();
 	// Reuse each paragraph’s layout details and hard break count across tags.
 	const paragraphs = new Map<AST.Node, PrintedParagraph>();
 	const hardBreaks = new Map<AST.Node, number>();
@@ -238,13 +236,7 @@ export function findChangedRoles(
 						inline.block.position!.end.line ||
 					inline.tag.value !== fragment.node.value))
 		) {
-			changes.set(region, {
-				kind: 'unsafe-layout',
-				/* v8 ignore start -- @preserve */
-				position:
-					locateFragment(decisions, fragment) ?? region.position,
-				/* v8 ignore stop -- @preserve */
-			});
+			changes.set(region, locateFragment(decisions, fragment, region));
 		} else if (
 			fragment.block?.type === 'paragraph' &&
 			(changesParagraph(
@@ -257,14 +249,11 @@ export function findChangedRoles(
 				countHardBreaks(inline.block, hardBreaks) >
 					countHardBreaks(fragment.block, hardBreaks))
 		) {
-			changes.set(region, {
-				kind: 'unsafe-layout',
-				position: region.position,
-			});
+			changes.set(region, region.position);
 		}
 	}
 
-	return [...changes].map(([region, problem]) => ({ region, problem }));
+	return describeChanges(changes);
 }
 
 /**
@@ -303,16 +292,10 @@ function countHardBreaks(
 
 	if (count === undefined) {
 		count = 0;
-		const pending = [paragraph];
 
-		for (const node of pending) {
+		for (const { node } of walkMarkdown(paragraph)) {
 			if (node.type === 'break') {
 				count += 1;
-			}
-
-			// A node can have more children than `push` accepts in one call.
-			for (const child of node.children ?? []) {
-				pending.push(child);
 			}
 		}
 
@@ -343,46 +326,42 @@ function startsAtBoundary(
 	return !/[^\t ]/.test(text.slice(start, printedStart));
 }
 
-/**
- * Maps offsets in the trial print to inline HTML and its Markdown context.
- */
-function indexInlineHTML(
-	node: AST.Node,
-	containers: ReadonlyArray<AST.Node> = [],
-	nodes = new Map<number | undefined, InlineHTML>(),
-	parentBlock = node,
-	isInReferenceLabel = false
-): typeof nodes {
-	const block =
-		node.type === 'heading' ||
-		node.type === 'paragraph' ||
-		node.type === 'tableCell'
-			? node
-			: parentBlock;
+type TrialIndex = {
+	blocks: PrintedBlock[];
+	inlineStarts: Map<number | undefined, InlineHTML>;
+};
 
-	for (const child of node.children ?? []) {
-		if (child.type === 'html' && !CONTAINER_TYPES.has(node.type)) {
-			nodes.set(child.position?.start.offset, {
-				block,
-				containers,
+/**
+ * Indexes block and inline HTML together to share container boundaries.
+ */
+export function indexTrial(root: AST.RootNode): TrialIndex {
+	const blocks: PrintedBlock[] = [];
+	const inlineStarts: TrialIndex['inlineStarts'] = new Map();
+
+	for (const {
+		container,
+		index,
+		inline,
+		isInReferenceLabel,
+		node,
+	} of walkHTML(createContainer(root), 'trial')) {
+		if (inline) {
+			inlineStarts.set(node.position?.start.offset, {
+				block: inline.node,
+				containers: listContainerNodes(container),
 				isInReferenceLabel,
-				tag: child,
+				tag: node,
+			});
+		} else if (node.position) {
+			blocks.push({
+				containers: listSourceContainers(container),
+				index,
+				node,
+				parent: container.node,
 			});
 		}
-
-		indexInlineHTML(
-			child,
-			child.type === 'blockquote' || child.type === 'listItem'
-				? [...containers, child]
-				: containers,
-			nodes,
-			block,
-			isInReferenceLabel ||
-				(child.type === 'linkReference' && !isFullReference(child))
-		);
 	}
-
-	return nodes;
+	return { blocks, inlineStarts };
 }
 
 /**
@@ -485,43 +464,31 @@ function isInLiteralText(
 }
 
 /**
- * Recognizes a reference link with a separate, nonempty label after its text.
- */
-function isFullReference(node: AST.Node): boolean {
-	return (
-		node.type === 'linkReference' &&
-		(node as { referenceType?: unknown }).referenceType === 'full'
-	);
-}
-
-/**
  * Finds accepted regions where a fragment fails to keep its text, container, or
  * boundaries as a single HTML block in the trial print.
  */
 export function findChangedBlocks(
 	decisions: LayoutDecisions,
-	formattedRoot: AST.Node,
+	{ blocks }: TrialIndex,
 	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
-	const blocks = listPrintedBlocks(formattedRoot);
-	const fragments = decisions.checkedFragments.filter(
-		({ isBlock }) => isBlock
-	);
 	const absorbedAfter = new Map<AST.Node, number>();
-	const problems = new Map<Regions.Region, LayoutProblem>();
+	const changes = new Map<Regions.Region, AST.Point>();
 
-	for (const fragment of fragments) {
+	for (const fragment of decisions.checkedFragments) {
+		if (!fragment.isBlock) {
+			continue;
+		}
+
 		const region = decisions.owners.get(fragment)!;
 		const offset = offsets.get(fragment.node);
-		const hasProblem = problems.has(region);
-
-		/* v8 ignore start -- @preserve */
-		const position = locateFragment(decisions, fragment) ?? region.position;
-		/* v8 ignore stop -- @preserve */
 
 		if (offset === undefined) {
-			if (!hasProblem) {
-				problems.set(region, { kind: 'unsafe-layout', position });
+			if (!changes.has(region)) {
+				changes.set(
+					region,
+					locateFragment(decisions, fragment, region)
+				);
 			}
 			continue;
 		}
@@ -573,57 +540,54 @@ export function findChangedBlocks(
 			absorbedAfter.set(last.node, end);
 		}
 
-		if (hasProblem) {
+		if (changes.has(region)) {
 			continue;
 		}
-
-		if (!first || !last) {
-			problems.set(region, { kind: 'unsafe-layout', position });
-			continue;
-		}
-
-		if (first !== last) {
-			problems.set(region, { kind: 'unsafe-layout', position });
-			continue;
-		}
-
-		if (first.containers !== listSourceContainers(fragment.container)) {
-			problems.set(region, { kind: 'unsafe-layout', position });
-			continue;
-		}
-
-		const firstLine = text.slice(0, offset).split('\n').length;
-
-		if (first.node.position!.start.line !== firstLine) {
-			problems.set(region, { kind: 'unsafe-layout', position });
-			continue;
-		}
-
-		const parsedLines = first.node.value!.split('\n');
 
 		if (
-			lines.some(
-				(line, index) =>
-					parsedLines[index]?.trimEnd() !== line.trimEnd()
+			!first ||
+			first !== last ||
+			extendsPastFragment ||
+			!matchesBlock(
+				first,
+				fragment,
+				lines,
+				text.slice(first.node.position!.start.offset, offset)
 			)
 		) {
-			problems.set(region, { kind: 'unsafe-layout', position });
-			continue;
-		}
-
-		const following = first.parent.children![first.index + 1];
-
-		if (
-			extendsPastFragment ||
-			(endsInContinuingBlock(fragment.node.value) &&
-				following?.position?.start.line ===
-					first.node.position!.end.line + 1)
-		) {
-			problems.set(region, { kind: 'unsafe-layout', position });
+			changes.set(region, locateFragment(decisions, fragment, region));
 		}
 	}
 
-	return [...problems].map(([region, problem]) => ({ region, problem }));
+	return describeChanges(changes);
+}
+
+/**
+ * Checks that the fragment starts on the block’s first line and keeps its
+ * container and text. An open block needs a blank line before the next sibling.
+ */
+function matchesBlock(
+	{ containers, index, node, parent }: PrintedBlock,
+	fragment: Regions.Fragment,
+	lines: string[],
+	prefix: string
+): boolean {
+	if (
+		containers !== listSourceContainers(fragment.container) ||
+		prefix.includes('\n')
+	) {
+		return false;
+	}
+
+	const parsed = node.value!.split('\n');
+	const next = parent.children![index + 1];
+	return (
+		lines.every((line, i) => parsed[i]?.trimEnd() === line.trimEnd()) &&
+		!(
+			endsInContinuingBlock(fragment.node.value) &&
+			next?.position?.start.line === node.position!.end.line + 1
+		)
+	);
 }
 
 type PrintedBlock = {
@@ -640,43 +604,14 @@ type PrintedBlock = {
  */
 function locateFragment(
 	decisions: LayoutDecisions,
-	fragment: Regions.Fragment
-): AST.Point | undefined {
+	fragment: Regions.Fragment,
+	region: Regions.Region
+): AST.Point {
 	const offset = fragment.node.position?.start.offset;
 
 	return offset === undefined
-		? /* v8 ignore next -- @preserve */ undefined
+		? /* v8 ignore next -- @preserve */ region.position
 		: locateOffset(decisions.documentRegions.document, offset);
-}
-
-/**
- * Lists the HTML blocks of a reparsed trial print in document order, with their
- * place among their parent’s children and the containers around them.
- */
-function listPrintedBlocks(
-	node: AST.Node,
-	containers = 'root',
-	blocks: PrintedBlock[] = []
-): PrintedBlock[] {
-	for (const [index, child] of (node.children ?? []).entries()) {
-		if (
-			child.type === 'html' &&
-			child.position &&
-			CONTAINER_TYPES.has(node.type)
-		) {
-			blocks.push({ containers, index, node: child, parent: node });
-		}
-
-		listPrintedBlocks(
-			child,
-			child.type === 'blockquote' || child.type === 'listItem'
-				? `${containers}/${child.type}`
-				: containers,
-			blocks
-		);
-	}
-
-	return blocks;
 }
 
 /**
@@ -695,23 +630,28 @@ function listSourceContainers(container: Regions.Container): string {
 export function listUnmarkableRegions(
 	decisions: LayoutDecisions
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
-	const problems = new Map<Regions.Region, LayoutProblem>();
+	const changes = new Map<Regions.Region, AST.Point>();
 
 	for (const fragment of decisions.checkedFragments) {
 		const region = decisions.owners.get(fragment)!;
 
-		if (!problems.has(region)) {
-			problems.set(region, {
-				kind: 'unsafe-layout',
-				/* v8 ignore start -- @preserve */
-				position:
-					locateFragment(decisions, fragment) ?? region.position,
-				/* v8 ignore stop -- @preserve */
-			});
+		if (!changes.has(region)) {
+			changes.set(region, locateFragment(decisions, fragment, region));
 		}
 	}
+	return describeChanges(changes);
+}
 
-	return [...problems].map(([region, problem]) => ({ region, problem }));
+/**
+ * Reports one unsafe layout per region at the recorded source position.
+ */
+function describeChanges(
+	changes: ReadonlyMap<Regions.Region, AST.Point>
+): Array<{ problem: LayoutProblem; region: Regions.Region }> {
+	return [...changes].map(([region, position]) => ({
+		problem: { kind: 'unsafe-layout', position },
+		region,
+	}));
 }
 
 /**

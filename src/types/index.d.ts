@@ -66,7 +66,6 @@ export namespace AST {
 		endsOpenBlocks: boolean;
 		formattedNodes: WeakSet<Node>;
 		ignoredNodes: ReadonlySet<Node>;
-		isListItem: boolean;
 		// In a tight list item, Prettier prints each child on the line after
 		// the previous one, with no blank lines between or after the children.
 		isPrintedTight: boolean;

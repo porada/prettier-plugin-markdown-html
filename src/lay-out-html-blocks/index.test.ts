@@ -27,7 +27,6 @@ function createScope(
 		endsOpenBlocks: true,
 		formattedNodes: new WeakSet(),
 		ignoredNodes: new Set(),
-		isListItem: false,
 		isPrintedTight: false,
 		prefixWidth: 0,
 		...overrides,

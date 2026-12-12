@@ -2,7 +2,7 @@ import type { ParserOptions } from 'prettier';
 import type { TrialPrinter } from '../check-printed-regions/index.ts';
 import type {
 	LayoutDecisions,
-	LayoutRejection,
+	LayoutRejections,
 } from '../decide-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import { printers as markdownPrinters } from 'prettier/plugins/markdown';
@@ -16,13 +16,14 @@ import layOutHTMLBlocks, {
 	formatFragments,
 } from '../lay-out-html-blocks/index.ts';
 import layOutInlineHTML from '../lay-out-inline-html/index.ts';
+import { walkMarkdown } from '../markdown-depth/index.ts';
 import { getLayoutNode, reportUnsafeLayout } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
 type ScopeLayout = Pick<
 	AST.BlockScope,
-	'endsOpenBlocks' | 'isListItem' | 'isPrintedTight' | 'prefixWidth'
-> & { inOrderedList: boolean };
+	'endsOpenBlocks' | 'isPrintedTight' | 'prefixWidth'
+> & { inOrderedList: boolean; markerWidth: number };
 
 type ListScope = { container: AST.ParentNode; scope: AST.BlockScope };
 
@@ -55,29 +56,10 @@ const MAX_LIST_NUMBER = 999_999_999;
 const ROOT_LAYOUT: ScopeLayout = {
 	endsOpenBlocks: true,
 	inOrderedList: false,
-	isListItem: false,
 	isPrintedTight: false,
+	markerWidth: 0,
 	prefixWidth: 0,
 };
-
-/**
- * Identifies regions to reject before retrying Markdown layout.
- */
-class RegionLayoutError extends Error {
-	readonly rejections: ReadonlyArray<{
-		problem: LayoutRejection;
-		region: Regions.Region;
-	}>;
-
-	constructor(cause: unknown, rejections: RegionLayoutError['rejections']) {
-		super(
-			'Formatting would change how Prettier reads the Markdown around this HTML.',
-			{ cause }
-		);
-		this.name = 'RegionLayoutError';
-		this.rejections = rejections;
-	}
-}
 
 /**
  * Formats raw HTML region by region and reports rejected regions as notices.
@@ -94,70 +76,48 @@ export default async function preprocessMarkdown(
 
 	const decisions = await decideRegions(root, options);
 	const formattedNodes = new WeakSet<AST.Node>();
-	const { ignoredNodes } = decisions.documentRegions.document;
-	const snapshots = snapshotNodes(root);
+	const { problems, regions } = decisions;
+	const { fragments, ignoredNodes } = decisions.documentRegions.document;
+	const snapshots = Array.from(walkMarkdown(root), ({ node }) => ({
+		node,
+		properties: { ...node },
+	}));
 	formattedHTMLNodesByRoot.set(root, formattedNodes);
 
 	// Each failed attempt rejects at least one more region.
 	for (;;) {
-		try {
-			const state = {
+		const rejections = await layOutDocument(
+			root,
+			{
 				decisions: prepareLayout(decisions),
 				formattedNodes,
 				ignoredNodes,
 				options,
-			};
-			const listScopes = await layOutDocument(root, state);
+			},
+			print
+		);
 
-			// Without fragments, no role can change.
-			if (
-				print &&
-				decisions.documentRegions.document.fragments.length > 0
-			) {
-				const changes = await checkPrintedRegions(
-					root,
-					state.decisions,
-					options,
-					print,
-					checkListWidths.bind(undefined, state, listScopes)
-				);
-
-				if (changes.length > 0) {
-					throw new RegionLayoutError(undefined, changes);
-				}
-			}
-
+		if (rejections.length === 0) {
 			break;
-		} catch (error: unknown) {
-			const { problems } = decisions;
+		}
 
-			// Only failures tied to a region can be handled by retrying layout.
-			if (!(error instanceof RegionLayoutError)) {
-				throw error;
-			}
+		restoreNodes(snapshots, formattedNodes);
 
-			restoreNodes(snapshots, formattedNodes);
-
-			// Reject the remaining regions if a retry would fail the same way.
-			const isRepeated = error.rejections.every(({ region }) =>
-				problems.has(region)
-			);
-			const rejections = isRepeated
-				? decisions.regions
-						.filter((region) => !problems.has(region))
-						.map((region) => ({
-							region,
-							problem: {
-								...error.rejections[0]!.problem,
-								position: region.position,
-							},
-						}))
-				: error.rejections;
-
-			if (rejections.length === 0) {
+		// Reject any remaining regions if a retry would fail the same way.
+		if (rejections.every(({ region }) => problems.has(region))) {
+			if (problems.size === regions.length) {
 				break;
 			}
 
+			for (const region of regions) {
+				if (!problems.has(region)) {
+					problems.set(region, {
+						...rejections[0]!.problem,
+						position: region.position,
+					});
+				}
+			}
+		} else {
 			for (const { problem, region } of rejections) {
 				problems.set(region, problem);
 			}
@@ -165,11 +125,7 @@ export default async function preprocessMarkdown(
 	}
 
 	// Printing needs the formatted nodes only when HTML was formatted.
-	if (
-		!decisions.documentRegions.document.fragments.some(({ node }) =>
-			formattedNodes.has(node)
-		)
-	) {
+	if (!fragments.some(({ node }) => formattedNodes.has(node))) {
 		formattedHTMLNodesByRoot.delete(root);
 	}
 
@@ -179,20 +135,25 @@ export default async function preprocessMarkdown(
 }
 
 /**
- * Formats the raw HTML of the regions that aren’t rejected.
+ * Lays out accepted blocks and inline tags. When a trial printer is available,
+ * checks the result, including the widths of ordered list items. Returns the
+ * regions to reject before retrying, or an empty array on success.
  */
 async function layOutDocument(
 	root: AST.RootNode,
-	state: ScopeState
-): Promise<ListScope[]> {
+	state: ScopeState,
+	print?: TrialPrinter
+): Promise<LayoutRejections> {
 	const { decisions, formattedNodes, ignoredNodes, options } = state;
 	const { blockFragments, containerAncestors, rejectedNodes } = decisions;
 	const listScopes: ListScope[] = [];
 
-	for (const { container, inOrderedList, ...layout } of listBlockScopes(
-		root,
-		options
-	)) {
+	for (const {
+		container,
+		inOrderedList,
+		markerWidth,
+		...layout
+	} of listBlockScopes(root, options)) {
 		if (!container.children.some((node) => blockFragments.has(node))) {
 			continue;
 		}
@@ -209,15 +170,17 @@ async function layOutDocument(
 		try {
 			await layOutHTMLBlocks(scope, options);
 		} catch (error: unknown) {
-			throw createLayoutError(error, container, decisions);
+			return rejectLayout(error, container, decisions);
+		}
+
+		if (markerWidth) {
+			alignListItemHTML(scope, markerWidth, rejectedNodes);
 		}
 
 		if (inOrderedList) {
 			listScopes.push({ container, scope });
 		}
 	}
-
-	alignListItemHTML(root, { formattedNodes, options, rejectedNodes });
 
 	for (const region of decisions.regions) {
 		if (region.kind !== 'inline' || decisions.rejectedRegions.has(region)) {
@@ -242,11 +205,21 @@ async function layOutDocument(
 		try {
 			await layOutInlineHTML(fragments, layout, options, formattedNodes);
 		} catch (error: unknown) {
-			throw createLayoutError(error, container.node, decisions, region);
+			return rejectLayout(error, container.node, decisions, region);
 		}
 	}
 
-	return listScopes;
+	// Without fragments, no role can change.
+	if (!print || decisions.documentRegions.document.fragments.length === 0) {
+		return [];
+	}
+	return checkPrintedRegions(
+		root,
+		decisions,
+		options,
+		print,
+		checkListWidths.bind(undefined, state, listScopes)
+	);
 }
 
 /**
@@ -268,8 +241,8 @@ function* listBlockScopes(
 		if (child.type === 'blockquote') {
 			yield* listBlockScopes(child, options, {
 				...layout,
-				isListItem: false,
 				isPrintedTight: false,
+				markerWidth: 0,
 				prefixWidth:
 					(index === 0 ? layout.prefixWidth : nestedWidth) + 2,
 			});
@@ -293,11 +266,11 @@ function* listBlockScopes(
 					{
 						endsOpenBlocks: false,
 						inOrderedList,
-						isListItem: true,
 						isPrintedTight: !isPrintedLooseItem(
 							item,
 							child.children[itemIndex + 1]
 						),
+						markerWidth: width,
 						prefixWidth: nestedWidth + width,
 					},
 					Math.min(Math.max(options.tabWidth - width, 0), 3)
@@ -311,7 +284,7 @@ function* listBlockScopes(
 		...layout,
 		container,
 		prefixWidth:
-			layout.isListItem && container.children[0]?.type === 'list'
+			layout.markerWidth && container.children[0]?.type === 'list'
 				? nestedWidth
 				: layout.prefixWidth,
 	};
@@ -326,9 +299,9 @@ async function checkListWidths(
 	listScopes: ListScope[],
 	root: AST.RootNode,
 	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
-): Promise<void> {
+): Promise<LayoutRejections> {
 	if (listScopes.length === 0) {
-		return;
+		return [];
 	}
 
 	const trialOptions = { ...options, originalText: text };
@@ -374,29 +347,24 @@ async function checkListWidths(
 				}
 			}
 		} catch (error: unknown) {
-			const failure = createLayoutError(error, container, decisions);
-
-			for (const rejection of failure.rejections) {
+			for (const rejection of rejectLayout(error, container, decisions)) {
 				rejections.push(rejection);
 			}
 		}
 	}
-
-	if (rejections.length > 0) {
-		throw new RegionLayoutError(undefined, rejections);
-	}
+	return rejections;
 }
 
 /**
- * Builds a layout error for the known node’s region. Without a specific node,
- * the error covers accepted regions in the container and its descendants.
+ * Rejects the affected node’s region. If the error identifies no node, rejects
+ * all accepted regions in the container and its descendants.
  */
-function createLayoutError(
+function rejectLayout(
 	error: unknown,
 	scope: AST.Node,
 	decisions: LayoutDecisions,
 	inlineRegion?: Regions.InlineRegion
-): RegionLayoutError {
+): LayoutRejections {
 	const node = getLayoutNode(error);
 
 	if (node) {
@@ -405,9 +373,7 @@ function createLayoutError(
 		)!;
 		const region = decisions.owners.get(fragment)!;
 		const position = node.position?.start ?? region.position;
-		return new RegionLayoutError(error, [
-			{ region, problem: describeLayoutFailure(error, position) },
-		]);
+		return [{ region, problem: describeLayoutFailure(error, position) }];
 	}
 
 	const regions = new Set(
@@ -419,19 +385,16 @@ function createLayoutError(
 	);
 
 	// An outer region’s rejection already applies to the regions it encloses.
-	return new RegionLayoutError(
-		error,
-		[...regions]
-			.filter(({ parent }) => !parent || !regions.has(parent))
-			.map((region) => ({
-				region,
-				problem: describeLayoutFailure(
-					error,
-					region.position,
-					region === inlineRegion
-				),
-			}))
-	);
+	return [...regions]
+		.filter(({ parent }) => !parent || !regions.has(parent))
+		.map((region) => ({
+			region,
+			problem: describeLayoutFailure(
+				error,
+				region.position,
+				region === inlineRegion
+			),
+		}));
 }
 
 /**
@@ -452,44 +415,20 @@ function isWithin(region: Regions.Region, scope: AST.Node): boolean {
 }
 
 /**
- * Saves each node’s own properties so a failed layout can be retried.
- */
-function snapshotNodes(root: AST.Node): NodeSnapshot[] {
-	const snapshots: NodeSnapshot[] = [];
-	const pending = [root];
-
-	for (const node of pending) {
-		snapshots.push({ node, properties: { ...node } });
-
-		// A node can have more children than `push` accepts in one call.
-		for (const child of node.children ?? []) {
-			pending.push(child);
-		}
-	}
-
-	return snapshots;
-}
-
-/**
  * Preserves a two-child list item’s indentation when its formatted HTML block
  * starts in a different column from the first child.
  */
 function alignListItemHTML(
-	node: AST.Node,
-	layout: Pick<ScopeState, 'formattedNodes' | 'options'> & {
-		rejectedNodes: ReadonlySet<AST.Node>;
-	},
-	parent?: AST.Node,
-	index = 0
+	{ children, formattedNodes }: AST.BlockScope,
+	markerWidth: number,
+	rejectedNodes: ReadonlySet<AST.Node>
 ): void {
-	const children = node.children ?? [];
 	const [first, second] = children;
 
 	if (
-		node.type === 'listItem' &&
 		children.length === 2 &&
 		second?.position &&
-		layout.formattedNodes.has(second) &&
+		formattedNodes.has(second) &&
 		first?.position
 	) {
 		// When the children start in different columns, Prettier omits the list
@@ -497,16 +436,9 @@ function alignListItemHTML(
 		// keeps Prettier’s wrapping.
 		if (
 			first.position.start.column !== second.position.start.column &&
-			containsNode(first, layout.rejectedNodes)
+			containsNode(first, rejectedNodes)
 		) {
-			listItemHTMLIndentation.set(
-				second,
-				getListMarkerWidth(
-					parent as AST.ParentNode,
-					index,
-					layout.options
-				)
-			);
+			listItemHTMLIndentation.set(second, markerWidth);
 		} else {
 			second.position = {
 				...second.position,
@@ -517,26 +449,15 @@ function alignListItemHTML(
 			};
 		}
 	}
-
-	for (const [childIndex, child] of children.entries()) {
-		alignListItemHTML(child, layout, node, childIndex);
-	}
 }
 
 /**
  * Checks whether a node or one of its descendants belongs to the set.
  */
 function containsNode(node: AST.Node, nodes: ReadonlySet<AST.Node>): boolean {
-	const pending = [node];
-
-	for (const candidate of pending) {
+	for (const { node: candidate } of walkMarkdown(node)) {
 		if (nodes.has(candidate)) {
 			return true;
-		}
-
-		// A node can have more children than `push` accepts in one call.
-		for (const child of candidate.children ?? []) {
-			pending.push(child);
 		}
 	}
 

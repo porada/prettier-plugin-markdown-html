@@ -12,17 +12,26 @@ export default function findNodeBeyondDepth(
 	root: AST.Node,
 	maxDepth: number
 ): AST.Node | undefined {
-	const pending: Array<{ depth: number; node: AST.Node }> = [
-		{ depth: 1, node: root },
-	];
-
-	while (pending.length > 0) {
-		const { depth, node } = pending.pop()!;
-
+	for (const { depth, node } of walkMarkdown(root)) {
 		if (depth > maxDepth) {
 			return node;
 		}
+	}
+	return undefined;
+}
 
+/**
+ * Visits a tree in source order without recursing or spreading long child lists.
+ */
+export function* walkMarkdown(
+	root: AST.Node
+): Generator<{ depth: number; node: AST.Node }> {
+	const pending = [{ depth: 1, node: root }];
+
+	while (pending.length > 0) {
+		const entry = pending.pop()!;
+		yield entry;
+		const { depth, node } = entry;
 		const children = node.children ?? [];
 
 		// Push children in reverse to visit them in source order.
@@ -30,6 +39,4 @@ export default function findNodeBeyondDepth(
 			pending.push({ depth: depth + 1, node: children[index]! });
 		}
 	}
-
-	return undefined;
 }
