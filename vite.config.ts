@@ -1,5 +1,5 @@
 import { defineOxlintConfig } from '@standard-config/oxlint';
-import { defineConfig } from 'vite-plus';
+import { defineConfig, parseSync } from 'vite-plus';
 
 export default defineConfig({
 	test: {
@@ -31,11 +31,38 @@ export default defineConfig({
 		},
 	}),
 	pack: {
+		// The bundler groups coverage directives with pure annotations.
+		plugins: [
+			{
+				name: 'omit-coverage-directives',
+				transform: {
+					filter: { code: /v8 ignore/ },
+					handler(code, id, { magicString }) {
+						const { comments } = parseSync(id, code);
+
+						for (const { end, start, value } of comments) {
+							if (value.trimStart().startsWith('v8 ignore ')) {
+								magicString!.remove(start, end);
+							}
+						}
+
+						return { code: magicString };
+					},
+				},
+			},
+		],
 		deps: {
 			neverBundle: true,
 		},
 		entry: 'src/index.ts',
 		failOnWarn: true,
+		outputOptions: {
+			comments: {
+				annotation: true,
+				jsdoc: false,
+				legal: true,
+			},
+		},
 		publint: true,
 	},
 	staged: {
