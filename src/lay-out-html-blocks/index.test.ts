@@ -3,6 +3,7 @@ import type { AST } from '../types/index.d.ts';
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
+import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
 import * as pluginMarkdownHTML from '../index.ts';
 import { getLayoutNode, isFormatterFailure } from '../report-error/index.ts';
 import layOutHTMLBlocks from './index.ts';
@@ -14,20 +15,6 @@ const FORMAT_OPTIONS = {
 	tabWidth: 4,
 } satisfies Options;
 const OPTIONS = { printWidth: 80, tabWidth: 4 } as unknown as ParserOptions;
-
-async function formatWithNotices(
-	input: string
-): Promise<{ notices: unknown[][]; output: string }> {
-	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-
-	try {
-		const output = await format(input, FORMAT_OPTIONS);
-
-		return { notices: [...warn.mock.calls], output };
-	} finally {
-		warn.mockRestore();
-	}
-}
 
 function createScope(
 	children: AST.Node[],
@@ -171,7 +158,7 @@ test('rejects elements that ignored fragments leave open', async () => {
 	const input =
 		'<ul   class="foo">\n\n<!-- prettier-ignore -->\n<li><li>bar\n\n</ul>\n';
 
-	const { notices, output } = await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input, FORMAT_OPTIONS);
 
 	expect(output).toBe(input);
 	expect(notices).toHaveLength(1);
@@ -198,7 +185,7 @@ test('keeps HTML paragraphs open around link reference definitions', async () =>
 test('rejects elements closed across HTML blocks only by Prettier’s supplied tags', async () => {
 	const input = '<ruby>\nfoo\n\n<rp>\n\n<rt>\nbar\n</rt>\n</ruby>\n';
 
-	const { notices, output } = await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input, FORMAT_OPTIONS);
 
 	expect(output).toBe(input);
 	expect(notices).toHaveLength(1);
@@ -288,7 +275,7 @@ test.each([
 test('rejects HTML paragraphs that HTML blocks leave open before footnote definitions', async () => {
 	const input = '<div   id="foo"><p>bar\n\n[^1]: baz\n\n    qux\n\n</div>\n';
 
-	const { notices, output } = await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input, FORMAT_OPTIONS);
 
 	expect(output).toBe(input);
 	expect(notices).toHaveLength(1);
@@ -298,12 +285,12 @@ test('rejects HTML that formatting would leave open before a Markdown ignore dir
 	const input =
 		'<!-- foo --><div><p   >bar</p></div>\n<!-- prettier-ignore -->\n<p   >baz</p>\n';
 
-	const { notices, output } = await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input, FORMAT_OPTIONS);
 
 	expect(output).toBe(input);
 
 	const { notices: secondNotices, output: secondOutput } =
-		await formatWithNotices(output);
+		await formatWithNotices(output, FORMAT_OPTIONS);
 
 	expect(secondOutput).toBe(output);
 
@@ -315,12 +302,12 @@ test('rejects formatting that separates an attribute ignore directive from its t
 	const input =
 		'<pre>foo</pre><!-- prettier-ignore-attribute --><p   class = "bar">baz</p>\n';
 
-	const { notices, output } = await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input, FORMAT_OPTIONS);
 
 	expect(output).toBe(input);
 
 	const { notices: secondNotices, output: secondOutput } =
-		await formatWithNotices(output);
+		await formatWithNotices(output, FORMAT_OPTIONS);
 
 	expect(secondOutput).toBe(output);
 
@@ -332,7 +319,7 @@ test('rejects elements that close in HTML that a Markdown ignore directive prote
 	const input =
 		'<DIV   class="foo">\n\nbar\n\n<!-- prettier-ignore -->\n</DIV>\n';
 
-	const { notices, output } = await formatWithNotices(input);
+	const { notices, output } = await formatWithNotices(input, FORMAT_OPTIONS);
 
 	expect(output).toBe(input);
 	expect(notices).toHaveLength(1);

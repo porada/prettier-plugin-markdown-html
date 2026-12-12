@@ -8,6 +8,7 @@ import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginHTML from 'prettier/plugins/html';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
+import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
 import { listRegions } from '../decide-regions/index.ts';
 import * as pluginMarkdownHTML from '../index.ts';
 import preprocessMarkdown from './index.ts';
@@ -41,24 +42,6 @@ function createFailingHTMLPlugin(
 			},
 		},
 	};
-}
-
-async function formatWithNotices(
-	input: string,
-	plugins: Plugin[]
-): Promise<{ notices: unknown[][]; output: string }> {
-	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-
-	try {
-		const output = await format(input, {
-			parser: 'markdown',
-			plugins: [...plugins, pluginMarkdownHTML],
-		});
-
-		return { notices: [...warn.mock.calls], output };
-	} finally {
-		warn.mockRestore();
-	}
 }
 
 test('processes root nodes only', async () => {
@@ -684,10 +667,12 @@ test('formats inline HTML beside a block that fails its input acceptance check',
 	const plain = await format(input, { parser: 'markdown' });
 	const expectedOutput = plain.replace('<b   >foo</b>', '<b>foo</b>');
 
-	const { notices, output } = await formatWithNotices(input, []);
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+
+	const { notices, output } = await formatWithNotices(input, options);
 
 	expect(output).toBe(expectedOutput);
-	await expect(formatWithNotices(output, [])).resolves.toStrictEqual({
+	await expect(formatWithNotices(output, options)).resolves.toStrictEqual({
 		notices,
 		output,
 	});
@@ -715,7 +700,7 @@ test('rejects the regions of a container whose HTML fails to format only togethe
 
 	const { notices, output } = await formatWithNotices(
 		'<div   >bar</div>\n\n> <div   >\n>\n> baz\n>\n> </div>\n',
-		[plugin]
+		{ parser: 'markdown', plugins: [plugin, pluginMarkdownHTML] }
 	);
 
 	expect(output).toBe(
@@ -790,9 +775,10 @@ test('restores nested HTML regions after their container’s formatter fails', a
 		'<details><x-bad></x-bad>\n\n<div   >foo</div>\n\n</details>\n\n> <p   >bar</p>\n';
 	const expectedOutput = await format(input, { parser: 'markdown' });
 
-	const { notices, output } = await formatWithNotices(input, [
-		createFailingHTMLPlugin(),
-	]);
+	const { notices, output } = await formatWithNotices(input, {
+		parser: 'markdown',
+		plugins: [createFailingHTMLPlugin(), pluginMarkdownHTML],
+	});
 
 	expect(output).toBe(expectedOutput);
 	expect(notices).toHaveLength(2);
@@ -801,9 +787,10 @@ test('restores nested HTML regions after their container’s formatter fails', a
 test('restores a rejected region alongside a region that failed acceptance', async () => {
 	const input = '<div   ><x-bad>foo</x-bad>\n\nbar\n\n</div>\n\n</div>\n';
 
-	const { notices, output } = await formatWithNotices(input, [
-		createFailingHTMLPlugin(),
-	]);
+	const { notices, output } = await formatWithNotices(input, {
+		parser: 'markdown',
+		plugins: [createFailingHTMLPlugin(), pluginMarkdownHTML],
+	});
 
 	expect(output).toBe(input);
 	expect(notices).toHaveLength(2);

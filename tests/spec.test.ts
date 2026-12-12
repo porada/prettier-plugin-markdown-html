@@ -8,7 +8,8 @@ import {
 	test,
 	vi,
 } from 'vite-plus/test';
-import * as pluginMarkdownHTML from './index.ts';
+import * as pluginMarkdownHTML from '../src/index.ts';
+import formatWithNotices from './utilities/format-with-notices.ts';
 
 const SPEC_EXAMPLE_OPTIONS = {
 	parser: 'markdown',
@@ -25,21 +26,6 @@ const WRAPPING_OPTIONS = {
 // Use unformatted tags to tell whether rejection reaches the later HTML.
 const LATER_HTML =
 	'\n\nPara <b   class="x">ok</b>.\n\n<p   class=\'y\'>later</p>\n';
-
-async function formatWithNotices(
-	input: string,
-	options: Options
-): Promise<{ notices: unknown[][]; output: string }> {
-	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-
-	try {
-		const output = await format(input, options);
-
-		return { notices: [...warn.mock.calls], output };
-	} finally {
-		warn.mockRestore();
-	}
-}
 
 describe('Overview', () => {
 	// Check this section’s example from `SPEC.md`.

@@ -18,6 +18,7 @@ import {
 	test,
 	vi,
 } from 'vite-plus/test';
+import formatWithNotices from '../tests/utilities/format-with-notices.ts';
 import * as pluginMarkdownHTML from './index.ts';
 
 test('exposes correct public API', () => {
@@ -45,21 +46,6 @@ test('exposes correct public API', () => {
 		htmlFragmentWhitespaceSensitivity?: Options['htmlWhitespaceSensitivity'];
 	}>();
 });
-
-async function formatWithNotices(
-	input: string,
-	options: Options
-): Promise<{ notices: unknown[][]; output: string }> {
-	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
-
-	try {
-		const output = await format(input, options);
-
-		return { notices: [...warn.mock.calls], output };
-	} finally {
-		warn.mockRestore();
-	}
-}
 
 // Include the root, paragraph, and text node in the requested depth.
 function nestInBlockQuotes(depth: number): string {
