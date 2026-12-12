@@ -1,7 +1,6 @@
-import type { ParserOptions } from 'prettier';
 import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
-import * as pluginHTML from 'prettier/plugins/html';
+import { parseNativeHTML, visitHTML } from '../format-html/index.ts';
 import { isPreformattedOrRawTextTag, isVoidTag } from '../html-tags/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 
@@ -22,7 +21,7 @@ const UNKNOWN_POINT: Regions.Location['position'] = {
 };
 
 // Follow enclosing elements from the innermost source tag outward.
-type ElementPath = { element: Regions.Element; outer: ElementPath } | undefined;
+type ElementPath = { element?: Regions.Element; outer?: ElementPath };
 
 type Span = [start: number, end: number];
 
@@ -81,24 +80,24 @@ export async function matchRawTags(
 	const unpairedClosingTags: Regions.ClosingTag[] = [];
 	// Track elements that can still pair with a later closing tag.
 	const unpairedElements: Regions.Element[] = [];
-	// Once an ancestor’s closing tag ends an element in the same HTML block, no
-	// later closing tag can pair with that element.
-	const closedInBlock = new Set<Regions.Element>();
 	// Keep the elements around the current position in outermost-first order.
 	let openElements: Regions.Element[] = [];
+	// A closing tag for a self-closing element can close a different element in
+	// Prettier’s parse. Record its position in the current block.
+	const selfClosedTagOffsets = new Set<number>();
 	let overflow: Regions.Element | undefined;
 
 	for (const fragment of fragments) {
 		const context = fragment.isBlock
 			? [...ancestors, ...openElements]
 			: ancestors;
-		let hasUnfinishedToken = false;
+		const firstElement = elements.length;
+		selfClosedTagOffsets.clear();
 
 		for (const token of fragment.tokens) {
 			if (token.kind === 'opening-tag') {
 				const parent = openElements.at(-1) ?? ancestors.at(-1);
 				const element: Regions.Element = {
-					closing: undefined,
 					end: 'unclosed',
 					endTag: undefined,
 					name: token.name,
@@ -114,10 +113,15 @@ export async function matchRawTags(
 					openElements.push(element);
 				}
 			} else if (token.kind === 'closing-tag') {
+				// Skip elements closed in their own block by an outer tag.
 				const index = unpairedElements.findLastIndex(
 					(candidate) =>
 						candidate.name === token.name &&
-						!closedInBlock.has(candidate)
+						!(
+							candidate.opening.fragment.isBlock &&
+							candidate.endTag?.fragment ===
+								candidate.opening.fragment
+						)
 				);
 
 				if (index === -1) {
@@ -125,12 +129,16 @@ export async function matchRawTags(
 					continue;
 				}
 
-				const [element] = unpairedElements.splice(index, 1);
-				element!.closing = token;
-				element!.end = 'closing-tag';
-				element!.endTag = token;
+				const element = unpairedElements.splice(index, 1)[0]!;
 
-				const openIndex = openElements.indexOf(element!);
+				if (element.opening.isSelfClosing) {
+					selfClosedTagOffsets.add(token.start);
+				}
+
+				element.end = 'closing-tag';
+				element.endTag = token;
+
+				const openIndex = openElements.indexOf(element);
 
 				// The inner elements end here. Those of the same HTML block
 				// close with the element, as in Prettier’s parse, so a later
@@ -139,17 +147,8 @@ export async function matchRawTags(
 				if (openIndex !== -1) {
 					for (const innerElement of openElements.splice(openIndex)) {
 						innerElement.endTag ??= token;
-
-						if (
-							fragment.isBlock &&
-							innerElement.opening.fragment === fragment
-						) {
-							closedInBlock.add(innerElement);
-						}
 					}
 				}
-			} else if (token.kind === 'opaque' && token.end === undefined) {
-				hasUnfinishedToken = true;
 			}
 		}
 
@@ -159,13 +158,14 @@ export async function matchRawTags(
 
 		// A block that ends inside an opaque construct has no complete reading.
 		if (
-			!hasUnfinishedToken &&
+			fragment.tokens.at(-1)?.end !== undefined &&
 			unpairedElements.at(-1)?.opening.fragment === fragment
 		) {
 			openElements = await readBlockStructure(fragment, {
 				context,
-				elements,
+				elements: elements.slice(firstElement),
 				openElements,
+				selfClosedTagOffsets,
 				unpairedElements,
 			});
 		}
@@ -202,12 +202,14 @@ async function readBlockStructure(
 		context,
 		elements,
 		openElements,
+		selfClosedTagOffsets,
 		unpairedElements,
 	}: {
 		// The elements already open before the block appear outermost first.
 		context: ReadonlyArray<Regions.Element>;
 		elements: ReadonlyArray<Regions.Element>;
-		openElements: ReadonlyArray<Regions.Element>;
+		openElements: Regions.Element[];
+		selfClosedTagOffsets: ReadonlySet<number>;
 		unpairedElements: Regions.Element[];
 	}
 ): Promise<Regions.Element[]> {
@@ -222,20 +224,9 @@ async function readBlockStructure(
 
 	// The block’s HTML follows the context tags.
 	const blockOffset = html.length;
-	// Record where each closing tag paired with a self-closing element occurs
-	// in the HTML passed to the parser.
-	const selfClosedTagOffsets = new Set<number>();
 
 	for (const element of elements) {
-		const { closing, opening } = element;
-
-		if (opening.fragment === fragment) {
-			elementsByOffset.set(blockOffset + opening.start, element);
-		}
-
-		if (opening.isSelfClosing && closing?.fragment === fragment) {
-			selfClosedTagOffsets.add(blockOffset + closing.start);
-		}
+		elementsByOffset.set(blockOffset + element.opening.start, element);
 	}
 
 	html += value;
@@ -244,86 +235,67 @@ async function readBlockStructure(
 	let root: NativeHTMLNode;
 
 	try {
-		root = (await pluginHTML.parsers.html.parse(
-			`${html}${BLOCK_END_MARKER}`,
-			{ parser: 'html' } as ParserOptions
-		)) as NativeHTMLNode;
+		root = await parseNativeHTML(`${html}${BLOCK_END_MARKER}`);
 	} catch {
-		return [...openElements];
+		return openElements;
 	}
 
-	let markerPath: Set<Regions.Element> | undefined;
-	// Track enclosing elements Prettier closes at a descendant’s closing tag
-	// after reading that descendant as self-closing.
-	const closedByTag = new Set<Regions.Element>();
-	// Carry the enclosing source tags with each node so deeply nested HTML can
-	// be visited without recursion.
-	const pending: Array<{ node: NativeHTMLNode; path: ElementPath }> = [
-		{ node: root, path: undefined },
-	];
-
+	// Keep the marker’s ancestors open, along with any element the parser
+	// closed with a self-closing descendant’s end tag.
+	const stillOpen = new Set<Regions.Element>();
+	let foundMarker = false;
 	// Use the nearest enclosing element with a source tag as the parent.
-	while (pending.length > 0) {
-		const { node, path } = pending.pop()!;
-
-		// The root and elements always have children.
-		for (const child of node.children!) {
-			const start = child.sourceSpan.start.offset;
-
-			if (child.kind !== 'element') {
-				continue;
-			}
-
-			if (start === markerOffset) {
-				markerPath = new Set();
-
-				for (let link = path; link; link = link.outer) {
-					markerPath.add(link.element);
-				}
-
-				continue;
-			}
-
-			const element = elementsByOffset.get(start);
-
-			// Each parsed element starts at a source tag or a context tag,
-			// since the scan reads tags as Prettier does.
-			/* v8 ignore next 4 -- @preserve */
-			if (!element) {
-				pending.push({ node: child, path });
-				continue;
-			}
-
-			if (element.opening.fragment === fragment) {
-				element.parent = path?.element;
-
-				if (
-					child.endSourceSpan &&
-					selfClosedTagOffsets.has(child.endSourceSpan.start.offset)
-				) {
-					closedByTag.add(element);
-				}
-			}
-
-			pending.push({ node: child, path: { element, outer: path } });
+	visitHTML<ElementPath>(root, {}, (child, path) => {
+		if (child.kind !== 'element') {
+			return;
 		}
-	}
+
+		const start = child.sourceSpan.start.offset;
+
+		if (start === markerOffset) {
+			foundMarker = true;
+
+			for (let link = path; link.element; link = link.outer!) {
+				stillOpen.add(link.element);
+			}
+			return;
+		}
+
+		const element = elementsByOffset.get(start);
+
+		// Keep the nearest known parent if a parser node has no source tag.
+		/* v8 ignore next 3 -- @preserve */
+		if (!element) {
+			return path;
+		}
+
+		if (element.opening.fragment === fragment) {
+			element.parent = path.element;
+
+			if (
+				child.endSourceSpan &&
+				selfClosedTagOffsets.has(
+					child.endSourceSpan.start.offset - blockOffset
+				)
+			) {
+				// The written closing tag belongs to a self-closing descendant.
+				stillOpen.add(element);
+			}
+		}
+		return { element, outer: path };
+	});
 
 	// Blocks that end inside a tag or another opaque construct go unread, so
 	// the marker follows complete content.
 	/* v8 ignore next 3 -- @preserve */
-	if (!markerPath) {
-		return [...openElements];
+	if (!foundMarker) {
+		return openElements;
 	}
 
-	// Prettier closes self-closing syntax that a browser leaves open, so the
-	// closing tag that Prettier pairs with an enclosing element closes the
-	// self-closing element instead.
 	const isOpen = (element: Regions.Element): boolean =>
 		element.opening.fragment !== fragment ||
 		element.opening.isSelfClosing ||
-		closedByTag.has(element) ||
-		markerPath.has(element);
+		stillOpen.has(element);
 
 	for (let index = unpairedElements.length - 1; index >= 0; index--) {
 		const element = unpairedElements[index]!;

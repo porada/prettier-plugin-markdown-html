@@ -2,7 +2,7 @@ import type { ParserOptions } from 'prettier';
 import type { BlockReading } from '../markdown-html-blocks/index.ts';
 import type { AST } from '../types/index.d.ts';
 import findTagEnd from '../find-tag-end/index.ts';
-import formatHTML from '../format-html/index.ts';
+import createHTMLFormatter from '../format-html/index.ts';
 import {
 	canInterruptParagraph,
 	formsHTMLBlocks,
@@ -277,10 +277,11 @@ async function joinFirstTag(
 	// lines. It prints that value on one line when the tag fits. A line break
 	// that remains belongs to the value, and the block check rejects the tag.
 	if (joined.includes('\n')) {
-		const formatted = await formatHTML(value.slice(0, tagEnd), {
+		const formatHTML = createHTMLFormatter({
 			...options,
 			printWidth: Number.MAX_SAFE_INTEGER,
 		});
+		const formatted = await formatHTML(value.slice(0, tagEnd));
 
 		joined = joinTagLines(formatted.slice(0, findTagEnd(formatted, 0)));
 	}

@@ -1,12 +1,12 @@
 import type { ParserOptions } from 'prettier';
-import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { AST } from '../types/index.d.ts';
-import * as pluginHTML from 'prettier/plugins/html';
 import { HTML_WHITESPACE } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
-import formatHTML, {
+import createHTMLFormatter, {
 	checkFormattedHTML,
+	parseNativeHTML,
 	trimHTMLWhitespace,
+	visitHTML,
 } from '../format-html/index.ts';
 import { isPreformattedOrRawTextTag } from '../html-tags/index.ts';
 import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
@@ -38,6 +38,7 @@ export default function createSkeletonFormatter(
 	scope: AST.BlockScope,
 	options: ParserOptions
 ): (broken: ReadonlySet<AST.HTMLNode>) => Promise<Map<AST.HTMLNode, string>> {
+	const formatHTML = createHTMLFormatter(options);
 	const marker = createMarker(scope);
 	// Use `div` for an enclosing `p` so a Markdown block can’t close it early.
 	const ancestors = scope.ancestors.map((name) =>
@@ -73,7 +74,7 @@ export default function createSkeletonFormatter(
 		return splitFragments(
 			marker,
 			pieces,
-			await formatHTML(`${text}\n${suffix}`, options),
+			await formatHTML(`${text}\n${suffix}`),
 			options
 		);
 	};
@@ -161,27 +162,16 @@ async function findParagraphContent({
 	text,
 }: Skeleton): Promise<Set<AST.Node>> {
 	const content = new Set<AST.Node>();
-	const root = (await pluginHTML.parsers.html.parse(text, {
-		parser: 'html',
-	} as ParserOptions)) as NativeHTMLNode;
+	visitHTML(await parseNativeHTML(text), false, (node, isInParagraph) => {
+		if (isInParagraph && node.kind === 'comment') {
+			const block = blocks.get(node.sourceSpan.start.offset);
 
-	const visit = (node: NativeHTMLNode, isInParagraph: boolean): void => {
-		const block = blocks.get(node.sourceSpan.start.offset);
-
-		if (isInParagraph && node.kind === 'comment' && block) {
-			content.add(block);
+			if (block) {
+				content.add(block);
+			}
 		}
-
-		for (const child of node.children ?? []) {
-			visit(
-				child,
-				isInParagraph || (node.kind === 'element' && node.name === 'p')
-			);
-		}
-	};
-
-	visit(root, false);
-
+		return isInParagraph || (node.kind === 'element' && node.name === 'p');
+	});
 	return content;
 }
 

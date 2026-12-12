@@ -1,7 +1,7 @@
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { assert, expect, test, vi } from 'vite-plus/test';
-import formatHTML, {
+import createHTMLFormatter, {
 	checkFormattedHTML,
 	trimHTMLWhitespace,
 	usesNativeHTML,
@@ -20,7 +20,7 @@ vi.mock(import('prettier'), async (importActual) => {
 });
 
 test('formats HTML', async () => {
-	const output = await formatHTML('foo');
+	const output = await createHTMLFormatter()('foo');
 
 	expect(output).toBe('foo');
 	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
@@ -32,12 +32,13 @@ test('formats HTML', async () => {
 });
 
 test('overrides line endings, appends plugins, and omits parser options', async () => {
-	const output = await formatHTML('foo', {
+	const formatHTML = createHTMLFormatter({
 		checkIgnorePragma: true,
 		endOfLine: 'crlf',
 		plugins: ['prettier-plugin-bar'],
 		printer: vi.fn(),
 	});
+	const output = await formatHTML('foo');
 
 	expect(output).toBe('foo');
 	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
@@ -49,7 +50,8 @@ test('overrides line endings, appends plugins, and omits parser options', async 
 });
 
 test('passes the Markdown file path', async () => {
-	const output = await formatHTML('foo', { filepath: 'foo/bar.md' });
+	const formatHTML = createHTMLFormatter({ filepath: 'foo/bar.md' });
+	const output = await formatHTML('foo');
 
 	expect(output).toBe('foo');
 	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
@@ -61,7 +63,8 @@ test('passes the Markdown file path', async () => {
 });
 
 test('removes HTML extensions from file paths', async () => {
-	const output = await formatHTML('foo', { filepath: 'foo/bar.htm.html' });
+	const formatHTML = createHTMLFormatter({ filepath: 'foo/bar.htm.html' });
+	const output = await formatHTML('foo');
 
 	expect(output).toBe('foo');
 	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
@@ -73,7 +76,7 @@ test('removes HTML extensions from file paths', async () => {
 });
 
 test('keeps non-ASCII whitespace at the ends of formatted HTML', async () => {
-	const output = await formatHTML('\t\n\f\r  foo　\t\n\f\r ');
+	const output = await createHTMLFormatter()('\t\n\f\r  foo　\t\n\f\r ');
 
 	expect(output).toBe(' foo　');
 });

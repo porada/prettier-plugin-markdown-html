@@ -17,24 +17,55 @@ export type NativeHTMLNode = {
 };
 
 /**
- * Formats HTML with fragment options overriding their Prettier counterparts.
+ * Parses raw HTML with Prettier’s own parser for structural checks.
  */
-export default async function formatHTML(
-	text: string,
-	options?: Options | ParserOptions,
-	position?: AST.Point
-): Promise<string> {
+export async function parseNativeHTML(text: string): Promise<NativeHTMLNode> {
+	return (await pluginHTML.parsers.html.parse(text, {
+		parser: 'html',
+	} as ParserOptions)) as NativeHTMLNode;
+}
+
+/**
+ * Visits the root’s descendants iteratively to avoid stack overflow in deeply
+ * nested HTML. The callback returns the context for the node’s children or
+ * `undefined` to skip them.
+ */
+export function visitHTML<T>(
+	root: NativeHTMLNode,
+	initial: T,
+	visit: (node: NativeHTMLNode, context: T) => T | undefined
+): void {
+	const pending = [{ node: root, context: initial }];
+
+	while (pending.length > 0) {
+		const { context, node } = pending.pop()!;
+
+		for (const child of node.children!) {
+			const nested = visit(child, context);
+
+			if (child.children && nested !== undefined) {
+				pending.push({ node: child, context: nested });
+			}
+		}
+	}
+}
+
+/**
+ * Prepares the HTML options once for fragments that share a layout.
+ */
+export default function createHTMLFormatter(
+	options?: Options | ParserOptions
+): (text: string, position?: AST.Point) => Promise<string> {
 	const htmlOptions = getHTMLOptions(options);
 
-	try {
-		const formatted = await prettier.format(text, htmlOptions);
-		return trimHTMLWhitespace(formatted);
-	} catch (error: unknown) {
-		reportFormatterFailure({
-			cause: error,
-			position,
-		});
-	}
+	return async (text, position) => {
+		try {
+			const formatted = await prettier.format(text, htmlOptions);
+			return trimHTMLWhitespace(formatted);
+		} catch (error: unknown) {
+			reportFormatterFailure({ cause: error, position });
+		}
+	};
 }
 
 /**

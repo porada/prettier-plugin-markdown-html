@@ -1,6 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import type { AST } from '../types/index.d.ts';
-import formatHTML, { usesNativeHTML } from '../format-html/index.ts';
+import createHTMLFormatter, { usesNativeHTML } from '../format-html/index.ts';
 import { isVoidTag } from '../html-tags/index.ts';
 import { startsHTMLBlock } from '../markdown-html-blocks/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
@@ -18,17 +18,11 @@ export default async function layOutInlineHTML(
 	options: ParserOptions,
 	formattedNodes: WeakSet<AST.Node>
 ): Promise<void> {
-	const closingTags = new Map<string, string>();
-	const singleLineOptions = getSingleLineOptions(options);
+	const formatTag = createTagFormatter(options);
 
 	for (const fragment of fragments) {
 		const { blockType, node } = fragment;
-		const formatted = await formatTag(
-			fragment,
-			node.value,
-			singleLineOptions,
-			closingTags
-		);
+		const formatted = await formatTag(node);
 
 		if (formatted !== undefined) {
 			if (
@@ -59,96 +53,63 @@ export default async function layOutInlineHTML(
 }
 
 /**
- * Formats an opening or closing tag. Returns `undefined` for other HTML tokens,
- * which keep their source text.
+ * Formats tags on one line unless an attribute contains a significant line
+ * break. Reuses closing tags only with Prettier’s own parser and printer.
  */
-async function formatTag(
-	fragment: AST.Fragment,
-	html: string,
-	options: ParserOptions,
-	closingTags: Map<string, string>
-): Promise<string | undefined> {
-	const position = fragment.node.position?.start;
-	const closingTagName = CLOSING_TAG_PATTERN.exec(html)?.[1];
-
-	if (closingTagName) {
-		return formatClosingTag(closingTagName, options, position, closingTags);
-	}
-
-	const tagName = OPENING_TAG_PATTERN.exec(html)?.[1];
-
-	if (!tagName) {
-		return undefined;
-	}
-
-	if (!canHaveContent(tagName, html)) {
-		return formatHTML(html, options, position);
-	}
-
-	// An explicit closing tag lets Prettier format a complete element. The
-	// closing tag check ignores case because Prettier may lowercase tag names.
-	// Only the opening tag is kept.
-	const closingTag = `</${tagName}>`;
-	const formatted = await formatHTML(
-		`${html}${closingTag}`,
-		options,
-		position
-	);
-
-	return formatted.toLowerCase().endsWith(closingTag.toLowerCase())
-		? formatted.slice(0, -closingTag.length).trimEnd()
-		: /* v8 ignore next -- @preserve */ undefined;
-}
-
-/**
- * Checks whether the tag is neither void nor self-closing.
- */
-function canHaveContent(tagName: string, html: string): boolean {
-	return !isVoidTag(tagName) && !html.endsWith('/>');
-}
-
-/**
- * Uses an empty element to get Prettier’s spelling of a closing tag.
- */
-async function formatClosingTag(
-	tagName: string,
-	options: ParserOptions,
-	position: AST.Point | undefined,
-	closingTags: Map<string, string>
-): Promise<string> {
-	const cached = closingTags.get(tagName);
-
-	if (cached !== undefined) {
-		return cached;
-	}
-
-	const formatted = await formatHTML(
-		`<${tagName}></${tagName}>`,
-		options,
-		position
-	);
-	const closingTag = formatted.slice(formatted.lastIndexOf('</')).trimEnd();
-
-	if (usesNativeHTML(options)) {
-		closingTags.set(tagName, closingTag);
-	}
-
-	return closingTag;
-}
-
-/**
- * Overrides HTML layout controls that can split a tag. An attribute value can
- * still contain a significant line break.
- */
-function getSingleLineOptions(options: ParserOptions): ParserOptions {
-	return {
+function createTagFormatter(options: ParserOptions) {
+	const closingTags = new Map<string, string>();
+	const formatHTML = createHTMLFormatter({
 		...options,
-		bracketSameLine: true,
 		htmlFragmentBracketSameLine: true,
 		htmlFragmentPrintWidth: Number.POSITIVE_INFINITY,
 		htmlFragmentSingleAttributePerLine: false,
-		printWidth: Number.POSITIVE_INFINITY,
-		singleAttributePerLine: false,
+	});
+
+	return async ({
+		position,
+		value,
+	}: AST.HTMLNode): Promise<string | undefined> => {
+		const closing = CLOSING_TAG_PATTERN.exec(value)?.[1];
+
+		if (closing) {
+			const cached = closingTags.get(closing);
+
+			if (cached !== undefined) {
+				return cached;
+			}
+
+			// Use an empty element to get Prettier’s spelling of a closing tag.
+			const formatted = await formatHTML(
+				`<${closing}></${closing}>`,
+				position?.start
+			);
+			const tag = formatted.slice(formatted.lastIndexOf('</')).trimEnd();
+
+			if (usesNativeHTML(options)) {
+				closingTags.set(closing, tag);
+			}
+
+			return tag;
+		}
+
+		const name = OPENING_TAG_PATTERN.exec(value)?.[1];
+
+		if (!name) {
+			return undefined;
+		}
+
+		if (isVoidTag(name) || value.endsWith('/>')) {
+			return formatHTML(value, position?.start);
+		}
+
+		// Supply a complete element but keep only its opening tag. Prettier
+		// can lowercase tag names.
+		const closingTag = `</${name}>`;
+		const formatted = await formatHTML(value + closingTag, position?.start);
+
+		return formatted.toLowerCase().endsWith(closingTag.toLowerCase())
+			? formatted.slice(0, -closingTag.length).trimEnd()
+			: /* v8 ignore next -- @preserve */ undefined;
 	};
 }
 
@@ -176,11 +137,11 @@ async function keepLeadingTagInParagraph(
 	const tagName = OPENING_TAG_PATTERN.exec(node.value)?.[1];
 
 	if (separator === undefined && tagName && isVoidTag(tagName)) {
-		const broken = await formatHTML(
-			node.value,
-			getBrokenTagOptions(options),
-			node.position?.start
-		);
+		const formatHTML = createHTMLFormatter({
+			...options,
+			htmlFragmentSingleAttributePerLine: true,
+		});
+		const broken = await formatHTML(node.value, node.position?.start);
 
 		// A single-line tag here would start an HTML block.
 		if (broken.includes('\n')) {
@@ -191,18 +152,6 @@ async function keepLeadingTagInParagraph(
 	}
 
 	reportUnsafeLayout(node);
-}
-
-/**
- * Requests one attribute per line and keeps the remaining HTML options.
- * Prettier splits tags with multiple attributes even if they fit on one line.
- */
-function getBrokenTagOptions(options: ParserOptions): ParserOptions {
-	return {
-		...options,
-		htmlFragmentSingleAttributePerLine: true,
-		singleAttributePerLine: true,
-	};
 }
 
 /**

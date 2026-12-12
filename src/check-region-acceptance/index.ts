@@ -1,8 +1,7 @@
-import type { ParserOptions } from 'prettier';
 import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
-import * as pluginHTML from 'prettier/plugins/html';
 import { findEndFragment } from '../find-document-regions/index.ts';
+import { parseNativeHTML, visitHTML } from '../format-html/index.ts';
 import {
 	findForeignTagPosition,
 	isPreformattedOrRawTextTag,
@@ -96,16 +95,40 @@ async function findProblem(
 		return { kind: 'input', position };
 	}
 
-	const parsed = await parseRegion(region, documentRegions, problems);
-	const problemsInHTML =
-		'problem' in parsed
-			? [parsed.problem]
-			: findRangeCommentProblems(
-					region,
-					parsed,
-					documentRegions.document
-				);
-	return [...findTagProblems(region), ...problemsInHTML].toSorted(
+	const { document } = documentRegions;
+	const issues = findTagProblems(region);
+	const regionHTML = renderRegionHTML(
+		region,
+		(nested) => !problems.has(nested)
+	);
+
+	let root: NativeHTMLNode | undefined;
+
+	try {
+		root = await parseNativeHTML(regionHTML.html);
+	} catch (error: unknown) {
+		const parseError = error as ParseError;
+
+		// Read the stack trace before retaining the error for the notice so V8
+		// can release the parser’s partial tree.
+		/* oxlint-disable-next-line no-unused-expressions */
+		parseError.stack;
+
+		const start = parseError.loc?.start;
+
+		issues.push({
+			cause: error,
+			kind: 'unformattable',
+			position:
+				(start && locateHTMLOffset(regionHTML, start, document)) ??
+				region.position,
+		});
+	}
+
+	if (root) {
+		findRangeCommentProblems(region, regionHTML, root, document, issues);
+	}
+	return issues.toSorted(
 		(a, b) => a.position.offset! - b.position.offset!
 	)[0];
 }
@@ -119,16 +142,39 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	// Skip unclosed ancestors when an unfinished construct or an open raw text
 	// or preformatted element could hide their closing tags.
 	const aroundOpenContent = new Set<Regions.Element>();
-	const unfinishedOffsets = region.fragments
-		.filter(({ isBlock }) => isBlock)
-		.flatMap(({ tokens }) => tokens)
-		.filter(
-			(token) =>
-				token.kind === 'opaque' &&
-				token.end === undefined &&
-				token.construct !== 'raw-text'
-		)
-		.map(({ position }) => position.offset!);
+	let lastUnfinishedOffset = -1;
+
+	for (const fragment of region.fragments) {
+		if (
+			fragment.block?.type === 'tableCell' &&
+			fragment.node.value.includes(String.raw`\|`)
+		) {
+			problems.push({
+				kind: 'input',
+				position:
+					fragment.tokens[0]?.position ??
+					fragment.node.position?.start ??
+					region.position,
+			});
+		}
+
+		for (const token of fragment.tokens) {
+			if (token.kind !== 'opaque' || token.construct === 'raw-text') {
+				continue;
+			}
+
+			if (token.end === undefined && fragment.isBlock) {
+				lastUnfinishedOffset = Math.max(
+					lastUnfinishedOffset,
+					token.position.offset!
+				);
+			}
+
+			if (token.end === undefined || token.construct !== 'comment') {
+				problems.push({ kind: 'input', position: token.position });
+			}
+		}
+	}
 
 	for (const element of region.elements) {
 		if (
@@ -143,15 +189,6 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 				aroundOpenContent.add(current);
 			}
 		}
-
-		if (
-			element.end === 'unclosed' &&
-			unfinishedOffsets.some(
-				(offset) => element.opening.position.offset! < offset
-			)
-		) {
-			aroundOpenContent.add(element);
-		}
 	}
 
 	for (const element of region.elements) {
@@ -160,7 +197,9 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 		// Inline tags must pair by name. An enclosing element’s closing tag can
 		// end an inner element only in the block where it opened.
 		const unmatched =
-			(end === 'unclosed' && !aroundOpenContent.has(element)) ||
+			(end === 'unclosed' &&
+				opening.position.offset! >= lastUnfinishedOffset &&
+				!aroundOpenContent.has(element)) ||
 			(end === 'enclosing' &&
 				(region.kind === 'inline' ||
 					endTag!.fragment !== opening.fragment));
@@ -180,38 +219,6 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 		problems.push({ kind: 'input', position: tag.position });
 	}
 
-	for (const fragment of region.fragments) {
-		if (
-			fragment.block?.type === 'tableCell' &&
-			fragment.node.value.includes(String.raw`\|`)
-		) {
-			problems.push({
-				kind: 'input',
-				position:
-					fragment.tokens[0]?.position ??
-					fragment.node.position?.start ??
-					region.position,
-			});
-		}
-
-		for (const token of fragment.tokens) {
-			if (token.kind !== 'opaque') {
-				continue;
-			}
-
-			if (
-				token.construct === 'cdata' ||
-				token.construct === 'declaration' ||
-				token.construct === 'processing-instruction' ||
-				(token.end === undefined &&
-					(token.construct === 'comment' ||
-						token.construct === 'incomplete-tag'))
-			) {
-				problems.push({ kind: 'input', position: token.position });
-			}
-		}
-	}
-
 	return problems;
 }
 
@@ -221,110 +228,52 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
  */
 function findRangeCommentProblems(
 	region: Regions.Region,
-	{ regionHTML, root }: { regionHTML: RegionHTML; root: NativeHTMLNode },
-	document: Regions.Document
-): Regions.Problem[] {
-	const problems: Regions.Problem[] = [];
-
+	regionHTML: RegionHTML,
+	root: NativeHTMLNode,
+	document: Regions.Document,
+	problems: Regions.Problem[]
+): void {
 	if (
 		!region.fragments.some(({ node }) =>
 			node.value.includes('prettier-ignore')
 		)
 	) {
-		return problems;
+		return;
 	}
 
-	const visit = (
-		node: NativeHTMLNode,
-		// Each entry identifies the fragment where an enclosing element opened.
-		// An undefined entry marks an element already open around the region.
-		openedIn: ReadonlyArray<Regions.Fragment | undefined>
-	): void => {
-		for (const child of node.children!) {
-			const { end, start } = child.sourceSpan;
-			const segment = regionHTML.segments.find(
-				(candidate) =>
-					candidate.start <= start.offset &&
-					start.offset < candidate.start + candidate.length
-			);
+	// Only the immediate parent needs checking. If it starts in an earlier
+	// fragment, so do all its ancestors.
+	visitHTML(root, -1, (child, parentStart) => {
+		const { end, start } = child.sourceSpan;
 
-			if (child.kind === 'comment') {
-				const { fragment } = segment!;
+		if (
+			child.kind === 'comment' &&
+			IGNORE_COMMENT_PATTERN.exec(
+				regionHTML.html.slice(start.offset, end.offset)
+			)?.[1] !== undefined
+		) {
+			const segment = regionHTML.segments.findLast(
+				(candidate) => candidate.start <= start.offset
+			)!;
+			const { fragment } = segment;
 
-				// Accepted child regions check their own comments.
-				if (
-					region.fragments.includes(fragment) &&
-					!IGNORE_COMMENT_PATTERN.test(fragment.node.value) &&
-					IGNORE_COMMENT_PATTERN.exec(
-						regionHTML.html.slice(start.offset, end.offset)
-					)?.[1] !== undefined &&
-					(!openedIn.includes(fragment) ||
-						endsAtEndCondition(readHTMLBlockText(fragment.node)))
-				) {
-					problems.push({
-						kind: 'input',
-						position: locateFragmentOffset(
-							document,
-							fragment,
-							start.offset - segment!.start
-						),
-					});
-				}
-			}
-
-			if (child.children) {
-				visit(child, [...openedIn, segment?.fragment]);
+			// Accepted child regions check their own comments.
+			if (
+				region.fragments.includes(fragment) &&
+				!IGNORE_COMMENT_PATTERN.test(fragment.node.value) &&
+				(parentStart < segment.start ||
+					endsAtEndCondition(readHTMLBlockText(fragment.node)))
+			) {
+				problems.push({
+					kind: 'input',
+					position: locateFragmentOffset(
+						document,
+						fragment,
+						start.offset - segment.start
+					),
+				});
 			}
 		}
-	};
-
-	visit(root, []);
-
-	return problems;
-}
-
-/**
- * Parses the region’s HTML inside its open ancestors and describes any error
- * from Prettier’s HTML parser.
- */
-async function parseRegion(
-	region: Regions.Region,
-	{ document }: Regions.DocumentRegions,
-	problems: ReadonlyMap<Regions.Region, unknown>
-): Promise<
-	| { problem: Regions.Problem }
-	| { regionHTML: RegionHTML; root: NativeHTMLNode }
-> {
-	const regionHTML = renderRegionHTML(
-		region,
-		(nested) => !problems.has(nested)
-	);
-
-	try {
-		return {
-			regionHTML,
-			root: (await pluginHTML.parsers.html.parse(regionHTML.html, {
-				parser: 'html',
-			} as ParserOptions)) as NativeHTMLNode,
-		};
-	} catch (error: unknown) {
-		const parseError = error as ParseError;
-
-		// Read the stack trace before retaining the error for the notice so V8
-		// can release the parser’s partial tree.
-		/* oxlint-disable-next-line no-unused-expressions */
-		parseError.stack;
-
-		const start = parseError.loc?.start;
-
-		return {
-			problem: {
-				cause: error,
-				kind: 'unformattable',
-				position:
-					(start && locateHTMLOffset(regionHTML, start, document)) ??
-					region.position,
-			},
-		};
-	}
+		return start.offset;
+	});
 }

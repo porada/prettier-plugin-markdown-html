@@ -182,7 +182,6 @@ export namespace Regions {
 	};
 
 	export type Element = {
-		closing: ClosingTag | undefined;
 		// An element can end at its own closing tag, an enclosing element’s
 		// closing tag, or a later tag that Prettier reads as closing it within
 		// the same HTML block. Only void elements end at their opening tag.
