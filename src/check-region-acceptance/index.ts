@@ -4,9 +4,8 @@ import type { Regions } from '../types/index.d.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import { findEndFragment } from '../find-document-regions/index.ts';
 import {
-	findForeignTag,
-	isPreformattedTag,
-	isRawTextTag,
+	findForeignTagPosition,
+	isPreformattedOrRawTextTag,
 } from '../html-tags/index.ts';
 import { endsAtEndCondition } from '../markdown-html-blocks/index.ts';
 import {
@@ -26,93 +25,89 @@ type ParseError = Error & {
 type RegionHTML = ReturnType<typeof renderRegionHTML>;
 
 /**
- * Applies the plugin’s rejection rules to each region, parsing its HTML with
- * Prettier when needed. Accepted regions can still fail during formatting.
+ * Lists every region in source order, each before the regions nested in it.
  */
-export default async function checkRegionAcceptance(
+export function listRegions(
 	documentRegions: Regions.DocumentRegions
-): Promise<Map<Regions.Region, Regions.Verdict>> {
-	const verdicts = new Map<Regions.Region, Regions.Verdict>();
-	// Regions can nest thousands deep. Use an explicit stack to decide nested
-	// regions before their parents.
-	const pending = documentRegions.regions
-		.toReversed()
-		.map((region) => ({ isExpanded: false, region }));
+): Regions.Region[] {
+	const regions: Regions.Region[] = [];
+	const pending = documentRegions.regions.toReversed();
 
-	for (let entry = pending.pop(); entry; entry = pending.pop()) {
-		const { isExpanded, region } = entry;
-
-		if (isExpanded) {
-			await decideRegion(region, documentRegions, verdicts);
-			continue;
-		}
-
-		pending.push({ isExpanded: true, region });
+	for (let region = pending.pop(); region; region = pending.pop()) {
+		regions.push(region);
 
 		for (const nested of region.regions.toReversed()) {
-			pending.push({ isExpanded: false, region: nested });
+			pending.push(nested);
 		}
 	}
 
-	return verdicts;
+	return regions;
 }
 
 /**
- * Evaluates a region using the verdicts already recorded for its children.
+ * A region’s HTML includes accepted child blocks. Walking the source list
+ * backwards decides every child before its parent without recursive calls.
  */
-async function decideRegion(
+export default async function checkRegionAcceptance(
+	documentRegions: Regions.DocumentRegions
+): Promise<{
+	problems: Map<Regions.Region, Regions.Problem | Regions.Suppression>;
+	regions: Regions.Region[];
+}> {
+	const regions = listRegions(documentRegions);
+	const problems = new Map<
+		Regions.Region,
+		Regions.Problem | Regions.Suppression
+	>();
+
+	for (let index = regions.length - 1; index >= 0; index--) {
+		const region = regions[index]!;
+		const problem = await findProblem(region, documentRegions, problems);
+
+		if (problem) {
+			problems.set(region, problem);
+		}
+	}
+	return { problems, regions };
+}
+
+/**
+ * Finds the first input problem after applying ignore and limit rules.
+ */
+async function findProblem(
 	region: Regions.Region,
 	documentRegions: Regions.DocumentRegions,
-	verdicts: Map<Regions.Region, Regions.Verdict>
-): Promise<void> {
+	problems: ReadonlyMap<Regions.Region, unknown>
+): Promise<Regions.Problem | Regions.Suppression | undefined> {
 	if (findEmbeddedIgnore(region)) {
-		verdicts.set(region, {
-			isAccepted: false,
-			problem: { kind: 'embedded-ignore' },
-		});
-		return;
+		return { kind: 'embedded-ignore' };
 	}
 
 	if (region.kind === 'block' && region.overflow) {
-		verdicts.set(region, {
-			isAccepted: false,
-			problem: {
-				kind: 'open-elements',
-				position: region.overflow.opening.position,
-			},
-		});
-		return;
+		return {
+			kind: 'open-elements',
+			position: region.overflow.opening.position,
+		};
 	}
 
-	const foreign = findForeignTag(region);
+	const position = findForeignTagPosition(region);
 
-	if (foreign) {
-		verdicts.set(region, {
-			isAccepted: false,
-			problem: {
-				kind: 'input',
-				position: foreign.position,
-			},
-		});
-		return;
+	if (position) {
+		return { kind: 'input', position };
 	}
 
-	const parsed = await parseRegion(region, documentRegions, verdicts);
-	const [problem] = [
-		...findTagProblems(region),
-		...('problem' in parsed
+	const parsed = await parseRegion(region, documentRegions, problems);
+	const problemsInHTML =
+		'problem' in parsed
 			? [parsed.problem]
 			: findRangeCommentProblems(
 					region,
 					parsed,
 					documentRegions.document
-				)),
-	].toSorted((a, b) => a.position.offset! - b.position.offset!);
-
-	verdicts.set(
-		region,
-		problem ? { isAccepted: false, problem } : { isAccepted: true }
-	);
+				);
+	return [...findTagProblems(region), ...problemsInHTML].toSorted(
+		(a, b) => a.position.offset! - b.position.offset!
+	)[0];
 }
 
 /**
@@ -138,7 +133,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	for (const element of region.elements) {
 		if (
 			element.end === 'unclosed' &&
-			(isPreformattedTag(element.name) || isRawTextTag(element.name))
+			isPreformattedOrRawTextTag(element.name)
 		) {
 			for (
 				let current = element.parent;
@@ -161,37 +156,23 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 
 	for (const element of region.elements) {
 		const { end, endTag, opening } = element;
-		const { position } = opening;
-
-		// Self-closing syntax leaves an HTML element open where Prettier closes
-		// it, so the two can pair a later closing tag differently.
-		if (opening.isSelfClosing && end !== 'opening-tag') {
-			problems.push({ kind: 'input', position });
-		}
-
-		// An element left open at the end of its HTML block needs its own
-		// closing tag in a later block, so an enclosing element’s closing tag
-		// can end it only within its block. Inline tags pair by name alone.
-		if (
+		const endFragment = findEndFragment(element);
+		// Inline tags must pair by name. An enclosing element’s closing tag can
+		// end an inner element only in the block where it opened.
+		const unmatched =
 			(end === 'unclosed' && !aroundOpenContent.has(element)) ||
 			(end === 'enclosing' &&
 				(region.kind === 'inline' ||
-					endTag!.fragment !== opening.fragment))
-		) {
-			problems.push({ kind: 'input', position });
-		}
-
-		const endFragment = findEndFragment(element);
+					endTag!.fragment !== opening.fragment));
 
 		if (
-			(isPreformattedTag(element.name) || isRawTextTag(element.name)) &&
-			endFragment !== opening.fragment
+			unmatched ||
+			(opening.isSelfClosing && end !== 'opening-tag') ||
+			(isPreformattedOrRawTextTag(element.name) &&
+				endFragment !== opening.fragment) ||
+			opening.fragment.protection !== endFragment?.protection
 		) {
-			problems.push({ kind: 'input', position });
-		}
-
-		if (opening.fragment.protection !== endFragment?.protection) {
-			problems.push({ kind: 'input', position });
+			problems.push({ kind: 'input', position: opening.position });
 		}
 	}
 
@@ -309,14 +290,14 @@ function findRangeCommentProblems(
 async function parseRegion(
 	region: Regions.Region,
 	{ document }: Regions.DocumentRegions,
-	verdicts: ReadonlyMap<Regions.Region, Regions.Verdict>
+	problems: ReadonlyMap<Regions.Region, unknown>
 ): Promise<
 	| { problem: Regions.Problem }
 	| { regionHTML: RegionHTML; root: NativeHTMLNode }
 > {
 	const regionHTML = renderRegionHTML(
 		region,
-		(nested) => verdicts.get(nested)!.isAccepted
+		(nested) => !problems.has(nested)
 	);
 
 	try {
@@ -329,7 +310,7 @@ async function parseRegion(
 	} catch (error: unknown) {
 		const parseError = error as ParseError;
 
-		// Read the stack trace before retaining the error in the verdict so V8
+		// Read the stack trace before retaining the error for the notice so V8
 		// can release the parser’s partial tree.
 		/* oxlint-disable-next-line no-unused-expressions */
 		parseError.stack;

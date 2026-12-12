@@ -38,7 +38,6 @@ test('exposes valid types', () => {
 	expectTypeOf<Regions.Region>().toBeObject();
 	expectTypeOf<Regions.Suppression>().toBeObject();
 	expectTypeOf<Regions.Token>().toBeObject();
-	expectTypeOf<Regions.Verdict>().toBeObject();
 });
 
 test('extends Prettier’s `Options`', () => {

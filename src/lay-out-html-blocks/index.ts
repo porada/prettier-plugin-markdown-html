@@ -27,12 +27,11 @@ import createSkeletonFormatter, {
 /**
  * Formats the HTML blocks of one Markdown container together, so each
  * fragment’s layout reflects the raw HTML elements it shares with the others.
- * Returns the container’s children.
  */
 export default async function layOutHTMLBlocks(
 	scope: AST.BlockScope,
 	options: ParserOptions
-): Promise<AST.Node[]> {
+): Promise<void> {
 	const formatSkeleton = createSkeletonFormatter(scope);
 	const formattingOptions = getScopeOptions(scope, options);
 	const fragments = scope.children.filter((child) =>
@@ -44,7 +43,6 @@ export default async function layOutHTMLBlocks(
 		formatSkeleton,
 		formattingOptions
 	);
-	const children = [...scope.children];
 	const values = new Map<AST.HTMLNode, string>();
 
 	for (const node of fragments) {
@@ -78,8 +76,6 @@ export default async function layOutHTMLBlocks(
 		node.value = value;
 		scope.formattedNodes.add(node);
 	}
-
-	return children;
 }
 
 /**

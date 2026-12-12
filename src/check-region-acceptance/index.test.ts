@@ -13,14 +13,17 @@ async function decideRegions(markdown: string): Promise<string[]> {
 	const documentRegions = await findDocumentRegions(
 		readRawHTML(root, markdown)
 	);
-	const verdicts = await checkRegionAcceptance(documentRegions);
+	const { problems } = await checkRegionAcceptance(documentRegions);
 
-	return describeRegions(documentRegions.regions, verdicts);
+	return describeRegions(documentRegions.regions, problems);
 }
 
 function describeRegions(
 	regions: ReadonlyArray<Regions.Region>,
-	verdicts: ReadonlyMap<Regions.Region, Regions.Verdict>,
+	problems: ReadonlyMap<
+		Regions.Region,
+		Regions.Problem | Regions.Suppression
+	>,
 	depth = 0
 ): string[] {
 	return regions.flatMap((region) => {
@@ -35,18 +38,18 @@ function describeRegions(
 		const protection = region.isProtected ? ' protected' : '';
 
 		return [
-			`${'  '.repeat(depth)}${region.kind} ${lines}${container}${protection}: ${describeVerdict(verdicts.get(region)!)}`,
-			...describeRegions(region.regions, verdicts, depth + 1),
+			`${'  '.repeat(depth)}${region.kind} ${lines}${container}${protection}: ${describeVerdict(problems.get(region))}`,
+			...describeRegions(region.regions, problems, depth + 1),
 		];
 	});
 }
 
-function describeVerdict(verdict: Regions.Verdict): string {
-	if (verdict.isAccepted) {
+function describeVerdict(
+	problem: Regions.Problem | Regions.Suppression | undefined
+): string {
+	if (!problem) {
 		return 'accepted';
 	}
-
-	const { problem } = verdict;
 
 	if (problem.kind === 'embedded-ignore') {
 		return problem.kind;
@@ -347,11 +350,9 @@ test('formats the stack trace of a parser error kept for a rejected region', asy
 		V8Error.prepareStackTrace = prepareStackTrace;
 	});
 
-	const verdicts = await checkRegionAcceptance(documentRegions);
-	const causes = [...verdicts.values()].flatMap((verdict) =>
-		!verdict.isAccepted && verdict.problem.kind === 'unformattable'
-			? [verdict.problem.cause]
-			: []
+	const { problems } = await checkRegionAcceptance(documentRegions);
+	const causes = [...problems.values()].flatMap((problem) =>
+		problem.kind === 'unformattable' ? [problem.cause] : []
 	);
 
 	expect(causes).toStrictEqual([expect.any(SyntaxError)]);
@@ -547,10 +548,10 @@ test.each([
 		const documentRegions = await findDocumentRegions(
 			readRawHTML(root, input)
 		);
-		const verdicts = await checkRegionAcceptance(documentRegions);
+		const { problems } = await checkRegionAcceptance(documentRegions);
 
 		expect(
-			describeRegions(documentRegions.regions, verdicts)
+			describeRegions(documentRegions.regions, problems)
 		).toStrictEqual([`inline 3: input at 3:${column}`]);
 	}
 );
@@ -625,16 +626,16 @@ test('decides regions nested 10,000 deep, each after the regions inside it', asy
 		region.regions = regions.slice(index + 1, index + 2);
 	}
 
-	const verdicts = await checkRegionAcceptance({
+	const { problems } = await checkRegionAcceptance({
 		regions: regions.slice(0, 1),
 	} as unknown as Regions.DocumentRegions);
 
 	expect(
-		[...verdicts.keys()].map(({ position }) => position.offset)
+		[...problems.keys()].map(({ position }) => position.offset)
 	).toStrictEqual(
 		regions.map(({ position }) => position.offset).toReversed()
 	);
-	expect(new Set(verdicts.values().map(describeVerdict))).toStrictEqual(
+	expect(new Set(problems.values().map(describeVerdict))).toStrictEqual(
 		new Set(['embedded-ignore'])
 	);
 });

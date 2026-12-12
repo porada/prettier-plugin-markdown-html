@@ -2,7 +2,7 @@ import type { ParserOptions } from 'prettier';
 import type { AST } from '../../types/index.d.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, test, vi } from 'vite-plus/test';
-import decideRegions from '../../decide-regions/index.ts';
+import decideRegions, { prepareLayout } from '../../decide-regions/index.ts';
 import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
 import {
 	createRoleSentinels,
@@ -31,10 +31,12 @@ async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 
 async function decideMarkdown(
 	markdown: string
-): Promise<Awaited<ReturnType<typeof decideRegions>>> {
-	return decideRegions(await parseMarkdown(markdown), {
-		originalText: markdown,
-	} as unknown as ParserOptions);
+): Promise<ReturnType<typeof prepareLayout>> {
+	return prepareLayout(
+		await decideRegions(await parseMarkdown(markdown), {
+			originalText: markdown,
+		} as unknown as ParserOptions)
+	);
 }
 
 test('finds inline fragments whose role changes in the formatted document', async () => {

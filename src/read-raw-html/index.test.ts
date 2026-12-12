@@ -228,6 +228,19 @@ test('records the source that ignore directives protect', async () => {
 	expect(document.protections.has(listItem!)).toBe(false);
 });
 
+test('keeps a range marker ignored when a separate directive targets it', async () => {
+	const document = await readMarkdown(
+		'<!-- prettier-ignore -->\n\n<!-- prettier-ignore-start -->\n\n<div>foo</div>\n\n<!-- prettier-ignore-end -->\n'
+	);
+	const [, start, content, end] = document.fragments;
+
+	expect(start!.protection?.kind).toBe('range');
+	expect(end!.protection).toBe(start!.protection);
+	expect(document.ignoredNodes).toStrictEqual(
+		new Set([start!.node, content!.node])
+	);
+});
+
 test('protects inline nodes after inline ignore directives', async () => {
 	const document = await readMarkdown(
 		'foo <!-- prettier-ignore --><b>bar</b> baz\n'

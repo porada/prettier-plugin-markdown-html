@@ -9,7 +9,6 @@ import * as pluginHTML from 'prettier/plugins/html';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
-import { listRegions } from '../decide-regions/index.ts';
 import * as pluginMarkdownHTML from '../index.ts';
 import preprocessMarkdown from './index.ts';
 
@@ -371,7 +370,7 @@ test('restores the document when a repeated role check leaves no region to rejec
 				decisions: RegionDecisions
 			): ReturnType<typeof PrintedFragments.findChangedRoles> => [
 				{
-					region: listRegions(decisions)[0]!,
+					region: decisions.regions[0]!,
 					problem: {
 						kind: 'unsafe-layout',
 						position: { column: 1, line: 1, offset: 0 },
@@ -427,7 +426,7 @@ test('rejects remaining regions when a failed role check names only rejected one
 				decisions: RegionDecisions
 			): ReturnType<typeof PrintedFragments.findChangedRoles> => [
 				{
-					region: listRegions(decisions)[0]!,
+					region: decisions.regions[0]!,
 					problem: {
 						kind: 'unsafe-layout',
 						position: { column: 1, line: 1, offset: 0 },

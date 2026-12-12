@@ -8,7 +8,7 @@ import formatHTML, {
 	checkFormattedHTML,
 	trimHTMLWhitespace,
 } from '../format-html/index.ts';
-import { isPreformattedTag, isRawTextTag } from '../html-tags/index.ts';
+import { isPreformattedOrRawTextTag } from '../html-tags/index.ts';
 import { findBlockBoundaryLines } from '../markdown-html-blocks/index.ts';
 import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
@@ -552,7 +552,7 @@ function scanMarkup(html: string): MarkupToken[] {
 		// Prettier’s parser closes self-closing tags of any element.
 		if (
 			name &&
-			(isPreformattedTag(name) || isRawTextTag(name)) &&
+			isPreformattedOrRawTextTag(name) &&
 			!html.slice(index, next).endsWith('/>')
 		) {
 			const closingTagPattern = new RegExp(

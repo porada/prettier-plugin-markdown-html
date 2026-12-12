@@ -44,7 +44,17 @@ export default async function layOutInlineHTML(
 			formattedNodes.add(node);
 		}
 
-		await keepLeadingTagInParagraph(fragment, layout, options);
+		if (
+			layout &&
+			layout.paragraph.children?.[0] === node &&
+			!isTaskParagraph(layout.container, layout.paragraph)
+		) {
+			await keepLeadingTagInParagraph(
+				node,
+				layout.paragraph.children[1],
+				options
+			);
+		}
 	}
 }
 
@@ -147,17 +157,13 @@ function getSingleLineOptions(options: ParserOptions): ParserOptions {
  * tag across lines. Reports a layout error if neither keeps the tag inline.
  */
 async function keepLeadingTagInParagraph(
-	fragment: AST.Fragment,
-	layout: AST.InlineLayout | undefined,
+	node: AST.HTMLNode,
+	next: AST.Node | undefined,
 	options: ParserOptions
 ): Promise<void> {
-	const { node } = fragment;
-	const separator = findSeparatorAfter(fragment.parent, node);
+	const separator = next?.type === 'sentence' ? next.children?.[0] : next;
 
-	if (
-		!isLeadingNode(node, layout) ||
-		!isAloneOnLine(node.value, separator, options)
-	) {
+	if (!isAloneOnLine(node.value, separator, options)) {
 		return;
 	}
 
@@ -200,21 +206,6 @@ function getBrokenTagOptions(options: ParserOptions): ParserOptions {
 }
 
 /**
- * Checks whether the inline node starts the paragraph’s first printed line. In
- * a task item’s first paragraph, the checkbox comes first.
- */
-function isLeadingNode(
-	node: AST.Node,
-	layout: AST.InlineLayout | undefined
-): boolean {
-	return (
-		layout !== undefined &&
-		layout.paragraph.children?.[0] === node &&
-		!isTaskParagraph(layout.container, layout.paragraph)
-	);
-}
-
-/**
  * Checks whether a paragraph is the first child of a task list item.
  */
 export function isTaskParagraph(
@@ -226,19 +217,6 @@ export function isTaskParagraph(
 		typeof (container as { checked?: unknown }).checked === 'boolean' &&
 		container.children?.[0] === paragraph
 	);
-}
-
-/**
- * Returns the next inline node, looking inside a following `sentence` node.
- */
-function findSeparatorAfter(
-	parent: AST.Node,
-	node: AST.Node
-): AST.Node | undefined {
-	const siblings = parent.children!;
-	const next = siblings[siblings.indexOf(node) + 1];
-
-	return next?.type === 'sentence' ? next.children?.[0] : next;
 }
 
 /**

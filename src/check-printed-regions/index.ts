@@ -1,7 +1,7 @@
 import type { ParserOptions } from 'prettier';
 import type {
+	LayoutDecisions,
 	LayoutProblem,
-	RegionDecisions,
 } from '../decide-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import type { RoleSentinels } from './printed-fragments/index.ts';
@@ -24,7 +24,7 @@ export type TrialPrinter = (
  */
 export default async function checkPrintedRegions(
 	root: AST.RootNode,
-	decisions: RegionDecisions,
+	decisions: LayoutDecisions,
 	options: ParserOptions,
 	print: TrialPrinter
 ): Promise<Array<{ problem: LayoutProblem; region: Regions.Region }>> {

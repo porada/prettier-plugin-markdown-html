@@ -81,7 +81,6 @@ export namespace AST {
 	export type Fragment = {
 		blockType: Node['type'];
 		node: HTMLNode;
-		parent: Node;
 	};
 
 	export type Point = {
@@ -167,6 +166,9 @@ export namespace Regions {
 	export type Document = {
 		// Raw HTML fragments eligible for formatting appear in source order.
 		fragments: Fragment[];
+		// Layout skips directive targets, including descendants. The range
+		// markers themselves belong to the protection but are not its targets.
+		ignoredNodes: ReadonlySet<AST.Node>;
 		// Each protected node maps to its outermost protection, including nodes
 		// protected through an ancestor.
 		protections: ReadonlyMap<AST.Node, Protection>;
@@ -328,8 +330,4 @@ export namespace Regions {
 	};
 
 	export type Token = ClosingTag | OpaqueSource | OpeningTag;
-
-	export type Verdict =
-		| { isAccepted: false; problem: Problem | Suppression }
-		| { isAccepted: true };
 }

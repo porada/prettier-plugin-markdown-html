@@ -25,21 +25,25 @@ export type NestingProblem = {
 };
 
 export type RegionDecisions = {
+	containerAncestors: ReadonlyMap<AST.Node, string[]>;
 	documentRegions: Regions.DocumentRegions;
+	owners: ReadonlyMap<Regions.Fragment, Regions.Region>;
 	// Each entry gives the reason a region was rejected during acceptance,
 	// formatting, or layout.
 	problems: Map<Regions.Region, Rejection>;
+	regions: ReadonlyArray<Regions.Region>;
 };
 
-export type Rejection = Notice | Regions.Suppression;
+type Rejection = Notice | Regions.Suppression;
 
 export type Notice = LayoutProblem | NestingProblem | Regions.Problem;
 
-// Map each fragment to the innermost region that owns it.
-const fragmentOwners = new WeakMap<
-	Regions.DocumentRegions,
-	ReadonlyMap<Regions.Fragment, Regions.Region>
->();
+export type LayoutDecisions = RegionDecisions & {
+	blockFragments: ReadonlySet<AST.Node>;
+	checkedFragments: ReadonlyArray<Regions.Fragment>;
+	rejectedNodes: ReadonlySet<AST.Node>;
+	rejectedRegions: ReadonlySet<Regions.Region>;
+};
 
 /**
  * Divides the Markdown tree into regions and decides which can be formatted.
@@ -50,16 +54,33 @@ export default async function decideRegions(
 ): Promise<RegionDecisions> {
 	const document = readRawHTML(root, options.originalText ?? '');
 	const documentRegions = await findDocumentRegions(document);
-	const verdicts = await checkRegionAcceptance(documentRegions);
-	const problems = new Map<Regions.Region, Rejection>();
+	const { problems, regions } = await checkRegionAcceptance(documentRegions);
+	const owners = new Map<Regions.Fragment, Regions.Region>();
+	const containerAncestors = new Map<AST.Node, string[]>();
 
-	for (const [region, verdict] of verdicts) {
-		if (!verdict.isAccepted) {
-			problems.set(region, verdict.problem);
+	// Parents come first, so the last region for each fragment is its
+	// innermost owner. All regions in a container share its outer elements.
+	for (const region of regions) {
+		const { container } = region;
+
+		if (!containerAncestors.has(container.node)) {
+			containerAncestors.set(
+				container.node,
+				region.ancestors
+					.filter(
+						({ opening }) =>
+							opening.fragment.container !== container
+					)
+					.map(({ opening }) => opening.name)
+			);
+		}
+
+		for (const fragment of region.fragments) {
+			owners.set(fragment, region);
 		}
 	}
 
-	return { documentRegions, problems };
+	return { containerAncestors, documentRegions, owners, problems, regions };
 }
 
 /**
@@ -141,99 +162,44 @@ function hasFormattableHTML(region: Regions.Region): boolean {
 }
 
 /**
- * Lists every region in source order, each before the regions nested in it.
+ * Selects fragments for each layout attempt as more regions are rejected.
+ * Protected blocks still contribute to their container’s layout.
  */
-export function listRegions(decisions: RegionDecisions): Regions.Region[] {
-	const regions: Regions.Region[] = [];
-	const pending = decisions.documentRegions.regions.toReversed();
+export function prepareLayout(decisions: RegionDecisions): LayoutDecisions {
+	const rejectedRegions = new Set(decisions.problems.keys());
 
-	for (let region = pending.pop(); region; region = pending.pop()) {
-		regions.push(region);
-
-		for (const nested of region.regions.toReversed()) {
-			pending.push(nested);
+	for (const region of rejectedRegions) {
+		for (const nested of region.regions) {
+			rejectedRegions.add(nested);
 		}
 	}
 
-	return regions;
-}
+	const rejectedNodes = new Set<AST.Node>();
+	const blockFragments = new Set<AST.Node>();
+	const checkedFragments: Regions.Fragment[] = [];
 
-/**
- * Checks whether this region or any enclosing region was rejected.
- */
-export function isRejected(
-	decisions: RegionDecisions,
-	region: Regions.Region
-): boolean {
-	for (
-		let current: Regions.Region | undefined = region;
-		current;
-		current = current.parent
-	) {
-		if (decisions.problems.has(current)) {
-			return true;
+	for (const fragment of decisions.documentRegions.document.fragments) {
+		if (rejectedRegions.has(decisions.owners.get(fragment)!)) {
+			rejectedNodes.add(fragment.node);
+			continue;
+		}
+
+		if (fragment.isBlock) {
+			blockFragments.add(fragment.node);
+		}
+
+		if (!fragment.protection) {
+			checkedFragments.push(fragment);
 		}
 	}
 
-	return false;
-}
-
-/**
- * Lists HTML nodes in rejected regions and their descendants in source order.
- */
-export function listRejectedNodes(decisions: RegionDecisions): Set<AST.Node> {
-	const nodes: AST.Node[] = [];
-	const pending = decisions.documentRegions.regions
-		.toReversed()
-		.map((region) => ({ isInRejectedRegion: false, region }));
-
-	for (let entry = pending.pop(); entry; entry = pending.pop()) {
-		const { isInRejectedRegion, region } = entry;
-		const isRejectedRegion =
-			isInRejectedRegion || decisions.problems.has(region);
-
-		if (isRejectedRegion) {
-			// A region can hold more fragments than `push` accepts in one call.
-			for (const { node } of region.fragments) {
-				nodes.push(node);
-			}
-		}
-
-		for (const nested of region.regions.toReversed()) {
-			pending.push({
-				isInRejectedRegion: isRejectedRegion,
-				region: nested,
-			});
-		}
-	}
-
-	return new Set(
-		nodes.toSorted(
-			(a, b) =>
-				/* v8 ignore start -- @preserve */
-				(a.position?.start.offset ?? 0) -
-				(b.position?.start.offset ?? 0)
-			/* v8 ignore stop -- @preserve */
-		)
-	);
-}
-
-/**
- * Lists enclosing raw element names from outermost to innermost.
- */
-export function listContainerAncestors(
-	decisions: RegionDecisions,
-	containerNode: AST.Node
-): string[] {
-	const region = listRegions(decisions).find(
-		({ container }) => container.node === containerNode
-	);
-
-	return (region?.ancestors ?? [])
-		.filter(
-			({ opening }) => opening.fragment.container !== region!.container
-		)
-		.map(({ opening }) => opening.name);
+	return {
+		...decisions,
+		blockFragments,
+		checkedFragments,
+		rejectedNodes,
+		rejectedRegions,
+	};
 }
 
 /**
@@ -290,30 +256,4 @@ export function listNotices(
 	}
 
 	return notices;
-}
-
-/**
- * Finds the innermost region that holds a fragment.
- */
-export function findFragmentRegion(
-	decisions: RegionDecisions,
-	fragment: Regions.Fragment
-): Regions.Region {
-	let owners = fragmentOwners.get(decisions.documentRegions);
-
-	if (!owners) {
-		const map = new Map<Regions.Fragment, Regions.Region>();
-
-		// Parents come first, so a fragment’s innermost owner is recorded last.
-		for (const region of listRegions(decisions)) {
-			for (const owned of region.fragments) {
-				map.set(owned, region);
-			}
-		}
-
-		owners = map;
-		fragmentOwners.set(decisions.documentRegions, map);
-	}
-
-	return owners.get(fragment)!;
 }

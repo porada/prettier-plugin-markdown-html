@@ -4,13 +4,8 @@ import type { RegionDecisions } from './index.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
-import decideRegions, {
-	isRejected,
-	listContainerAncestors,
-	listNotices,
-	listRegions,
-	listRejectedNodes,
-} from './index.ts';
+import { listRegions } from '../check-region-acceptance/index.ts';
+import decideRegions, { listNotices, prepareLayout } from './index.ts';
 
 async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 	return (await pluginMarkdown.parsers.markdown.parse(markdown, {
@@ -59,14 +54,13 @@ test('lists the HTML of rejected regions, including nested regions', async () =>
 	const decisions = await decideMarkdown(
 		'<details><span>\n\nfoo <b>bar</b>\n\n</details>\n\n<p>baz</p>\n'
 	);
-	const [outer, nested] = listRegions(decisions);
+	const [outer, nested] = decisions.regions;
+	const { rejectedNodes, rejectedRegions } = prepareLayout(decisions);
 
-	expect(isRejected(decisions, outer!)).toBe(true);
-	expect(isRejected(decisions, nested!)).toBe(true);
+	expect(rejectedRegions.has(outer!)).toBe(true);
+	expect(rejectedRegions.has(nested!)).toBe(true);
 	expect(
-		[...listRejectedNodes(decisions)].map(
-			(node) => (node as AST.HTMLNode).value
-		)
+		[...rejectedNodes].map((node) => (node as AST.HTMLNode).value)
 	).toStrictEqual(['<details><span>', '<b>', '</b>', '</details>']);
 	expect(listNotices(decisions).map(({ region }) => region)).toStrictEqual([
 		outer,
@@ -131,21 +125,25 @@ test('lists regions nested 10,000 deep in document order', () => {
 	} as unknown as RegionDecisions;
 
 	expect(
-		listRegions(decisions).map(({ position }) => position.offset)
+		listRegions(decisions.documentRegions).map(
+			({ position }) => position.offset
+		)
 	).toStrictEqual(regions.map(({ position }) => position.offset));
 });
 
 test('lists the HTML of rejected regions nested 10,000 deep', () => {
 	const regions = nestRegions(10_000);
+	const fragments = regions.flatMap((region) => region.fragments);
 	const decisions = {
-		documentRegions: { regions: regions.slice(0, 1) },
+		documentRegions: { document: { fragments } },
+		owners: new Map(regions.map((region) => [region.fragments[0], region])),
 		problems: new Map([
 			[regions[0], { kind: 'input', position: regions[0]!.position }],
 		]),
 	} as unknown as RegionDecisions;
 
 	expect(
-		[...listRejectedNodes(decisions)].map(
+		[...prepareLayout(decisions).rejectedNodes].map(
 			(node) => node.position!.start.offset
 		)
 	).toStrictEqual(regions.map(({ position }) => position.offset));
@@ -161,13 +159,14 @@ test('lists the HTML of a rejected region with 200,000 fragments', () => {
 		regions: [],
 	} as unknown as Regions.Region;
 	const decisions = {
-		documentRegions: { regions: [region] },
+		documentRegions: { document: { fragments } },
+		owners: new Map(fragments.map((fragment) => [fragment, region])),
 		problems: new Map([
 			[region, { kind: 'open-elements', position: region.position }],
 		]),
 	} as unknown as RegionDecisions;
 
-	expect([...listRejectedNodes(decisions)]).toStrictEqual(
+	expect([...prepareLayout(decisions).rejectedNodes]).toStrictEqual(
 		fragments.map(({ node }) => node)
 	);
 });
@@ -223,8 +222,8 @@ test('names the raw elements open around a Markdown container', async () => {
 		originalText: '<div>\n\n> <p>foo</p>\n\n</div>\n',
 	} as unknown as ParserOptions);
 
-	expect(listContainerAncestors(decisions, root.children[1]!)).toStrictEqual([
+	expect(decisions.containerAncestors.get(root.children[1]!)).toStrictEqual([
 		'div',
 	]);
-	expect(listContainerAncestors(decisions, root)).toStrictEqual([]);
+	expect(decisions.containerAncestors.get(root)).toStrictEqual([]);
 });

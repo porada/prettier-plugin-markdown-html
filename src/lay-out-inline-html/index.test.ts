@@ -24,7 +24,7 @@ async function parseParagraph(source: string): Promise<{
 	) as AST.HTMLNode;
 
 	return {
-		fragment: createFragment(node.value, { node, parent: paragraph }),
+		fragment: createFragment(node.value, { node }),
 		layout: { paragraph },
 	};
 }
@@ -38,7 +38,6 @@ function createFragment(
 	return {
 		blockType: 'paragraph',
 		node,
-		parent: { children: [node], type: 'paragraph' },
 		...overrides,
 	};
 }
@@ -506,9 +505,7 @@ test.each([
 			.children!.filter(
 				(child): child is AST.HTMLNode => child.type === 'html'
 			)
-			.map((child) =>
-				createFragment(child.value, { node: child, parent: paragraph })
-			);
+			.map((child) => createFragment(child.value, { node: child }));
 		const layout = { paragraph };
 
 		delete node.position;

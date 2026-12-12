@@ -56,9 +56,11 @@ test('lays out fragments that share elements across Markdown', async () => {
 		closing,
 	];
 
-	const result = await layOutHTMLBlocks(createScope(children), OPTIONS);
+	const scope = createScope(children);
 
-	expect(result).toStrictEqual(children);
+	await layOutHTMLBlocks(scope, OPTIONS);
+
+	expect(scope.children).toBe(children);
 	expect(opening.value).toBe(
 		'<table>\n    <tr>\n        <td>\n            <div>'
 	);

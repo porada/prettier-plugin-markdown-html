@@ -14,11 +14,6 @@ const INLINE_BLOCK_TYPES: ReadonlySet<string | undefined> = new Set([
 // Cache line start offsets for the Markdown source and fragment HTML.
 const lineStarts = new WeakMap<Regions.Document | Regions.Fragment, number[]>();
 
-type ReadState = {
-	document: Regions.Document;
-	protections: Map<AST.Node, Regions.Protection>;
-};
-
 /**
  * Locates raw HTML fragments and their tokens within Markdown containers. Skips
  * footnote definitions and reads setext headings only to find open text spans.
@@ -28,16 +23,14 @@ export default function readRawHTML(
 	root: AST.RootNode,
 	source: string
 ): Regions.Document {
-	const protections = new Map<AST.Node, Regions.Protection>();
 	const document: Regions.Document = {
+		...collectProtections(root),
 		fragments: [],
-		protections,
 		root: createContainer(root, 'root', undefined, undefined),
 		source,
 	};
 
-	collectProtections(root, protections);
-	readContainers(document.root, { document, protections });
+	readContainers(document);
 
 	return document;
 }
@@ -154,11 +147,9 @@ function findLine(starts: ReadonlyArray<number>, offset: number): number {
  * Records the outermost Markdown ignore directive or range protecting each
  * node. Only closed ranges at the document root count.
  */
-function collectProtections(
-	root: AST.RootNode,
-	protections: Map<AST.Node, Regions.Protection>
-): void {
-	const ranges = new Map<AST.Node, Regions.Protection>();
+function collectProtections(root: AST.RootNode) {
+	const protections = new Map<AST.Node, Regions.Protection>();
+	const ignoredNodes = new Set<AST.Node>();
 	let rangeStart: number | undefined;
 
 	for (const [index, child] of root.children.entries()) {
@@ -173,38 +164,48 @@ function collectProtections(
 			};
 
 			for (const ignored of range.nodes) {
-				ranges.set(ignored, range);
+				protections.set(ignored, range);
+
+				if (ignored !== range.nodes[0] && ignored !== child) {
+					ignoredNodes.add(ignored);
+				}
 			}
 
 			rangeStart = undefined;
 		}
 	}
 
-	const pending: Array<{
-		node: AST.Node;
-		protection: Regions.Protection | undefined;
-	}> = [{ node: root, protection: undefined }];
+	const pending: AST.Node[] = [root];
 
 	while (pending.length > 0) {
-		const { node, protection } = pending.pop()!;
+		const node = pending.pop()!;
+		const protection = protections.get(node);
 		const children = node.children ?? [];
 
 		for (const [index, child] of children.entries()) {
 			const previous = children[index - 1];
-			const childProtection =
-				protection ??
-				ranges.get(child) ??
-				(previous && getIgnoreCommentKind(previous) === 'next'
-					? { kind: 'next', nodes: [child] }
-					: undefined);
 
-			if (childProtection) {
-				protections.set(child, childProtection);
+			// A separate directive can target a range marker. The range still
+			// determines which tags cross a protection boundary.
+			if (
+				protection !== undefined ||
+				(previous && getIgnoreCommentKind(previous) === 'next')
+			) {
+				ignoredNodes.add(child);
+
+				if (!protections.has(child)) {
+					protections.set(
+						child,
+						protection ?? { kind: 'next', nodes: [child] }
+					);
+				}
 			}
 
-			pending.push({ node: child, protection: childProtection });
+			pending.push(child);
 		}
 	}
+
+	return { ignoredNodes, protections };
 }
 
 /**
@@ -230,7 +231,8 @@ function createContainer(
 /**
  * Records nested containers and reads block and inline HTML in source order.
  */
-function readContainers(root: Regions.Container, state: ReadState): void {
+function readContainers(document: Regions.Document): void {
+	const { root } = document;
 	// Resume each container’s HTML scan where its previous block left off.
 	const scanStates = new Map<Regions.Container, ScanState | undefined>();
 	// Keep the containing block’s index when descending through its children.
@@ -275,11 +277,11 @@ function readContainers(root: Regions.Container, state: ReadState): void {
 				undefined,
 				false,
 				scanStates.get(container),
-				state
+				document
 			);
 			scanStates.set(container, fragment.state);
 			container.blocks.push(fragment.fragment);
-			state.document.fragments.push(fragment.fragment);
+			document.fragments.push(fragment.fragment);
 		} else if (node.type === 'blockquote' || node.type === 'listItem') {
 			const nested = createContainer(
 				node as AST.ParentNode,
@@ -295,7 +297,7 @@ function readContainers(root: Regions.Container, state: ReadState): void {
 				INLINE_BLOCK_TYPES.has(node.type) ||
 				node.children?.some(({ type }) => type === 'html')
 			) {
-				readInlineBlock(node, container, index, state);
+				readInlineBlock(node, container, index, document);
 			} else {
 				addChildren(node, container, index);
 			}
@@ -311,7 +313,7 @@ function readInlineBlock(
 	node: AST.Node,
 	container: Regions.Container,
 	index: number,
-	state: ReadState
+	document: Regions.Document
 ): void {
 	const inline: Regions.InlineBlock = {
 		container,
@@ -332,13 +334,13 @@ function readInlineBlock(
 			node,
 			isInReferenceLabel,
 			scanState,
-			state
+			document
 		);
 		scanState = fragment.state;
 		inline.fragments.push(fragment.fragment);
 
 		if (!inline.isSetext) {
-			state.document.fragments.push(fragment.fragment);
+			document.fragments.push(fragment.fragment);
 		}
 	}
 
@@ -424,7 +426,7 @@ function readFragment(
 	block: AST.Node | undefined,
 	isInReferenceLabel: boolean,
 	scanState: ScanState | undefined,
-	state: ReadState
+	document: Regions.Document
 ): { fragment: Regions.Fragment; state: ScanState | undefined } {
 	const fragment: Regions.Fragment = {
 		block,
@@ -433,7 +435,7 @@ function readFragment(
 		isBlock: block === undefined,
 		isInReferenceLabel,
 		node,
-		protection: state.protections.get(node),
+		protection: document.protections.get(node),
 		source: node.value,
 		tokens: [],
 	};
@@ -441,7 +443,7 @@ function readFragment(
 
 	if (fragment.isBlock) {
 		recordHTMLBlockText(
-			state.document.source,
+			document.source,
 			node,
 			listContainerNodes(container)
 		);
@@ -450,7 +452,7 @@ function readFragment(
 	fragment.tokens = scanned.tokens.map((token) => ({
 		...token,
 		fragment,
-		position: locateFragmentOffset(state.document, fragment, token.start),
+		position: locateFragmentOffset(document, fragment, token.start),
 	}));
 
 	return { fragment, state: scanned.state };

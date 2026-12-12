@@ -1,12 +1,8 @@
 import type {
+	LayoutDecisions,
 	LayoutProblem,
-	RegionDecisions,
 } from '../../decide-regions/index.ts';
 import type { AST, Regions } from '../../types/index.d.ts';
-import {
-	findFragmentRegion,
-	listRejectedNodes,
-} from '../../decide-regions/index.ts';
 import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';
 import {
 	canInterruptParagraph,
@@ -84,7 +80,7 @@ const SENTINEL_PATTERN = new RegExp(
  * fragment marker when the two would run together.
  */
 export function createRoleSentinels(
-	decisions: RegionDecisions,
+	decisions: LayoutDecisions,
 	excluded: ReadonlySet<string> = new Set()
 ): RoleSentinels {
 	const { source } = decisions.documentRegions.document;
@@ -100,13 +96,16 @@ export function createRoleSentinels(
 		return sentinels;
 	}
 
-	const accepted = listCheckedFragments(decisions);
-	const nodes = new Set<AST.Node>([
-		...accepted.map(({ node }) => node),
-		...listCheckedFragments(decisions, true).map(({ node }) => node),
-	]);
+	const nodes = new Set<AST.Node>();
 
-	for (const { block } of accepted) {
+	for (const { node, protection } of decisions.documentRegions.document
+		.fragments) {
+		if (!protection) {
+			nodes.add(node);
+		}
+	}
+
+	for (const { block } of decisions.checkedFragments) {
 		if (block?.type === 'paragraph') {
 			nodes.add(block);
 		}
@@ -197,7 +196,7 @@ export function locateRoleSentinels(
  * inline HTML or disrupts a reference label, heading, or paragraph.
  */
 export function findChangedRoles(
-	decisions: RegionDecisions,
+	decisions: LayoutDecisions,
 	formattedRoot: AST.Node,
 	{
 		offsets,
@@ -214,8 +213,8 @@ export function findChangedRoles(
 	const paragraphs = new Map<AST.Node, PrintedParagraph>();
 	const hardBreaks = new Map<AST.Node, number>();
 
-	for (const fragment of listCheckedFragments(decisions)) {
-		const region = findFragmentRegion(decisions, fragment);
+	for (const fragment of decisions.checkedFragments) {
+		const region = decisions.owners.get(fragment)!;
 		const offset = offsets.get(fragment.node);
 
 		if (fragment.isBlock || changes.has(region)) {
@@ -500,19 +499,19 @@ function isFullReference(node: AST.Node): boolean {
  * boundaries as a single HTML block in the trial print.
  */
 export function findChangedBlocks(
-	decisions: RegionDecisions,
+	decisions: LayoutDecisions,
 	formattedRoot: AST.Node,
 	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
 	const blocks = listPrintedBlocks(formattedRoot);
-	const fragments = listCheckedFragments(decisions).filter(
+	const fragments = decisions.checkedFragments.filter(
 		({ isBlock }) => isBlock
 	);
 	const absorbedAfter = new Map<AST.Node, number>();
 	const problems = new Map<Regions.Region, LayoutProblem>();
 
 	for (const fragment of fragments) {
-		const region = findFragmentRegion(decisions, fragment);
+		const region = decisions.owners.get(fragment)!;
 		const offset = offsets.get(fragment.node);
 		const hasProblem = problems.has(region);
 
@@ -640,7 +639,7 @@ type PrintedBlock = {
  * block’s start column to steer Prettier’s printer.
  */
 function locateFragment(
-	decisions: RegionDecisions,
+	decisions: LayoutDecisions,
 	fragment: Regions.Fragment
 ): AST.Point | undefined {
 	const offset = fragment.node.position?.start.offset;
@@ -694,12 +693,12 @@ function listSourceContainers(container: Regions.Container): string {
  * when the trial print has no markers to locate it.
  */
 export function listUnmarkableRegions(
-	decisions: RegionDecisions
+	decisions: LayoutDecisions
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
 	const problems = new Map<Regions.Region, LayoutProblem>();
 
-	for (const fragment of listCheckedFragments(decisions)) {
-		const region = findFragmentRegion(decisions, fragment);
+	for (const fragment of decisions.checkedFragments) {
+		const region = decisions.owners.get(fragment)!;
 
 		if (!problems.has(region)) {
 			problems.set(region, {
@@ -731,20 +730,4 @@ function encodeSentinel(index: number, digits: ReadonlyArray<string>): string {
 	}
 
 	return sentinel;
-}
-
-/**
- * Lists unprotected fragments in source order, from accepted regions by default
- * or from rejected regions when requested.
- */
-function listCheckedFragments(
-	decisions: RegionDecisions,
-	isRejected = false
-): Regions.Fragment[] {
-	const rejected = listRejectedNodes(decisions);
-
-	return decisions.documentRegions.document.fragments.filter(
-		({ node, protection }) =>
-			!protection && rejected.has(node) === isRejected
-	);
 }

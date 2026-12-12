@@ -4,8 +4,8 @@ import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, test } from 'vite-plus/test';
 import readRawHTML from '../read-raw-html/index.ts';
 import findDocumentRegions, {
-	findClosedRuns,
 	findEndFragment,
+	findRuns,
 	matchRawTags,
 } from './index.ts';
 
@@ -526,6 +526,21 @@ test('lists the outermost closed runs that an extended region joins', async () =
 	]);
 });
 
+test('lists only the outer region when an unclosed `pre` extends rejection', async () => {
+	const { regions } = await findDocumentRegions(
+		await readMarkdown(
+			'<div>\n\n<section>\n\nfoo <pre>\n\n</section>\n\n</div>\n'
+		)
+	);
+	const [region] = regions as Regions.BlockRegion[];
+
+	expect(
+		region!.joinedRegions?.map(({ fragments }) =>
+			fragments.map(({ index }) => index)
+		)
+	).toStrictEqual([[0, 4]]);
+});
+
 test('lists no joined regions for a region that its container closes', async () => {
 	const { regions } = await findDocumentRegions(
 		await readMarkdown('<div>\n\nfoo <b>bar</b>\n\n</div>\n')
@@ -534,9 +549,25 @@ test('lists no joined regions for a region that its container closes', async () 
 	expect(regions[0]).not.toHaveProperty('joinedRegions');
 });
 
+test('keeps a single block independent inside a longer span', () => {
+	expect(
+		findRuns([
+			[0, 3],
+			[1, 1],
+			[1, 1],
+		])
+	).toStrictEqual(
+		new Map([
+			[0, [0, 3]],
+			[1, [1, 1]],
+			[3, [0, 3]],
+		])
+	);
+});
+
 test('joins spans that cross into one run', () => {
 	expect(
-		findClosedRuns([
+		findRuns([
 			[0, 2],
 			[1, 3],
 		])
@@ -552,7 +583,7 @@ test('joins spans that cross into one run', () => {
 
 test('keeps a span nested in another in its own run', () => {
 	expect(
-		findClosedRuns([
+		findRuns([
 			[0, 5],
 			[1, 2],
 		])
@@ -568,7 +599,7 @@ test('keeps a span nested in another in its own run', () => {
 
 test('joins spans that share a block', () => {
 	expect(
-		findClosedRuns([
+		findRuns([
 			[0, 2],
 			[2, 4],
 		])
@@ -583,7 +614,7 @@ test('joins spans that share a block', () => {
 
 test('joins a nested span to the run of spans that share its blocks', () => {
 	expect(
-		findClosedRuns([
+		findRuns([
 			[0, 2],
 			[1, 2],
 			[1, 3],
@@ -600,7 +631,7 @@ test('joins a nested span to the run of spans that share its blocks', () => {
 
 test('joins a span that opens where a crossing span closes', () => {
 	expect(
-		findClosedRuns([
+		findRuns([
 			[0, 2],
 			[1, 4],
 			[2, 5],

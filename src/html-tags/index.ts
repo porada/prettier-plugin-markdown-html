@@ -32,22 +32,18 @@ const HTML_VOID_TAG_NAMES = new Set([
 ]);
 
 /**
- * Checks whether a tag name marks the root of SVG or MathML content.
+ * Locates the first `svg` or `math` tag in the region’s own fragments.
  */
-function isForeignTag(name: string): name is 'math' | 'svg' {
-	return name === 'math' || name === 'svg';
-}
-
-/**
- * Finds the first `svg` or `math` tag in the region’s own fragments.
- */
-export function findForeignTag(
+export function findForeignTagPosition(
 	region: Regions.Region
-): { name: 'math' | 'svg'; position: AST.Point } | undefined {
+): AST.Point | undefined {
 	for (const { tokens } of region.fragments) {
 		for (const token of tokens) {
-			if (token.kind !== 'opaque' && isForeignTag(token.name)) {
-				return { name: token.name, position: token.position };
+			if (
+				token.kind !== 'opaque' &&
+				(token.name === 'math' || token.name === 'svg')
+			) {
+				return token.position;
 			}
 		}
 	}
@@ -56,10 +52,14 @@ export function findForeignTag(
 }
 
 /**
- * Checks whether the plugin treats an element as preformatted.
+ * Checks whether the contents of an element must stay in one fragment.
  */
-export function isPreformattedTag(tagName: string): boolean {
-	return HTML_PREFORMATTED_TAG_NAMES.has(tagName.toLowerCase());
+export function isPreformattedOrRawTextTag(tagName: string): boolean {
+	const name = tagName.toLowerCase();
+	return (
+		HTML_PREFORMATTED_TAG_NAMES.has(name) ||
+		HTML_RAW_TEXT_TAG_NAMES.has(name)
+	);
 }
 
 /**

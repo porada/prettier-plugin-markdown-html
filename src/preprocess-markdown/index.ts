@@ -1,24 +1,18 @@
 import type { ParserOptions } from 'prettier';
 import type { TrialPrinter } from '../check-printed-regions/index.ts';
 import type {
+	LayoutDecisions,
 	LayoutRejection,
-	RegionDecisions,
 } from '../decide-regions/index.ts';
 import type { AST, Regions } from '../types/index.d.ts';
 import checkPrintedRegions from '../check-printed-regions/index.ts';
 import decideRegions, {
 	describeLayoutFailure,
-	findFragmentRegion,
-	isRejected,
-	listContainerAncestors,
 	listNotices,
-	listRegions,
-	listRejectedNodes,
+	prepareLayout,
 } from '../decide-regions/index.ts';
-import indexParents from '../index-parents/index.ts';
 import layOutHTMLBlocks from '../lay-out-html-blocks/index.ts';
 import layOutInlineHTML from '../lay-out-inline-html/index.ts';
-import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import { getLayoutNode } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
@@ -32,11 +26,9 @@ type ScopeLayout = Pick<
 >;
 
 type ScopeState = {
-	// Only HTML blocks in accepted regions belong to this set.
-	blockFragments: Set<AST.HTMLNode>;
-	decisions: RegionDecisions;
+	decisions: LayoutDecisions;
 	formattedNodes: WeakSet<AST.Node>;
-	ignoredNodes: Set<AST.Node>;
+	ignoredNodes: ReadonlySet<AST.Node>;
 	options: ParserOptions;
 };
 
@@ -93,15 +85,17 @@ export default async function preprocessMarkdown(
 
 	const decisions = await decideRegions(root, options);
 	const formattedNodes = new WeakSet<AST.Node>();
-	const ignoredNodes = collectIgnoredNodes(root);
+	const { ignoredNodes } = decisions.documentRegions.document;
 	const snapshots = snapshotNodes(root);
 	formattedHTMLNodesByRoot.set(root, formattedNodes);
 
 	// Each failed attempt rejects at least one more region.
 	for (;;) {
 		try {
+			const layout = prepareLayout(decisions);
+
 			await layOutDocument(root, {
-				decisions,
+				decisions: layout,
 				formattedNodes,
 				ignoredNodes,
 				options,
@@ -110,7 +104,7 @@ export default async function preprocessMarkdown(
 			// Without fragments, no role can change.
 			const changes =
 				print && decisions.documentRegions.document.fragments.length > 0
-					? await checkPrintedRegions(root, decisions, options, print)
+					? await checkPrintedRegions(root, layout, options, print)
 					: [];
 
 			if (changes.length > 0) {
@@ -133,7 +127,7 @@ export default async function preprocessMarkdown(
 				problems.has(region)
 			);
 			const rejections = isRepeated
-				? listRegions(decisions)
+				? decisions.regions
 						.filter((region) => !problems.has(region))
 						.map((region) => ({
 							region,
@@ -173,29 +167,10 @@ export default async function preprocessMarkdown(
  */
 async function layOutDocument(
 	root: AST.RootNode,
-	{
-		decisions,
-		formattedNodes,
-		ignoredNodes,
-		options,
-	}: Pick<
-		ScopeState,
-		'decisions' | 'formattedNodes' | 'ignoredNodes' | 'options'
-	>
+	state: ScopeState
 ): Promise<void> {
-	const rejectedNodes = listRejectedNodes(decisions);
-	const accepted = decisions.documentRegions.document.fragments.filter(
-		({ node }) => !rejectedNodes.has(node)
-	);
-	const state: ScopeState = {
-		blockFragments: new Set(
-			accepted.filter(({ isBlock }) => isBlock).map(({ node }) => node)
-		),
-		decisions,
-		formattedNodes,
-		ignoredNodes,
-		options,
-	};
+	const { decisions, formattedNodes, ignoredNodes, options } = state;
+	const { rejectedNodes } = decisions;
 
 	await formatScopes(
 		root,
@@ -210,10 +185,8 @@ async function layOutDocument(
 	);
 	alignListItemHTML(root, { formattedNodes, options, rejectedNodes });
 
-	const parents = indexParents(root);
-
-	for (const region of listRegions(decisions)) {
-		if (region.kind !== 'inline' || isRejected(decisions, region)) {
+	for (const region of decisions.regions) {
+		if (region.kind !== 'inline' || decisions.rejectedRegions.has(region)) {
 			continue;
 		}
 
@@ -224,10 +197,11 @@ async function layOutDocument(
 				({ isInReferenceLabel, node }) =>
 					!isInReferenceLabel && !ignoredNodes.has(node)
 			)
-			.map((fragment) => toInlineFragment(fragment, parents));
+			.map(({ node }) => ({ blockType: region.node.type, node }));
 		const { container, node } = region;
 		const layout =
-			node.type === 'paragraph' && parents.get(node) === container.node
+			node.type === 'paragraph' &&
+			container.node.children[region.index] === node
 				? { container: container.node, paragraph: node }
 				: undefined;
 
@@ -248,7 +222,8 @@ async function formatScopes(
 	state: ScopeState,
 	nestingIndentation = 0
 ): Promise<void> {
-	const { blockFragments, formattedNodes, ignoredNodes, options } = state;
+	const { formattedNodes, ignoredNodes, options } = state;
+	const { blockFragments, containerAncestors } = state.decisions;
 
 	for (const [index, child] of container.children.entries()) {
 		if (!isParentNode(child)) {
@@ -259,7 +234,7 @@ async function formatScopes(
 			await formatScopes(
 				child,
 				{
-					ancestors: listContainerAncestors(state.decisions, child),
+					ancestors: containerAncestors.get(child) ?? [],
 					endsOpenBlocks: layout.endsOpenBlocks,
 					isListItem: false,
 					isPrintedTight: false,
@@ -280,8 +255,7 @@ async function formatScopes(
 	}
 
 	const hasFragments = container.children.some(
-		(child) =>
-			child.type === 'html' && blockFragments.has(child as AST.HTMLNode)
+		(child) => child.type === 'html' && blockFragments.has(child)
 	);
 
 	if (!hasFragments) {
@@ -299,7 +273,7 @@ async function formatScopes(
 			: layout;
 
 	try {
-		container.children = await layOutHTMLBlocks(
+		await layOutHTMLBlocks(
 			{
 				...blockLayout,
 				blockFragments,
@@ -321,7 +295,7 @@ async function formatScopes(
 function createLayoutError(
 	error: unknown,
 	scope: AST.Node,
-	decisions: RegionDecisions,
+	decisions: LayoutDecisions,
 	inlineRegion?: Regions.InlineRegion
 ): RegionLayoutError {
 	const node = getLayoutNode(error);
@@ -330,7 +304,7 @@ function createLayoutError(
 		const fragment = decisions.documentRegions.document.fragments.find(
 			(candidate) => candidate.node === node
 		)!;
-		const region = findFragmentRegion(decisions, fragment);
+		const region = decisions.owners.get(fragment)!;
 		const position = node.position?.start ?? region.position;
 		return new RegionLayoutError(error, [
 			{ region, problem: describeLayoutFailure(error, position) },
@@ -338,9 +312,10 @@ function createLayoutError(
 	}
 
 	const regions = new Set(
-		listRegions(decisions).filter(
+		decisions.regions.filter(
 			(region) =>
-				isWithin(region, scope) && !isRejected(decisions, region)
+				isWithin(region, scope) &&
+				!decisions.rejectedRegions.has(region)
 		)
 	);
 
@@ -375,20 +350,6 @@ function isWithin(region: Regions.Region, scope: AST.Node): boolean {
 	}
 
 	return false;
-}
-
-/**
- * Identifies the inline node’s parent and surrounding Markdown block.
- */
-function toInlineFragment(
-	fragment: Regions.Fragment,
-	parents: ReadonlyMap<AST.Node, AST.Node>
-): AST.Fragment {
-	return {
-		blockType: fragment.block!.type,
-		node: fragment.node,
-		parent: parents.get(fragment.node)!,
-	};
 }
 
 /**
@@ -531,7 +492,7 @@ async function formatListScopes(
 		await formatScopes(
 			item,
 			{
-				ancestors: listContainerAncestors(state.decisions, item),
+				ancestors: state.decisions.containerAncestors.get(item) ?? [],
 				endsOpenBlocks: false,
 				isListItem: true,
 				isPrintedTight,
@@ -622,58 +583,6 @@ function isNumberedAsOne(
 	}
 
 	return first !== 0 || third === 1;
-}
-
-/**
- * Collects nodes that Markdown ignore comments protect from formatting.
- */
-function collectIgnoredNodes(root: AST.RootNode): Set<AST.Node> {
-	const ignoredNodes = new Set<AST.Node>();
-	const pending: AST.Node[] = [root];
-
-	while (pending.length > 0) {
-		const node = pending.pop()!;
-		let previous: AST.Node | undefined;
-
-		for (const child of node.children ?? []) {
-			if (previous && getIgnoreCommentKind(previous) === 'next') {
-				markIgnored(child, ignoredNodes);
-			}
-
-			pending.push(child);
-			previous = child;
-		}
-	}
-
-	// Only closed ignore ranges at the document root take effect.
-	let rangeStart: number | undefined;
-
-	for (const [index, child] of root.children.entries()) {
-		const kind = getIgnoreCommentKind(child);
-
-		if (rangeStart === undefined && kind === 'start') {
-			rangeStart = index;
-		} else if (rangeStart !== undefined && kind === 'end') {
-			for (const ignored of root.children.slice(rangeStart + 1, index)) {
-				markIgnored(ignored, ignoredNodes);
-			}
-
-			rangeStart = undefined;
-		}
-	}
-
-	return ignoredNodes;
-}
-
-/**
- * Marks a node and its descendants as protected by an ignore comment.
- */
-function markIgnored(node: AST.Node, ignoredNodes: Set<AST.Node>): void {
-	ignoredNodes.add(node);
-
-	for (const child of node.children ?? []) {
-		markIgnored(child, ignoredNodes);
-	}
 }
 
 /**
