@@ -75,9 +75,16 @@ export default async function preprocessMarkdown(
 	}
 
 	const decisions = await decideRegions(root, options);
+	const { allRegions, problems } = decisions;
+
+	// A reused root may still have a record of previously formatted HTML.
+	if (allRegions.length === 0) {
+		formattedHTMLNodesByRoot.delete(root);
+		return root;
+	}
+
 	const formattedNodes = new WeakSet<AST.Node>();
-	const { problems, regions } = decisions;
-	const { fragments, ignoredNodes } = decisions.documentRegions.document;
+	const { fragments, ignoredNodes } = decisions.document;
 	const snapshots = Array.from(walkMarkdown(root), ({ node }) => ({
 		node,
 		properties: { ...node },
@@ -105,11 +112,11 @@ export default async function preprocessMarkdown(
 
 		// Reject any remaining regions if a retry would fail the same way.
 		if (rejections.every(({ region }) => problems.has(region))) {
-			if (problems.size === regions.length) {
+			if (problems.size === allRegions.length) {
 				break;
 			}
 
-			for (const region of regions) {
+			for (const region of allRegions) {
 				if (!problems.has(region)) {
 					problems.set(region, {
 						...rejections[0]!.problem,
@@ -182,7 +189,7 @@ async function layOutDocument(
 		}
 	}
 
-	for (const region of decisions.regions) {
+	for (const region of decisions.allRegions) {
 		if (region.kind !== 'inline' || decisions.rejectedRegions.has(region)) {
 			continue;
 		}
@@ -210,7 +217,7 @@ async function layOutDocument(
 	}
 
 	// Without fragments, no role can change.
-	if (!print || decisions.documentRegions.document.fragments.length === 0) {
+	if (!print || decisions.document.fragments.length === 0) {
 		return [];
 	}
 	return checkPrintedRegions(
@@ -368,7 +375,7 @@ function rejectLayout(
 	const node = getLayoutNode(error);
 
 	if (node) {
-		const fragment = decisions.documentRegions.document.fragments.find(
+		const fragment = decisions.document.fragments.find(
 			(candidate) => candidate.node === node
 		)!;
 		const region = decisions.owners.get(fragment)!;
@@ -377,7 +384,7 @@ function rejectLayout(
 	}
 
 	const regions = new Set(
-		decisions.regions.filter(
+		decisions.allRegions.filter(
 			(region) =>
 				isWithin(region, scope) &&
 				!decisions.rejectedRegions.has(region)

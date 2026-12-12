@@ -42,15 +42,38 @@ type Matching = {
 export default async function findDocumentRegions(
 	document: Regions.Document
 ): Promise<Regions.DocumentRegions> {
-	return {
+	const result: Regions.DocumentRegions = {
+		containerAncestors: new Map(),
 		document,
-		regions: await findContainerRegions(
-			document.root,
-			undefined,
-			[],
-			document
-		),
+		owners: new Map(),
+		regions: [],
 	};
+	result.regions = await findContainerRegions(document.root, [], result);
+	return result;
+}
+
+/**
+ * Visits regions in document order. Passing the rejection map skips descendants
+ * of rejected regions so only the outermost ones can trigger notices.
+ */
+export function* walkRegions(
+	roots: ReadonlyArray<Regions.Region>,
+	rejected?: ReadonlyMap<Regions.Region, unknown>
+): Generator<Regions.Region> {
+	const pending = roots.toReversed();
+
+	while (pending.length > 0) {
+		const region = pending.pop()!;
+		yield region;
+
+		if (rejected?.has(region)) {
+			continue;
+		}
+
+		for (let index = region.regions.length - 1; index >= 0; index--) {
+			pending.push(region.regions[index]!);
+		}
+	}
 }
 
 /**
@@ -321,9 +344,8 @@ async function readBlockStructure(
  */
 async function findContainerRegions(
 	container: Regions.Container,
-	enclosing: Regions.BlockRegion | undefined,
 	ancestors: ReadonlyArray<Regions.Element>,
-	document: Regions.Document
+	result: Regions.DocumentRegions
 ): Promise<Regions.Region[]> {
 	const {
 		blocks,
@@ -334,7 +356,26 @@ async function findContainerRegions(
 		return [];
 	}
 
-	const { protections } = document;
+	const {
+		containerAncestors,
+		document: { protections },
+		owners,
+	} = result;
+
+	if (blocks.length > 0) {
+		containerAncestors.set(
+			container.node,
+			ancestors.map(({ name }) => name)
+		);
+	}
+
+	function register<T extends Regions.Region>(region: T): T {
+		for (const fragment of region.fragments) {
+			owners.set(fragment, region);
+		}
+		return region;
+	}
+
 	const matching = await matchRawTags(blocks, ancestors);
 	const outer: Regions.Region[] = [];
 	const stack: Regions.BlockRegion[] = [];
@@ -343,19 +384,18 @@ async function findContainerRegions(
 		run: Regions.JoinedRegion,
 		context: Regions.Element[]
 	): Regions.BlockRegion {
-		const nodes = children.slice(run.firstIndex, run.lastIndex + 1);
-		return {
+		return register({
 			...run,
 			ancestors: context,
 			container,
 			elements: [],
 			kind: 'block',
-			nodes,
-			parent: stack.at(-1) ?? enclosing,
-			position: nodes[0]!.position?.start ?? UNKNOWN_POINT,
+			parent: undefined,
+			position:
+				children[run.firstIndex]!.position?.start ?? UNKNOWN_POINT,
 			regions: [],
 			unpairedClosingTags: [],
-		};
+		});
 	}
 
 	if (matching.overflow) {
@@ -405,20 +445,22 @@ async function findContainerRegions(
 		}
 
 		if (!isSetext) {
-			inlines.push({
-				ancestors: context,
-				container,
-				elements,
-				fragments,
-				index,
-				isProtected: protections.has(node),
-				kind: 'inline',
-				node,
-				parent: undefined,
-				position: node.position?.start ?? UNKNOWN_POINT,
-				regions: [],
-				unpairedClosingTags,
-			});
+			inlines.push(
+				register({
+					ancestors: context,
+					container,
+					elements,
+					fragments,
+					index,
+					isProtected: protections.has(node),
+					kind: 'inline',
+					node,
+					parent: undefined,
+					position: node.position?.start ?? UNKNOWN_POINT,
+					regions: [],
+					unpairedClosingTags,
+				})
+			);
 		}
 	}
 
@@ -428,8 +470,22 @@ async function findContainerRegions(
 		container.containers,
 		(nested) => nested.index
 	);
-	const owners = new Map<number, Regions.BlockRegion>();
+
+	const firstOpen = openText[0]?.opening.fragment;
 	const joined = new Set<number>();
+
+	function attach(
+		region: Regions.Region,
+		parent: Regions.BlockRegion | undefined,
+		index: number
+	): void {
+		region.parent = parent;
+		(parent?.regions ?? outer).push(region);
+
+		if (parent?.laterRegions && !joined.has(index)) {
+			parent.laterRegions.push(region);
+		}
+	}
 
 	// A block belongs to the innermost run open at its index. Runs can nest
 	// thousands deep, so only Markdown containers use recursion.
@@ -441,32 +497,16 @@ async function findContainerRegions(
 		const previous = stack.at(-1);
 		const run = runs.get(index);
 
-		function attach(
-			region: Regions.Region,
-			parent: Regions.BlockRegion | undefined
-		): void {
-			region.parent = parent ?? enclosing;
-			(parent?.regions ?? outer).push(region);
-
-			if (parent?.laterRegions && !joined.has(index)) {
-				parent.laterRegions.push(region);
-			}
-		}
-
 		if (run) {
 			const region = createBlock(run, contextAt(index));
-			attach(region, previous);
+			attach(region, previous, index);
 			stack.push(region);
-
-			for (const fragment of run.fragments) {
-				owners.set(fragment.index, region);
-			}
 
 			if (run.lastIndex === children.length) {
 				// All open-ended spans share one endpoint. Recover the runs
 				// they joined so directives silence only the HTML they cover.
 				region.lastIndex--;
-				region.elements = openText;
+				region.elements = [...openText];
 				region.joinedRegions = [];
 				region.laterRegions = [];
 				const closed = spans.filter(
@@ -493,7 +533,6 @@ async function findContainerRegions(
 		}
 
 		// If a table cell opens the run, earlier cells stay outside it.
-		const firstOpen = openText[0]?.opening.fragment;
 		let before = run && firstOpen?.index === index;
 
 		for (const inline of inlineAt.get(index) ?? []) {
@@ -501,29 +540,28 @@ async function findContainerRegions(
 				before = false;
 			}
 
-			attach(inline, before ? previous : stack.at(-1));
+			attach(inline, before ? previous : stack.at(-1), index);
 		}
 
 		for (const nested of nestedAt.get(index) ?? []) {
 			const nestedRegions = await findContainerRegions(
 				nested,
-				stack.at(-1) ?? enclosing,
 				contextAt(index),
-				document
+				result
 			);
 
 			for (const region of nestedRegions) {
-				attach(region, stack.at(-1));
+				attach(region, stack.at(-1), index);
 			}
 		}
 	}
 
 	for (const element of matching.elements) {
-		owners.get(element.opening.fragment.index)!.elements.push(element);
+		owners.get(element.opening.fragment)!.elements.push(element);
 	}
 
 	for (const tag of matching.unpairedClosingTags) {
-		owners.get(tag.fragment.index)!.unpairedClosingTags.push(tag);
+		owners.get(tag.fragment)!.unpairedClosingTags.push(tag);
 	}
 	return outer;
 }

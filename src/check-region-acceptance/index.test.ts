@@ -31,9 +31,10 @@ function describeRegions(
 			region.container.kind === 'root'
 				? ''
 				: ` in ${region.container.kind}`;
+		const { children } = region.container.node;
 		const lines =
 			region.kind === 'block'
-				? `${region.nodes[0]!.position!.start.line}-${region.nodes.at(-1)!.position!.end.line}`
+				? `${children[region.firstIndex]!.position!.start.line}-${children[region.lastIndex]!.position!.end.line}`
 				: `${region.node.position!.start.line}`;
 		const protection = region.isProtected ? ' protected' : '';
 

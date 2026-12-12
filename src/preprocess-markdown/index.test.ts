@@ -10,7 +10,7 @@ import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
 import * as pluginMarkdownHTML from '../index.ts';
-import preprocessMarkdown from './index.ts';
+import preprocessMarkdown, { formattedHTMLNodesByRoot } from './index.ts';
 
 const OPTIONS = {
 	printWidth: 80,
@@ -59,12 +59,29 @@ test('returns documents without raw HTML unchanged', async () => {
 	};
 	const root: AST.RootNode = { children: [paragraph], type: 'root' };
 
-	const result = await preprocessMarkdown(root, OPTIONS);
+	const print = vi.fn();
+	const result = await preprocessMarkdown(root, OPTIONS, print);
 
+	expect(print).not.toHaveBeenCalled();
 	expect(result).toBe(root);
 	expect(root.children).toStrictEqual([
 		{ children: [{ type: 'text', value: 'foo' }], type: 'paragraph' },
 	]);
+});
+
+test('forgets previously formatted nodes when a reused root has no HTML left', async () => {
+	const root: AST.RootNode = {
+		children: [{ type: 'html', value: '<p   >foo</p>' }],
+		type: 'root',
+	};
+	await preprocessMarkdown(root, OPTIONS);
+
+	expect(formattedHTMLNodesByRoot.has(root)).toBe(true);
+
+	root.children = [];
+	await preprocessMarkdown(root, OPTIONS);
+
+	expect(formattedHTMLNodesByRoot.has(root)).toBe(false);
 });
 
 test('formats HTML blocks in nested containers without source positions', async () => {
@@ -370,7 +387,7 @@ test('restores the document when a repeated role check leaves no region to rejec
 				decisions: RegionDecisions
 			): ReturnType<typeof PrintedFragments.findChangedRoles> => [
 				{
-					region: decisions.regions[0]!,
+					region: decisions.allRegions[0]!,
 					problem: {
 						kind: 'unsafe-layout',
 						position: { column: 1, line: 1, offset: 0 },
@@ -426,7 +443,7 @@ test('rejects remaining regions when a failed role check names only rejected one
 				decisions: RegionDecisions
 			): ReturnType<typeof PrintedFragments.findChangedRoles> => [
 				{
-					region: decisions.regions[0]!,
+					region: decisions.allRegions[0]!,
 					problem: {
 						kind: 'unsafe-layout',
 						position: { column: 1, line: 1, offset: 0 },

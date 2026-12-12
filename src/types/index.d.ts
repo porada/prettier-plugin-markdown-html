@@ -129,7 +129,6 @@ export namespace Regions {
 		// An extended run lists its nested regions outside the joined regions
 		// in source order.
 		laterRegions?: Region[];
-		nodes: AST.Node[];
 		// When present, this is the first open element beyond the limit, and
 		// the region spans the container and its descendants.
 		overflow?: Element;
@@ -176,7 +175,10 @@ export namespace Regions {
 	};
 
 	export type DocumentRegions = {
+		// The enclosing HTML elements determine each container’s layout.
+		containerAncestors: Map<AST.Node, string[]>;
 		document: Document;
+		owners: Map<Fragment, Region>;
 		// The outermost regions appear in source order.
 		regions: Region[];
 	};

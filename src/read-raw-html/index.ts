@@ -273,7 +273,7 @@ export function createContainer(
 	};
 }
 
-type HTMLLocation = {
+export type HTMLLocation = {
 	container: Regions.Container;
 	index: number;
 	inline?: Regions.InlineBlock | undefined;

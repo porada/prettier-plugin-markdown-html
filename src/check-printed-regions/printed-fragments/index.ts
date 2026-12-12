@@ -2,6 +2,7 @@ import type {
 	LayoutDecisions,
 	LayoutProblem,
 } from '../../decide-regions/index.ts';
+import type { HTMLLocation } from '../../read-raw-html/index.ts';
 import type { AST, Regions } from '../../types/index.d.ts';
 import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';
 import { walkMarkdown } from '../../markdown-depth/index.ts';
@@ -21,7 +22,7 @@ import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
 
 type InlineHTML = {
 	block: AST.Node;
-	containers: ReadonlyArray<AST.Node>;
+	container: Regions.Container;
 	isInReferenceLabel: boolean;
 	tag: AST.Node;
 };
@@ -33,7 +34,9 @@ type PrintedParagraph = {
 };
 
 export type RoleSentinels = {
+	digits: string;
 	markers: ReadonlyMap<AST.Node, string>;
+	nodes: ReadonlyMap<string, AST.Node>;
 	paragraphStartSuffix: string;
 };
 
@@ -50,14 +53,12 @@ const INLINE_CONTAINER_TYPES: ReadonlySet<string | undefined> = new Set([
 	'strong',
 ]);
 
-const PARAGRAPH_START_SUFFIX = '\0';
-
 // Use characters that Prettier prints at zero width for sentinels. These
 // include control characters other than tabs and line breaks, and diacritics in
 // the Combining Diacritical Marks block.
 const SENTINEL_CHARACTERS = [
 	// Each pair gives a range’s first code point and length.
-	[0x1, 31],
+	[0x0, 32],
 	[0x80, 32],
 	[0x3_00, 112],
 ]
@@ -68,10 +69,7 @@ const SENTINEL_CHARACTERS = [
 	)
 	.filter((character) => !/[\t\n\r]/.test(character));
 
-const SENTINEL_PATTERN = new RegExp(
-	`[${PARAGRAPH_START_SUFFIX}${SENTINEL_CHARACTERS.join('')}]`,
-	'gu'
-);
+const SENTINEL_PATTERN = new RegExp(`[${SENTINEL_CHARACTERS.join('')}]`, 'gu');
 
 /**
  * Marks surviving, unprotected fragments and both ends of paragraphs containing
@@ -82,39 +80,48 @@ export function createRoleSentinels(
 	decisions: LayoutDecisions,
 	excluded: ReadonlySet<string> = new Set()
 ): RoleSentinels {
-	const { source } = decisions.documentRegions.document;
+	const { fragments, source } = decisions.document;
 	const used = new Set(source.match(SENTINEL_PATTERN));
-	const [paragraphStartSuffix = PARAGRAPH_START_SUFFIX, ...digits] = [
-		PARAGRAPH_START_SUFFIX,
-		...SENTINEL_CHARACTERS,
-	].filter((character) => !used.has(character) && !excluded.has(character));
+	const [paragraphStartSuffix = '\0', ...digits] = SENTINEL_CHARACTERS.filter(
+		(character) => !used.has(character) && !excluded.has(character)
+	);
 	const markers = new Map<AST.Node, string>();
-	const sentinels = { markers, paragraphStartSuffix };
+	const nodes = new Map<string, AST.Node>();
 
-	if (digits.length === 0) {
-		return sentinels;
-	}
+	function mark(node: AST.Node): void {
+		if (markers.has(node)) {
+			return;
+		}
 
-	const nodes = new Set<AST.Node>();
+		const marker = encodeSentinel(markers.size, digits);
+		markers.set(node, marker);
+		nodes.set(marker, node);
 
-	for (const { node, protection } of decisions.documentRegions.document
-		.fragments) {
-		if (!protection) {
-			nodes.add(node);
+		if (node.type === 'paragraph') {
+			nodes.set(marker + paragraphStartSuffix, node);
 		}
 	}
 
-	for (const { block } of decisions.checkedFragments) {
-		if (block?.type === 'paragraph') {
-			nodes.add(block);
+	if (digits.length > 0) {
+		for (const { node, protection } of fragments) {
+			if (!protection) {
+				mark(node);
+			}
+		}
+
+		for (const { block } of decisions.checkedFragments) {
+			if (block?.type === 'paragraph') {
+				mark(block);
+			}
 		}
 	}
-
-	for (const [index, node] of [...nodes].entries()) {
-		markers.set(node, encodeSentinel(index, digits));
-	}
-
-	return sentinels;
+	// The first markers use each available digit once before combining them.
+	return {
+		markers,
+		nodes,
+		paragraphStartSuffix,
+		digits: digits.slice(0, markers.size).join(''),
+	};
 }
 
 /**
@@ -123,37 +130,22 @@ export function createRoleSentinels(
  */
 export function locateRoleSentinels(
 	printed: string,
-	{ markers, paragraphStartSuffix }: RoleSentinels
+	{ digits, nodes, paragraphStartSuffix }: RoleSentinels
 ): {
 	ambiguous: Set<string>;
 	offsets: Map<AST.Node, number>;
 	paragraphStarts: Map<AST.Node, number>;
 	text: string;
 } {
-	const nodes = new Map<string, AST.Node>();
 	const offsets = new Map<AST.Node, number>();
 	const paragraphStarts = new Map<AST.Node, number>();
 	const ambiguous = new Set<string>();
-	const digits = new Set<string>();
-
-	for (const [node, sentinel] of markers) {
-		nodes.set(sentinel, node);
-
-		if (node.type === 'paragraph') {
-			nodes.set(`${sentinel}${paragraphStartSuffix}`, node);
-		}
-
-		for (const digit of sentinel) {
-			digits.add(digit);
-		}
-	}
-
 	let text = '';
 	let offset = 0;
 
 	for (const match of printed.matchAll(
 		new RegExp(
-			`[${[...digits].join('')}]+${paragraphStartSuffix}?|${paragraphStartSuffix}`,
+			`[${digits}]+${paragraphStartSuffix}?|${paragraphStartSuffix}`,
 			'gu'
 		)
 	)) {
@@ -310,7 +302,7 @@ function countHardBreaks(
  * paragraph of a task item can start earlier at the checkbox.
  */
 function startsAtBoundary(
-	{ block, containers }: InlineHTML,
+	{ block, container }: InlineHTML,
 	text: string,
 	start: number
 ): boolean {
@@ -319,7 +311,7 @@ function startsAtBoundary(
 	if (printedStart < start) {
 		return (
 			/^\[[ x]\][\t ]+$/.test(text.slice(printedStart, start)) &&
-			isTaskParagraph(containers.at(-1), block)
+			isTaskParagraph(container.node, block)
 		);
 	}
 
@@ -327,7 +319,7 @@ function startsAtBoundary(
 }
 
 type TrialIndex = {
-	blocks: PrintedBlock[];
+	blocks: HTMLLocation[];
 	inlineStarts: Map<number | undefined, InlineHTML>;
 };
 
@@ -335,30 +327,21 @@ type TrialIndex = {
  * Indexes block and inline HTML together to share container boundaries.
  */
 export function indexTrial(root: AST.RootNode): TrialIndex {
-	const blocks: PrintedBlock[] = [];
+	const blocks: HTMLLocation[] = [];
 	const inlineStarts: TrialIndex['inlineStarts'] = new Map();
 
-	for (const {
-		container,
-		index,
-		inline,
-		isInReferenceLabel,
-		node,
-	} of walkHTML(createContainer(root), 'trial')) {
+	for (const location of walkHTML(createContainer(root), 'trial')) {
+		const { container, inline, isInReferenceLabel, node } = location;
+
 		if (inline) {
 			inlineStarts.set(node.position?.start.offset, {
 				block: inline.node,
-				containers: listContainerNodes(container),
+				container,
 				isInReferenceLabel,
 				tag: node,
 			});
 		} else if (node.position) {
-			blocks.push({
-				containers: listSourceContainers(container),
-				index,
-				node,
-				parent: container.node,
-			});
+			blocks.push(location);
 		}
 	}
 	return { blocks, inlineStarts };
@@ -370,7 +353,7 @@ export function indexTrial(root: AST.RootNode): TrialIndex {
  */
 function hasUnsafeParagraphLine(
 	text: string,
-	{ block, containers, tag }: InlineHTML,
+	{ block, container, tag }: InlineHTML,
 	paragraphs: Map<AST.Node, PrintedParagraph>
 ): boolean {
 	let paragraph = paragraphs.get(block);
@@ -379,7 +362,7 @@ function hasUnsafeParagraphLine(
 		const [first, ...later] = readLinesFromContentEdge(
 			text,
 			block,
-			containers
+			listContainerNodes(container)
 		)!;
 		const start = block.position!.start.offset!;
 		const lineBreaks = [
@@ -567,20 +550,20 @@ export function findChangedBlocks(
  * container and text. An open block needs a blank line before the next sibling.
  */
 function matchesBlock(
-	{ containers, index, node, parent }: PrintedBlock,
+	{ container, index, node }: HTMLLocation,
 	fragment: Regions.Fragment,
 	lines: string[],
 	prefix: string
 ): boolean {
 	if (
-		containers !== listSourceContainers(fragment.container) ||
+		!sameContainers(fragment.container, container) ||
 		prefix.includes('\n')
 	) {
 		return false;
 	}
 
-	const parsed = node.value!.split('\n');
-	const next = parent.children![index + 1];
+	const parsed = node.value.split('\n');
+	const next = container.node.children[index + 1];
 	return (
 		lines.every((line, i) => parsed[i]?.trimEnd() === line.trimEnd()) &&
 		!(
@@ -589,14 +572,6 @@ function matchesBlock(
 		)
 	);
 }
-
-type PrintedBlock = {
-	// The path lists the enclosing Markdown containers starting at the root.
-	containers: string;
-	index: number;
-	node: AST.Node;
-	parent: AST.Node;
-};
 
 /**
  * Locates a fragment’s start in the original Markdown. Layout can move an HTML
@@ -611,16 +586,20 @@ function locateFragment(
 
 	return offset === undefined
 		? /* v8 ignore next -- @preserve */ region.position
-		: locateOffset(decisions.documentRegions.document, offset);
+		: locateOffset(decisions.document, offset);
 }
 
 /**
- * Returns the path of Markdown container kinds from the root to this container.
+ * Compares container types from the inside out. Only roots lack parents.
  */
-function listSourceContainers(container: Regions.Container): string {
-	return container.parent
-		? `${listSourceContainers(container.parent)}/${container.kind}`
-		: container.kind;
+function sameContainers(
+	source: Regions.Container,
+	trial: Regions.Container
+): boolean {
+	return (
+		source.kind === trial.kind &&
+		(!source.parent || sameContainers(source.parent, trial.parent!))
+	);
 }
 
 /**

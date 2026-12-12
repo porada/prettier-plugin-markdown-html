@@ -1,7 +1,9 @@
 import type { ParserOptions } from 'prettier';
 import type { AST, Regions } from '../types/index.d.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
-import findDocumentRegions from '../find-document-regions/index.ts';
+import findDocumentRegions, {
+	walkRegions,
+} from '../find-document-regions/index.ts';
 import {
 	findEmbeddedIgnore,
 	getIgnoreCommentKind,
@@ -29,14 +31,12 @@ export type NestingProblem = {
 	position: AST.Point | undefined;
 };
 
-export type RegionDecisions = {
-	containerAncestors: ReadonlyMap<AST.Node, string[]>;
-	documentRegions: Regions.DocumentRegions;
-	owners: ReadonlyMap<Regions.Fragment, Regions.Region>;
+export type RegionDecisions = Regions.DocumentRegions & {
+	// The flat list includes nested regions, each following its parent.
+	allRegions: ReadonlyArray<Regions.Region>;
 	// Each entry gives the reason a region was rejected during acceptance,
 	// formatting, or layout.
 	problems: Map<Regions.Region, Rejection>;
-	regions: ReadonlyArray<Regions.Region>;
 };
 
 type Rejection = Notice | Regions.Suppression;
@@ -59,33 +59,10 @@ export default async function decideRegions(
 ): Promise<RegionDecisions> {
 	const document = readRawHTML(root, options.originalText ?? '');
 	const documentRegions = await findDocumentRegions(document);
-	const { problems, regions } = await checkRegionAcceptance(documentRegions);
-	const owners = new Map<Regions.Fragment, Regions.Region>();
-	const containerAncestors = new Map<AST.Node, string[]>();
-
-	// Parents come first, so the last region for each fragment is its
-	// innermost owner. All regions in a container share its outer elements.
-	for (const region of regions) {
-		const { container } = region;
-
-		if (!containerAncestors.has(container.node)) {
-			containerAncestors.set(
-				container.node,
-				region.ancestors
-					.filter(
-						({ opening }) =>
-							opening.fragment.container !== container
-					)
-					.map(({ opening }) => opening.name)
-			);
-		}
-
-		for (const fragment of region.fragments) {
-			owners.set(fragment, region);
-		}
-	}
-
-	return { containerAncestors, documentRegions, owners, problems, regions };
+	return {
+		...documentRegions,
+		...(await checkRegionAcceptance(documentRegions)),
+	};
 }
 
 /**
@@ -147,19 +124,13 @@ function areJoinedRegionsSilenced(
  * Checks this region and its descendants for HTML beyond ignore directives.
  */
 function hasFormattableHTML(region: Regions.Region): boolean {
-	const pending = [region];
-
-	for (const current of pending) {
+	for (const current of walkRegions([region])) {
 		if (
 			current.fragments.some(
 				({ node }) => getIgnoreCommentKind(node) === undefined
 			)
 		) {
 			return true;
-		}
-
-		for (const nested of current.regions) {
-			pending.push(nested);
 		}
 	}
 
@@ -183,7 +154,7 @@ export function prepareLayout(decisions: RegionDecisions): LayoutDecisions {
 	const blockFragments = new Set<AST.Node>();
 	const checkedFragments: Regions.Fragment[] = [];
 
-	for (const fragment of decisions.documentRegions.document.fragments) {
+	for (const fragment of decisions.document.fragments) {
 		if (rejectedRegions.has(decisions.owners.get(fragment)!)) {
 			rejectedNodes.add(fragment.node);
 			continue;
@@ -234,31 +205,19 @@ export function listNotices(
 	decisions: RegionDecisions
 ): Array<{ problem: Notice; region: Regions.Region }> {
 	const notices: Array<{ problem: Notice; region: Regions.Region }> = [];
-	const pending = decisions.documentRegions.regions.toReversed();
 
-	for (let region = pending.pop(); region; region = pending.pop()) {
+	for (const region of walkRegions(decisions.regions, decisions.problems)) {
 		const rejection = decisions.problems.get(region);
 
-		if (rejection) {
-			// An extended rejection can still warrant a notice when an embedded
-			// ignore comment silences only part of it.
-			if (!isSilenced(region)) {
-				notices.push({
-					region,
-					problem:
-						rejection.kind === 'embedded-ignore'
-							? { kind: 'input', position: region.position }
-							: rejection,
-				});
-			}
-
-			continue;
-		}
-
-		for (const nested of region.regions.toReversed()) {
-			pending.push(nested);
+		if (rejection && !isSilenced(region)) {
+			notices.push({
+				region,
+				problem:
+					rejection.kind === 'embedded-ignore'
+						? { kind: 'input', position: region.position }
+						: rejection,
+			});
 		}
 	}
-
 	return notices;
 }

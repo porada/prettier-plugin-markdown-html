@@ -1,6 +1,9 @@
 import type { NativeHTMLNode } from '../format-html/index.ts';
 import type { Regions } from '../types/index.d.ts';
-import { findEndFragment } from '../find-document-regions/index.ts';
+import {
+	findEndFragment,
+	walkRegions,
+} from '../find-document-regions/index.ts';
 import { parseNativeHTML, visitHTML } from '../format-html/index.ts';
 import {
 	findForeignTagPosition,
@@ -24,36 +27,17 @@ type ParseError = Error & {
 type RegionHTML = ReturnType<typeof renderRegionHTML>;
 
 /**
- * Lists every region in source order, each before the regions nested in it.
- */
-export function listRegions(
-	documentRegions: Regions.DocumentRegions
-): Regions.Region[] {
-	const regions: Regions.Region[] = [];
-	const pending = documentRegions.regions.toReversed();
-
-	for (let region = pending.pop(); region; region = pending.pop()) {
-		regions.push(region);
-
-		for (const nested of region.regions.toReversed()) {
-			pending.push(nested);
-		}
-	}
-
-	return regions;
-}
-
-/**
- * A region’s HTML includes accepted child blocks. Walking the source list
- * backwards decides every child before its parent without recursive calls.
+ * Returns the regions in source order and the reasons for any rejections.
+ * Checks children first because a parent’s HTML includes only accepted child
+ * blocks. Layout can still reject an accepted region.
  */
 export default async function checkRegionAcceptance(
 	documentRegions: Regions.DocumentRegions
 ): Promise<{
+	allRegions: Regions.Region[];
 	problems: Map<Regions.Region, Regions.Problem | Regions.Suppression>;
-	regions: Regions.Region[];
 }> {
-	const regions = listRegions(documentRegions);
+	const regions = [...walkRegions(documentRegions.regions)];
 	const problems = new Map<
 		Regions.Region,
 		Regions.Problem | Regions.Suppression
@@ -67,11 +51,12 @@ export default async function checkRegionAcceptance(
 			problems.set(region, problem);
 		}
 	}
-	return { problems, regions };
+	return { allRegions: regions, problems };
 }
 
 /**
- * Finds the first input problem after applying ignore and limit rules.
+ * Finds the first reason to skip a region. An embedded `prettier-ignore`
+ * comment and the open element limit take precedence over HTML errors.
  */
 async function findProblem(
 	region: Regions.Region,
