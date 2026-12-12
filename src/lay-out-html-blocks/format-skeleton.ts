@@ -9,40 +9,19 @@ import formatHTML, {
 	trimHTMLWhitespace,
 } from '../format-html/index.ts';
 import { isPreformattedOrRawTextTag } from '../html-tags/index.ts';
-import { findBlockBoundaryLines } from '../markdown-html-blocks/index.ts';
 import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 
-type FragmentPiece = {
-	end: number;
-	kind: 'fragment';
-	node: AST.HTMLNode;
-	start: number;
-	text: string;
-};
-
-type MarkerPiece = {
-	end: number;
-	id: number;
-	// A separator marks adjacent fragments with no Markdown between them.
-	isSeparator: boolean;
-	kind: 'marker';
-	// A marker for a Markdown block refers back to that node.
-	node?: AST.Node;
-	start: number;
-	text: string;
-};
-
-type SkeletonPiece = FragmentPiece | MarkerPiece;
-
 type MarkupToken = {
 	end: number;
-	kind: 'comment' | 'markup' | 'preserved' | 'tag';
+	kind: 'markup' | 'preserved' | 'tag';
 	start: number;
 };
 
+// An `undefined` slot represents a marker whose ID is the slot index.
 type Skeleton = {
-	pieces: SkeletonPiece[];
+	blocks: Map<number, AST.Node>;
+	pieces: Array<AST.HTMLNode | undefined>;
 	text: string;
 };
 
@@ -52,47 +31,63 @@ const RAW_P_PATTERN = new RegExp(
 	'i'
 );
 
-export type SkeletonFormatter = (
-	scope: AST.BlockScope,
-	brokenFragments: ReadonlySet<AST.HTMLNode>,
-	options: ParserOptions
-) => Promise<ReadonlyMap<AST.HTMLNode, string>>;
-
 /**
- * Creates a formatter that reuses the source scope’s markers across layouts.
+ * Reuses the same marker names for both layouts of a scope.
  */
 export default function createSkeletonFormatter(
-	sourceScope: AST.BlockScope
-): SkeletonFormatter {
-	const marker = createMarker(sourceScope);
+	scope: AST.BlockScope,
+	options: ParserOptions
+): (broken: ReadonlySet<AST.HTMLNode>) => Promise<Map<AST.HTMLNode, string>> {
+	const marker = createMarker(scope);
+	// Use `div` for an enclosing `p` so a Markdown block can’t close it early.
+	const ancestors = scope.ancestors.map((name) =>
+		name === 'p' ? 'div' : name
+	);
+	const prefix = ancestors.map((name) => `<${name}>`).join('');
+	const suffix = ancestors
+		.toReversed()
+		.map((name) => `</${name}>`)
+		.join('');
 
-	return formatSkeleton.bind(undefined, marker);
+	return async (broken) => {
+		let paragraphs: Set<AST.Node> | undefined;
+
+		if (
+			scope.children.some(
+				(node) =>
+					isFragment(scope, node) && RAW_P_PATTERN.test(node.value)
+			)
+		) {
+			paragraphs = await findParagraphContent(
+				buildSkeleton(scope, marker, broken, prefix)
+			);
+		}
+
+		const { pieces, text } = buildSkeleton(
+			scope,
+			marker,
+			broken,
+			prefix,
+			paragraphs ?? new Set()
+		);
+		return splitFragments(
+			marker,
+			pieces,
+			await formatHTML(`${text}\n${suffix}`, options),
+			options
+		);
+	};
 }
 
 /**
- * Formats a scope’s HTML and returns the formatted text for each fragment.
+ * Recovers each fragment from the HTML between consecutive markers.
  */
-async function formatSkeleton(
+async function splitFragments(
 	marker: Marker,
-	scope: AST.BlockScope,
-	brokenFragments: ReadonlySet<AST.HTMLNode>,
+	pieces: Skeleton['pieces'],
+	printed: string,
 	options: ParserOptions
-): Promise<ReadonlyMap<AST.HTMLNode, string>> {
-	const paragraphContent = await findParagraphContent(
-		scope,
-		marker,
-		brokenFragments
-	);
-	const isInParagraph = (node: AST.Node): boolean =>
-		paragraphContent.has(node);
-	const skeleton = buildSkeleton(
-		scope,
-		marker,
-		brokenFragments,
-		isInParagraph
-	);
-	const printed = await formatHTML(renderSkeleton(scope, skeleton), options);
-
+): Promise<Map<AST.HTMLNode, string>> {
 	await checkFormattedHTML(printed, options);
 
 	const formatted = marker.removeBreaks(printed);
@@ -103,32 +98,32 @@ async function formatSkeleton(
 	let offset = 0;
 	let markerIndex = 0;
 
-	for (const [index, piece] of skeleton.pieces.entries()) {
-		if (piece.kind === 'fragment') {
-			const next = skeleton.pieces[index + 1];
-			const followedByFragment = next?.kind === 'fragment';
-			const end = followedByFragment
-				? findCommentEnd(formatted, offset, piece.node.value)
-				: markers[markerIndex]?.start;
+	for (const [index, node] of pieces.entries()) {
+		const match = markers[markerIndex];
+
+		if (node) {
+			// Complete comments can directly precede another fragment.
+			const adjacent = pieces[index + 1] !== undefined;
+			const end = adjacent
+				? findCommentEnd(formatted, offset, node.value)
+				: match?.start;
 
 			if (end === undefined) {
-				reportUnsafeLayout(followedByFragment ? piece.node : undefined);
+				reportUnsafeLayout(adjacent ? node : undefined);
 			}
 
 			values.set(
-				piece.node,
+				node,
 				removeAddedBlankLines(
 					trimHTMLWhitespace(formatted.slice(offset, end)),
-					piece.node
+					node
 				)
 			);
 			offset = end;
 			continue;
 		}
 
-		const match = markers[markerIndex];
-
-		if (match?.id !== piece.id) {
+		if (match?.id !== index) {
 			reportUnsafeLayout();
 		}
 
@@ -158,67 +153,17 @@ function findCommentEnd(
 }
 
 /**
- * Joins a skeleton’s pieces into the HTML that Prettier formats, closing the
- * raw ancestors at the end.
+ * Finds Markdown blocks inside raw `p` elements. The initial parse uses comment
+ * markers because element markers could close a paragraph early.
  */
-function renderSkeleton(scope: AST.BlockScope, skeleton: Skeleton): string {
-	const lines = skeleton.pieces.map((piece) => piece.text);
-
-	if (scope.ancestors.length > 0) {
-		lines.unshift(
-			scope.ancestors.map((name) => `<${getAncestorName(name)}>`).join('')
-		);
-	}
-
-	lines.push(
-		scope.ancestors
-			.toReversed()
-			.map((name) => `</${getAncestorName(name)}>`)
-			.join('')
-	);
-
-	return lines.join('\n');
-}
-
-/**
- * Returns the tag name to use during layout. Substitutes `div` for an open `p`
- * so the container’s HTML blocks and Markdown cannot close it early.
- */
-function getAncestorName(name: string): string {
-	return name === 'p' ? 'div' : name;
-}
-
-/**
- * Finds Markdown blocks that need a comment marker inside a raw `p` element.
- */
-async function findParagraphContent(
-	scope: AST.BlockScope,
-	marker: Marker,
-	brokenFragments: ReadonlySet<AST.HTMLNode>
-): Promise<Set<AST.Node>> {
+async function findParagraphContent({
+	blocks,
+	text,
+}: Skeleton): Promise<Set<AST.Node>> {
 	const content = new Set<AST.Node>();
-
-	if (
-		!scope.children.some(
-			(child) =>
-				isFragment(scope, child) && RAW_P_PATTERN.test(child.value)
-		)
-	) {
-		return content;
-	}
-
-	const skeleton = buildSkeleton(scope, marker, brokenFragments, () => true);
-	// Each fragment belongs to an accepted region, so Prettier can parse them.
-	const root = (await pluginHTML.parsers.html.parse(skeleton.text, {
+	const root = (await pluginHTML.parsers.html.parse(text, {
 		parser: 'html',
 	} as ParserOptions)) as NativeHTMLNode;
-	const blocks = new Map(
-		skeleton.pieces.flatMap((piece) =>
-			piece.kind === 'marker' && piece.node
-				? [[piece.start, piece.node]]
-				: []
-		)
-	);
 
 	const visit = (node: NativeHTMLNode, isInParagraph: boolean): void => {
 		const block = blocks.get(node.sourceSpan.start.offset);
@@ -241,117 +186,81 @@ async function findParagraphContent(
 }
 
 /**
- * Builds the pieces of the HTML that Prettier formats for a scope: its HTML
- * fragments and markers in place of the Markdown between them. Offsets refer to
- * the skeleton with the raw ancestors opened before the pieces. Markdown blocks
- * in a raw `p` element take comment markers.
+ * Combines HTML fragments and records marker offsets for the initial parse.
+ * Complete comments can delimit their own fragments.
  */
 function buildSkeleton(
 	scope: AST.BlockScope,
 	marker: Marker,
-	brokenFragments: ReadonlySet<AST.HTMLNode>,
-	isInParagraph: (node: AST.Node) => boolean
+	broken: ReadonlySet<AST.HTMLNode>,
+	prefix: string,
+	paragraphs?: ReadonlySet<AST.Node>
 ): Skeleton {
-	const pieces: SkeletonPiece[] = [];
-	let text = scope.ancestors
-		.map((name) => `<${getAncestorName(name)}>`)
-		.join('');
+	const pieces: Skeleton['pieces'] = [];
+	const blocks = new Map<number, AST.Node>();
+	let text = prefix;
 
-	/**
-	 * Adds a piece on a line of its own.
-	 */
-	function addLine(line: string): number {
-		text += text ? '\n' : '';
-		const start = text.length;
-		text += line;
-		return start;
-	}
-
-	/**
-	 * Adds a marker for Markdown content or a fragment boundary.
-	 */
-	function addMarker(
-		form: MarkerForm,
-		isSeparator: boolean,
-		node?: AST.Node
-	): void {
-		const id = pieces.length;
-		const markerText = marker.create(id, form);
-		const start = addLine(markerText);
-		pieces.push({
-			end: text.length,
-			id,
-			isSeparator,
-			kind: 'marker',
-			node,
-			start,
-			text: markerText,
-		});
-	}
-
-	if (scope.ancestors.length > 0) {
-		addMarker('comment', false);
-	}
-
-	let previous: AST.Node | undefined;
-
-	/**
-	 * Keeps closing tags outside an ignored fragment’s formatted slice, which
-	 * is discarded in favor of its source.
-	 */
-	function addSeparatorAfterIgnored(): void {
-		if (isFragment(scope, previous) && scope.ignoredNodes.has(previous)) {
-			addMarker('comment', true);
+	function addMarker(node?: AST.Node): void {
+		if (text) {
+			text += '\n';
 		}
+
+		if (node && !paragraphs) {
+			blocks.set(text.length, node);
+		}
+
+		const paragraph =
+			node &&
+			paragraphs &&
+			!paragraphs.has(node) &&
+			node.type !== 'definition' &&
+			node.type !== 'frontMatter';
+		text += marker.create(pieces.length, paragraph ? 'p' : 'comment');
+		pieces.push(undefined);
 	}
+
+	if (prefix) {
+		addMarker();
+	}
+
+	let previous: AST.HTMLNode | undefined;
 
 	for (const child of scope.children) {
 		if (isFragment(scope, child)) {
-			// A complete comment needs no separator unless it matches an ignore
-			// directive after trimming. The separator keeps Prettier’s HTML
-			// printer from applying a directive beyond its own HTML block.
-			const isSeparated =
-				isFragment(scope, previous) &&
+			if (
+				previous &&
 				(!isComment(previous.value) ||
 					IGNORE_COMMENT_PATTERN.test(previous.value.trim()) ||
-					isHTMLAttributeIgnoreDirective(previous.value.trim()));
-
-			if (isSeparated) {
-				addMarker('comment', true);
+					isHTMLAttributeIgnoreDirective(previous.value.trim()))
+			) {
+				addMarker();
 			}
 
-			const source = getBlockSource(child);
-			const line = brokenFragments.has(child)
-				? marker.insertBreak(source)
-				: source;
+			if (text) {
+				text += '\n';
+			}
 
-			const start = addLine(line);
-
-			pieces.push({
-				end: text.length,
-				kind: 'fragment',
-				node: child,
-				start,
-				text: line,
-			});
+			const source = child.value.replace(/\r?\n$/, '');
+			text += broken.has(child) ? marker.insertBreak(source) : source;
+			pieces.push(child);
+			previous = child;
 		} else {
-			addSeparatorAfterIgnored();
-			addMarker(
-				isInParagraph(child)
-					? 'comment'
-					: (getGeneratedTagName(child) ?? 'comment'),
-				false,
-				child
-			);
-		}
+			// Separate ignored HTML from closing tags and Markdown.
+			if (previous && scope.ignoredNodes.has(previous)) {
+				addMarker();
+			}
 
-		previous = child;
+			addMarker(child);
+			previous = undefined;
+		}
 	}
 
-	addSeparatorAfterIgnored();
-	addMarker('comment', false);
+	if (previous && scope.ignoredNodes.has(previous)) {
+		addMarker();
+	}
 
-	return { pieces, text };
+	addMarker();
+	return { blocks, pieces, text };
 }
 
 /**
@@ -368,7 +277,7 @@ function isComment(html: string): boolean {
 	);
 }
 
-type MarkerForm = 'comment' | (string & {});
+type MarkerForm = 'comment' | 'p';
 
 type Marker = {
 	create: (id: number, form: MarkerForm) => string;
@@ -438,22 +347,12 @@ function createMarker(scope: AST.BlockScope): Marker {
 }
 
 /**
- * Uses `p` to model how a Markdown block closes an open paragraph in HTML.
- * Definitions and front matter have no element marker.
- */
-function getGeneratedTagName(node: AST.Node): string | undefined {
-	return node.type === 'definition' || node.type === 'frontMatter'
-		? undefined
-		: 'p';
-}
-
-/**
  * Leaves fragments with existing blank lines alone. Otherwise, keeps added
  * blank lines in opening tags and preserved content for the Markdown block
  * check, rejects them in comments or other markup, and removes the rest.
  */
 function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
-	if (/\n[\t ]*\n/.test(node.value)) {
+	if (!/\n[\t ]*\n/.test(value) || /\n[\t ]*\n/.test(node.value)) {
 		return value;
 	}
 
@@ -479,35 +378,21 @@ function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
  * Checks whether a raw text or preformatted element crosses a Markdown block
  * boundary through its preserved content or closing tag.
  */
-export function hasSplitPreservedElement(html: string): boolean {
-	const boundaries = new Set(findBlockBoundaryLines(html));
-
-	if (boundaries.size === 0) {
-		return false;
-	}
-
-	const preserved = scanMarkup(html).filter(
-		(token) => token.kind === 'preserved'
-	);
-	let offset = 0;
-
-	for (const [index, line] of html.split('\n').entries()) {
-		if (boundaries.has(index)) {
-			const lineOffset = offset;
-
-			if (
-				preserved.some(
-					({ end, start }) => start <= lineOffset && lineOffset <= end
+export function hasSplitPreservedElement(
+	html: string,
+	starts: ReadonlyArray<number>
+): boolean {
+	return (
+		starts.length > 1 &&
+		scanMarkup(html).some(
+			({ end, kind, start }) =>
+				kind === 'preserved' &&
+				starts.some(
+					(offset, index) =>
+						index > 0 && start <= offset && offset <= end
 				)
-			) {
-				return true;
-			}
-		}
-
-		offset += line.length + 1;
-	}
-
-	return false;
+		)
+	);
 }
 
 /**
@@ -517,36 +402,28 @@ export function hasSplitPreservedElement(html: string): boolean {
  */
 function scanMarkup(html: string): MarkupToken[] {
 	const tokens: MarkupToken[] = [];
-	const tagNamePattern = /<([a-z][^\s/>]*)/iy;
+	const markup = /<(?:([a-z][^\s/>]*)|[!/?])/gi;
 
-	for (let index = html.indexOf('<'); index !== -1;) {
-		tagNamePattern.lastIndex = index;
-		const name = tagNamePattern.exec(html)?.[1];
+	for (let match = markup.exec(html); match; match = markup.exec(html)) {
+		const { index } = match;
+		const [, name] = match;
 		let next: number;
 
-		if (html.startsWith('<!--', index)) {
-			const commentEnd = html.indexOf('-->', index + 4);
-			next =
-				commentEnd === -1
-					? /* v8 ignore next -- @preserve */ html.length
-					: commentEnd + 3;
-			tokens.push({ end: next, kind: 'comment', start: index });
-		} else if (name) {
+		if (name) {
 			/* v8 ignore start -- @preserve */
 			next = findTagEnd(html, index) ?? html.length;
 			/* v8 ignore stop -- @preserve */
 			tokens.push({ end: next, kind: 'tag', start: index });
-		} else if (/^<[!/?]/.test(html.slice(index, index + 2))) {
-			// Declarations, processing instructions, and closing tags end at
-			// the first `>`, regardless of quotes.
-			const markupEnd = html.indexOf('>', index);
-			next =
-				markupEnd === -1
-					? /* v8 ignore next -- @preserve */ html.length
-					: markupEnd + 1;
-			tokens.push({ end: next, kind: 'markup', start: index });
 		} else {
-			next = index + 1;
+			// Except in comments, the first `>` ends this markup.
+			const comment = html.startsWith('<!--', index);
+			const delimiter = comment ? '-->' : '>';
+			const close = html.indexOf(delimiter, comment ? index + 4 : index);
+			next =
+				close === -1
+					? /* v8 ignore next -- @preserve */ html.length
+					: close + delimiter.length;
+			tokens.push({ end: next, kind: 'markup', start: index });
 		}
 
 		// Prettier’s parser closes self-closing tags of any element.
@@ -568,7 +445,7 @@ function scanMarkup(html: string): MarkupToken[] {
 			next = end;
 		}
 
-		index = html.indexOf('<', next);
+		markup.lastIndex = next;
 	}
 
 	return tokens;
@@ -592,13 +469,6 @@ export function isFragment(
 	node: AST.Node | undefined
 ): node is AST.HTMLNode {
 	return isHTMLNode(node) && scope.blockFragments.has(node);
-}
-
-/**
- * Returns an HTML block’s source without the line break that ends it.
- */
-function getBlockSource(node: AST.HTMLNode): string {
-	return node.value.replace(/\r?\n$/, '');
 }
 
 /**

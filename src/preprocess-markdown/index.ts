@@ -368,7 +368,7 @@ async function checkListWidths(
 				options
 			);
 
-			for (const [node, value] of values) {
+			for (const [node, { value }] of values) {
 				if (node.value !== value) {
 					reportUnsafeLayout(node);
 				}

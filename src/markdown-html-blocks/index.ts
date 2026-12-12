@@ -136,10 +136,10 @@ function createCompleteTagLinePattern(
  * that continues across blank lines may stay open at the end only if the source
  * HTML leaves a block with the same end condition open.
  */
-export function isHTMLBlockSequence(text: string, sourceHTML = ''): boolean {
-	const reading = readHTMLBlocks(text);
-	const sourceReading = readHTMLBlocks(sourceHTML);
-
+export function formsHTMLBlocks(
+	reading: BlockReading,
+	sourceReading: BlockReading
+): boolean {
 	// A block left open takes in the Markdown after it, which is safe only if
 	// the source already does the same.
 	return (
@@ -192,15 +192,6 @@ export function needsCompleteTagLine(html: string): boolean {
 }
 
 /**
- * Finds the first non-blank line that neither continues an HTML block nor
- * starts one, reading as `isHTMLBlockSequence` does. Returns `undefined` if
- * every line reads as part of an HTML block or as a blank line.
- */
-export function findNonBlockLine(text: string): number | undefined {
-	return readHTMLBlocks(text).nonBlockLine;
-}
-
-/**
  * Checks whether text ends inside an HTML block that continues until a blank
  * line, which would take in a line of Markdown right after it.
  */
@@ -233,44 +224,27 @@ export function readTakenInHTML(html: string): 'continues' | 'ends' | 'splits' {
 		: 'ends';
 }
 
-/**
- * Lists the zero-based indices of lines that start HTML blocks, reading as
- * `isHTMLBlockSequence` does. Stops at the first non-blank line that neither
- * starts nor continues an HTML block.
- */
-export function findBlockStartLines(text: string): number[] {
-	return readHTMLBlocks(text).blockStartLines;
-}
-
-/**
- * Lists the zero-based indices of later HTML block starts and the first line of
- * ordinary Markdown, if present.
- */
-export function findBlockBoundaryLines(text: string): number[] {
-	const { blockStartLines, nonBlockLine } = readHTMLBlocks(text);
-	const boundaries = blockStartLines.slice(1);
-
-	if (nonBlockLine !== undefined) {
-		boundaries.push(nonBlockLine);
-	}
-
-	return boundaries;
-}
+export type BlockReading = {
+	// Character offsets let the layout check compare boundaries to HTML tokens.
+	blockStarts: number[];
+	isInBlock: boolean;
+	nonBlockLine: number | undefined;
+	openEnd: RegExp | undefined;
+};
 
 /**
  * Reads HTML blocks and blank lines until it encounters other Markdown.
  */
-function readHTMLBlocks(text: string): {
-	blockStartLines: number[];
-	isInBlock: boolean;
-	nonBlockLine: number | undefined;
-	openEnd: RegExp | undefined;
-} {
-	const blockStartLines: number[] = [];
+export function readHTMLBlocks(text: string): BlockReading {
+	const blockStarts: number[] = [];
+	let offset = 0;
 	let isInBlock = false;
 	let openEnd: RegExp | undefined;
 
 	for (const [index, line] of text.split('\n').entries()) {
+		const startOffset = offset;
+		offset += line.length + 1;
+
 		if (openEnd) {
 			if (openEnd.test(line)) {
 				openEnd = undefined;
@@ -290,10 +264,10 @@ function readHTMLBlocks(text: string): {
 		const start = readHTMLBlockStart(line, 'both');
 
 		if (!start) {
-			return { blockStartLines, isInBlock, nonBlockLine: index, openEnd };
+			return { blockStarts, isInBlock, nonBlockLine: index, openEnd };
 		}
 
-		blockStartLines.push(index);
+		blockStarts.push(startOffset);
 
 		if (start.end && !start.end.test(line)) {
 			openEnd = start.end;
@@ -303,7 +277,7 @@ function readHTMLBlocks(text: string): {
 		isInBlock = !start.end;
 	}
 
-	return { blockStartLines, isInBlock, nonBlockLine: undefined, openEnd };
+	return { blockStarts, isInBlock, nonBlockLine: undefined, openEnd };
 }
 
 /**

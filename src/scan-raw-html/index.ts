@@ -6,13 +6,6 @@ import { isRawTextTag } from '../html-tags/index.ts';
 type ScannedToken =
 	Regions.ClosingTagToken | Regions.OpaqueToken | Regions.OpeningTagToken;
 
-type ScanResult = {
-	// An undefined offset means the HTML ended before scanning could resume.
-	end: number | undefined;
-	state?: ScanState | undefined;
-	tokens: ScannedToken[];
-};
-
 // A fragment can leave an opaque construct open to the end of its container or
 // leave raw text open inside the named element.
 export type ScanState =
@@ -34,15 +27,12 @@ const OPAQUE_DELIMITERS: ReadonlyArray<
 // or `>`. Opening names start with an ASCII letter. Closing names allow leading
 // whitespace and any character allowed in a tag name.
 const TAG_NAME = String.raw`[^\0${HTML_WHITESPACE}/<=>"']`;
-const TAG_START_PATTERN = new RegExp(
-	String.raw`<(?:(\/[${HTML_WHITESPACE}]*)(${TAG_NAME}*)|([a-z]${TAG_NAME}*))`,
-	'iy'
-);
 
-// A closing tag ends at `>` after its name and any whitespace.
-const CLOSING_TAG_END_PATTERN = new RegExp(
-	String.raw`[${HTML_WHITESPACE}]*>`,
-	'y'
+// Read through a closing tag’s final `>` when present. An opening tag can
+// still have attributes, so stop after its name.
+const TAG_START_PATTERN = new RegExp(
+	String.raw`<(?:\/[${HTML_WHITESPACE}]*(${TAG_NAME}*)[${HTML_WHITESPACE}]*>?|([a-z]${TAG_NAME}*))`,
+	'iy'
 );
 
 /**
@@ -53,175 +43,128 @@ export default function scanRawHTML(
 	html: string,
 	state?: ScanState
 ): { state: ScanState | undefined; tokens: ScannedToken[] } {
+	const tokens: ScannedToken[] = [];
+
 	if (state?.kind === 'opaque') {
-		return {
-			state,
-			tokens: [
-				{
-					construct: state.construct,
-					end: undefined,
-					kind: 'opaque',
-					start: 0,
-				},
-			],
-		};
+		tokens.push({ ...state, start: 0, end: undefined });
+		return { state, tokens };
 	}
 
-	const tokens: ScannedToken[] = [];
-	let result: ScanResult =
-		state?.kind === 'raw-text'
-			? scanRawText(html, 0, state.name)
-			: { end: 0, tokens: [] };
+	let offset = 0;
+	let rawText = state?.name;
 
-	while (true) {
-		tokens.push(...result.tokens);
+	for (;;) {
+		if (rawText) {
+			const end = findRawTextEnd(html, offset, rawText);
 
-		if (result.end === undefined) {
-			return { state: result.state, tokens };
+			if ((end ?? html.length) > offset) {
+				tokens.push({
+					kind: 'opaque',
+					construct: 'raw-text',
+					start: offset,
+					end,
+				});
+			}
+
+			if (end === undefined) {
+				return { state: { kind: 'raw-text', name: rawText }, tokens };
+			}
+
+			// Let the tag scanner read the closing tag.
+			offset = end;
+			rawText = undefined;
 		}
 
-		const index = html.indexOf('<', result.end);
+		const start = html.indexOf('<', offset);
 
-		if (index === -1) {
+		if (start === -1) {
 			return { state: undefined, tokens };
 		}
 
-		result = scanToken(html, index);
-	}
-}
+		const delimiter = OPAQUE_DELIMITERS.find(([prefix]) =>
+			html.startsWith(prefix, start)
+		);
 
-/**
- * Reads a tag or opaque construct at `<` when one is present.
- */
-function scanToken(html: string, index: number): ScanResult {
-	const delimiter = OPAQUE_DELIMITERS.find(([start]) =>
-		html.startsWith(start, index)
-	);
+		if (delimiter) {
+			const [prefix, suffix, construct] = delimiter;
+			const close = html.indexOf(suffix, start + prefix.length);
+			const end = close === -1 ? undefined : close + suffix.length;
+			tokens.push({ construct, kind: 'opaque', start, end });
 
-	if (delimiter) {
-		const [start, endMarker, construct] = delimiter;
-		const markerStart = html.indexOf(endMarker, index + start.length);
-		const end =
-			markerStart === -1 ? undefined : markerStart + endMarker.length;
+			if (end === undefined) {
+				return { state: { construct, kind: 'opaque' }, tokens };
+			}
 
-		return {
-			end,
-			state: { construct, kind: 'opaque' },
-			tokens: [{ construct, end, kind: 'opaque', start: index }],
-		};
-	}
-
-	TAG_START_PATTERN.lastIndex = index;
-	const match = TAG_START_PATTERN.exec(html);
-
-	if (!match) {
-		return { end: index + 1, tokens: [] };
-	}
-
-	const [, closingPrefix, closingName, openingName] = match as unknown as [
-		string,
-		string | undefined,
-		string | undefined,
-		string | undefined,
-	];
-	const sourceName = (closingName ?? openingName)!;
-	const name = sourceName.toLowerCase();
-	let end: number | undefined;
-
-	if (closingPrefix === undefined) {
-		end = findTagEnd(html, index);
-	} else {
-		CLOSING_TAG_END_PATTERN.lastIndex = index + match[0].length;
-		end = CLOSING_TAG_END_PATTERN.test(html)
-			? CLOSING_TAG_END_PATTERN.lastIndex
-			: undefined;
-
-		// Text in another form is no tag, so scanning resumes after `</`.
-		if (end === undefined && html.includes('>', index)) {
-			return { end: index + 2, tokens: [] };
+			offset = end;
+			continue;
 		}
+
+		TAG_START_PATTERN.lastIndex = start;
+		const match = TAG_START_PATTERN.exec(html);
+
+		if (!match) {
+			offset = start + 1;
+			continue;
+		}
+
+		const closing = match[1] !== undefined;
+		const sourceName = (match[1] ?? match[2])!;
+		const name = sourceName.toLowerCase();
+		let end: number | undefined;
+
+		if (closing) {
+			if (match[0].endsWith('>')) {
+				end = TAG_START_PATTERN.lastIndex;
+			} else if (html.includes('>', start)) {
+				// Resume after `</` if the closing tag is malformed.
+				offset = start + 2;
+				continue;
+			}
+		} else {
+			end = findTagEnd(html, start);
+		}
+
+		if (end === undefined) {
+			const construct = 'incomplete-tag';
+			tokens.push({ kind: 'opaque', construct, end, start });
+			return { state: { kind: 'opaque', construct }, tokens };
+		}
+
+		if (closing) {
+			tokens.push({ kind: 'closing-tag', start, end, name, sourceName });
+		} else {
+			const isSelfClosing = html[end - 2] === '/';
+			tokens.push({
+				kind: 'opening-tag',
+				start,
+				end,
+				name,
+				sourceName,
+				isSelfClosing,
+			});
+
+			// Self-closing tags leave no raw text to scan.
+			if (!isSelfClosing && isRawTextTag(name)) {
+				rawText = name;
+			}
+		}
+
+		offset = end;
 	}
-
-	if (end === undefined) {
-		const construct = 'incomplete-tag';
-
-		return {
-			end,
-			state: { construct, kind: 'opaque' },
-			tokens: [{ construct, end, kind: 'opaque', start: index }],
-		};
-	}
-
-	if (closingPrefix !== undefined) {
-		return {
-			end,
-			tokens: [
-				{
-					end,
-					kind: 'closing-tag',
-					name,
-					sourceName,
-					start: index,
-				},
-			],
-		};
-	}
-
-	const isSelfClosing = html.slice(index, end).endsWith('/>');
-	const opening: Regions.OpeningTagToken = {
-		end,
-		isSelfClosing,
-		kind: 'opening-tag',
-		name,
-		sourceName,
-		start: index,
-	};
-
-	// Prettier’s parser closes a raw text element at self-closing syntax.
-	if (!isRawTextTag(name) || isSelfClosing) {
-		return { end, tokens: [opening] };
-	}
-
-	const rawText = scanRawText(html, end, name);
-
-	return { ...rawText, tokens: [opening, ...rawText.tokens] };
 }
 
 /**
- * Scans raw text through its closing tag.
+ * Finds the start of the closing tag, ignoring tag-like text in the element.
  */
-function scanRawText(html: string, start: number, name: string): ScanResult {
+function findRawTextEnd(
+	html: string,
+	start: number,
+	name: string
+): number | undefined {
 	const pattern = new RegExp(
-		String.raw`<\/[${HTML_WHITESPACE}]*(${name})[${HTML_WHITESPACE}]*>`,
+		String.raw`<\/[${HTML_WHITESPACE}]*${name}[${HTML_WHITESPACE}]*>`,
 		'gi'
 	);
 	pattern.lastIndex = start;
-	const match = pattern.exec(html);
-	const textEnd = match?.index ?? html.length;
-	const tokens: ScannedToken[] = [];
-
-	// Raw text left open continues into the next fragment.
-	if (textEnd > start) {
-		tokens.push({
-			construct: 'raw-text',
-			end: match?.index,
-			kind: 'opaque',
-			start,
-		});
-	}
-
-	if (!match) {
-		return { end: undefined, state: { kind: 'raw-text', name }, tokens };
-	}
-
-	const end = match.index + match[0].length;
-	tokens.push({
-		end,
-		kind: 'closing-tag',
-		name,
-		sourceName: match[1]!,
-		start: match.index,
-	});
-
-	return { end, tokens };
+	return pattern.exec(html)?.index;
 }

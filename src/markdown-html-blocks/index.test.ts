@@ -1,12 +1,16 @@
 import { expect, test } from 'vite-plus/test';
 import {
 	canInterruptParagraph,
-	findNonBlockLine,
-	isHTMLBlockSequence,
+	formsHTMLBlocks,
 	needsCompleteTagLine,
+	readHTMLBlocks,
 	readTakenInHTML,
 	startsHTMLBlock,
 } from './index.ts';
+
+function isHTMLBlockSequence(text: string, source = ''): boolean {
+	return formsHTMLBlocks(readHTMLBlocks(text), readHTMLBlocks(source));
+}
 
 test('accepts HTML blocks for every start condition', () => {
 	expect(isHTMLBlockSequence('<pre>\nfoo\n\n    bar\n</pre>')).toBe(true);
@@ -220,9 +224,9 @@ test('detects first tags that need a complete tag line after spaces and tabs onl
 });
 
 test('finds the first line that doesn’t read as part of an HTML block', () => {
-	expect(findNonBlockLine('<!-- foo -->\n>')).toBe(1);
-	expect(findNonBlockLine('<!-- foo\n>\nbar -->')).toBeUndefined();
-	expect(findNonBlockLine('<div>\n\nfoo')).toBe(2);
+	expect(readHTMLBlocks('<!-- foo -->\n>').nonBlockLine).toBe(1);
+	expect(readHTMLBlocks('<!-- foo\n>\nbar -->').nonBlockLine).toBeUndefined();
+	expect(readHTMLBlocks('<div>\n\nfoo').nonBlockLine).toBe(2);
 });
 
 test('reads how a block that continues until a blank line takes in later HTML', () => {
