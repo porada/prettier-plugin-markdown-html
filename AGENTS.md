@@ -25,6 +25,7 @@
 
 - **Module and public API tests:** Keep each test file beside the code it exercises in `src/`.
 - **Spec integration tests:** Use `tests/spec.test.ts` for integration tests of `SPEC.md`, including all documented examples. To run expensive or extensive groups of additional cases in parallel, use `tests/spec.<topic>.test.ts` with a single word for the topic, as in `tests/spec.limits.test.ts`. In each file, group tests in flat `describe` blocks named after the exact section or subsection headings in `SPEC.md`. Keep the blocks and examples in spec order.
+- **Benchmarks:** Keep [benchmarks](#run-benchmarks), their fixtures, and their Vitest configuration in `tests/benchmarks/`.
 - **Helpers:** Keep helpers in the file that uses them. If more than one test or benchmark file needs the same helper, you may keep local copies or share one implementation in `tests/utilities/`.
 
 ## Size and Performance
@@ -32,6 +33,30 @@
 - **Published size:** For runtime or packaging changes, compare byte counts for the published JavaScript and the package tarball separately before and after the change. Explain growth. To measure how source edits affect the size of the published JavaScript, use the same toolchain and build settings. Report packaging changes separately. Keep source and published code readable. Leave the published JavaScript unminified and retain documentation on public types.
 - **Performance:** Reuse the plugin’s analysis of the document when the code stays clear. Justify new passes over the document or its regions and extra formatter calls per region or fragment. For those changes and for code optimizations, compare repeated timings before and after the change under the same conditions. Include Markdown without HTML, typical mixed content, and cases that exercise the affected path. Resolve repeatable slowdowns or raise the trade-off for a decision.
 - **Formatting coverage:** For every timed case, compare accepted regions, Markdown output, and notices before and after the change with identical inputs and options. The plugin can suppress or combine [notices](SPEC.md#notices). If acceptance is unclear, inspect the final decision for each region by source span in a separate untimed run. Assess behavior changes under [Review Formatting Behavior](#review-formatting-behavior). [Conformance](SPEC.md#conformance) allows discretionary rejection, so exclude gains from formatting less HTML. If an optimization reduces acceptance, restore it or raise the trade-off for a decision.
+
+### Run Benchmarks
+
+Run `pnpm bench` locally to build the plugin and time each [fixture](tests/benchmarks/fixtures) with Vitest. Add a case if the fixtures miss the affected path. Keep the fixtures out of automatic formatting. Give each accepted HTML region a single-quoted attribute so the [benchmark](tests/benchmarks/format.bench.ts) can verify that the plugin formatted it.
+
+Before editing, save the baseline build. Replace `<baseline-file>` with the absolute path to a temporary `.mjs` file outside the repository. If you expect output or notices to change, use `pnpm bench` in place of `pnpm build` to record the original timings.
+
+```sh
+pnpm build
+```
+
+```sh
+cp dist/index.mjs "<baseline-file>"
+```
+
+After editing, run both builds together. The command rebuilds the current plugin and loads the saved file as executable code. Use only a build you trust.
+
+```sh
+BENCHMARK_BASELINE="<baseline-file>" pnpm bench
+```
+
+The benchmark checks formatting coverage and compares output and notices before timing each case in both orders. A difference in output or notices stops that case. For intentional changes, apply the [formatting coverage rules](#size-and-performance) and compare separate `pnpm bench` runs from before and after the edit.
+
+Report the change in median time per document and the variability across runs. Keep results out of version control.
 
 ## Specification Work
 

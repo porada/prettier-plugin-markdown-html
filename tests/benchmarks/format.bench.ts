@@ -1,0 +1,150 @@
+import type { Options, Plugin } from 'prettier';
+import type { Bench } from 'vite-plus/test';
+import { format } from 'prettier';
+import { expect, onTestFinished, test } from 'vite-plus/test';
+import * as current from '../../dist/index.mjs';
+import formatWithNotices from '../utilities/format-with-notices.ts';
+import TEST_MARKDOWN_BLOCKS from './fixtures/blocks.md?raw';
+import TEST_MARKDOWN_INLINE from './fixtures/inline.md?raw';
+import TEST_MARKDOWN_MIXED from './fixtures/mixed.md?raw';
+import TEST_MARKDOWN_NESTED from './fixtures/nested.md?raw';
+import TEST_MARKDOWN_PLAIN from './fixtures/plain.md?raw';
+import TEST_MARKDOWN_REJECTED from './fixtures/rejected.md?raw';
+
+const baselinePath: string | undefined = import.meta.env.BENCHMARK_BASELINE;
+
+const baseline: Plugin | undefined =
+	baselinePath === undefined
+		? undefined
+		: await import(/* @vite-ignore */ baselinePath);
+
+const FORMAT_OPTIONS = {
+	parser: 'markdown',
+	printWidth: 80,
+	tabWidth: 4,
+};
+
+async function measure(
+	bench: Bench,
+	input: string,
+	options: Options,
+	result: Awaited<ReturnType<typeof formatWithNotices>>
+): Promise<void> {
+	const previous = baseline && {
+		...options,
+		plugins: [baseline],
+	};
+
+	if (previous) {
+		const expectedResult = await formatWithNotices(input, previous);
+
+		/* oxlint-disable-next-line vitest/no-conditional-expect */
+		expect(result).toStrictEqual(expectedResult);
+	}
+
+	const [notice] = result.notices;
+
+	if (notice) {
+		// Avoid printing or recording the expected warning on every iteration.
+		const { warn } = console;
+
+		console.warn = (...args: unknown[]) => {
+			if (args.length !== 1 || args[0] !== notice[0]) {
+				warn(...args);
+			}
+		};
+
+		onTestFinished(() => {
+			console.warn = warn;
+		});
+	}
+
+	const candidate = bench('current', async () => format(input, options));
+
+	if (!previous) {
+		const { latency } = await candidate.run();
+
+		console.info(`Median ${latency.p50.toFixed(3)} ms`);
+		return;
+	}
+
+	const reference = bench('baseline', async () => format(input, previous));
+
+	// Vitest measures one build at a time, so run both orders to expose any bias.
+	for (const [first, second] of [
+		[reference, candidate],
+		[candidate, reference],
+	] as const) {
+		const results = await bench.compare(first, second, {
+			time: 500,
+			warmupTime: 125,
+		});
+		const before = results.get('baseline').latency.p50;
+		const after = results.get('current').latency.p50;
+		const delta = (after / before - 1) * 100;
+
+		console.info(
+			`Median (${first.name} first)  baseline ${before.toFixed(3)} ms → current ${after.toFixed(3)} ms (${delta.toFixed(1)}%)`
+		);
+	}
+}
+
+/* oxlint-disable-next-line vitest/consistent-each-for */
+test.for([
+	{
+		name: 'Markdown without HTML',
+		input: TEST_MARKDOWN_PLAIN,
+		notices: 0,
+	},
+	{
+		name: 'a paragraph with rejected HTML',
+		input: TEST_MARKDOWN_REJECTED,
+		notices: 1,
+	},
+])(
+	'matches plain Prettier for $name',
+	async ({ input, notices }, { bench }) => {
+		const options = { ...FORMAT_OPTIONS, plugins: [current] };
+		const result = await formatWithNotices(input, options);
+
+		expect(result.notices).toHaveLength(notices);
+		expect(result.output).toBe(await format(input, FORMAT_OPTIONS));
+
+		await measure(bench, input, options, result);
+	}
+);
+
+/* oxlint-disable-next-line vitest/consistent-each-for */
+test.for([
+	{
+		name: 'a mix of Markdown and HTML',
+		input: TEST_MARKDOWN_MIXED,
+	},
+	{
+		name: 'independent HTML blocks',
+		input: TEST_MARKDOWN_BLOCKS,
+	},
+	{
+		name: 'inline tags in wrapped prose',
+		input: TEST_MARKDOWN_INLINE,
+		proseWrap: 'always' as const,
+	},
+	{
+		name: 'nested HTML around Markdown',
+		input: TEST_MARKDOWN_NESTED,
+	},
+])('formats $name', async ({ input, proseWrap }, { bench }) => {
+	const options = { ...FORMAT_OPTIONS, plugins: [current], proseWrap };
+	const result = await formatWithNotices(input, options);
+
+	// Plain Prettier leaves at least one single-quoted attribute in each region.
+	const attributes = input.match(/[\w-]+='[^']+'/g);
+
+	expect(result.notices).toStrictEqual([]);
+	expect.assert(attributes);
+	expect(result.output.match(/[\w-]+="[^"]+"/g)).toStrictEqual(
+		attributes.map((attribute) => attribute.replaceAll("'", '"'))
+	);
+
+	await measure(bench, input, options, result);
+});

@@ -1,4 +1,8 @@
-import { defineOxlintConfig } from '@standard-config/oxlint';
+import {
+	configCoreTestFiles,
+	defineOxlintConfig,
+} from '@standard-config/oxlint';
+import { configStylisticTestFiles } from '@standard-config/oxlint-stylistic';
 import { defineConfig, parseSync } from 'vite-plus';
 
 export default defineConfig({
@@ -29,6 +33,19 @@ export default defineConfig({
 		rules: {
 			'typescript/no-unsafe-assignment': 'off',
 		},
+		overrides: [
+			{
+				files: [
+					/* prettier-ignore */
+					'*.bench.ts',
+					'tests/utilities/**/*.ts',
+				],
+				rules: {
+					...configCoreTestFiles.rules,
+					...configStylisticTestFiles.rules,
+				},
+			},
+		],
 	}),
 	pack: {
 		// The bundler groups coverage directives with pure annotations.

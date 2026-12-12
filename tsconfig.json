@@ -1,5 +1,10 @@
 {
 	"extends": "@standard-config/tsconfig",
+	"compilerOptions": {
+		"types": [
+			"vite-plus/client"
+		]
+	},
 	"include": [
 		"**/*"
 	],

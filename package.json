@@ -51,6 +51,7 @@
 		"vite-plus": "^1.10.0"
 	},
 	"scripts": {
+		"bench": "pnpm build && vp test bench --config tests/benchmarks/vitest.config.ts",
 		"build": "vp pack",
 		"fix": "pnpm build && pnpm format && pnpm lint && pnpm format",
 		"format": "prettier --ignore-unknown --log-level=warn --write .",
