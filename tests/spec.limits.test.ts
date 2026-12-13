@@ -293,7 +293,7 @@ describe('Limits', () => {
 			const expectedNotices = [
 				[
 					expect.stringContaining(
-						'The Markdown syntax tree is more than 100 levels deep.'
+						'The Markdown syntax tree is more than 100 levels deep'
 					),
 				],
 			];
@@ -321,7 +321,7 @@ describe('Limits', () => {
 			expectedNotices: [
 				[
 					expect.stringContaining(
-						'The Markdown syntax tree is more than 100 levels deep.'
+						'The Markdown syntax tree is more than 100 levels deep'
 					),
 				],
 			],
@@ -375,7 +375,7 @@ describe('Limits', () => {
 		await expect(
 			format(input, { parser: 'markdown', plugins: [pluginMarkdownHTML] })
 		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (3:197). The Markdown syntax tree is more than 100 levels deep.]`
+			`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (3:197). The Markdown syntax tree is more than 100 levels deep]`
 		);
 	});
 
@@ -888,12 +888,12 @@ describe('Limits', () => {
 			{
 				depth: 'within the depth limit',
 				nesting: '',
-				reason: 'More than 100 HTML elements remain open after this block.',
+				reason: 'More than 100 HTML elements remain open after this block',
 			},
 			{
 				depth: 'beyond the depth limit',
 				nesting: `\n${nestInBlockQuotes(101)}`,
-				reason: 'The Markdown syntax tree is more than 100 levels deep.',
+				reason: 'The Markdown syntax tree is more than 100 levels deep',
 			},
 		].flatMap(({ reason, ...depth }) =>
 			[
@@ -954,7 +954,7 @@ describe('Limits', () => {
 				plugins: [pluginMarkdownHTML],
 			})
 		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (201:1). More than 100 HTML elements remain open after this block.]`
+			`[Error: [prettier-plugin-markdown-html] \`PRETTIER_DEBUG\` stopped formatting (201:1). More than 100 HTML elements remain open after this block]`
 		);
 	});
 

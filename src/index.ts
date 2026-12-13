@@ -61,8 +61,8 @@ function trimFormattedHTML(
 			return printed;
 		}
 
-		// Empty literal lines inherit container padding. Trim that padding
-		// without removing whitespace from nonempty HTML lines.
+		// Empty literal lines inherit container padding. Trimming other lines
+		// could remove significant whitespace from the HTML.
 		const trimmed = doc.utils.mapDoc(printed, (region) =>
 			region === '' ? doc.builders.trim : region
 		);

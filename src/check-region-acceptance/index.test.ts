@@ -183,7 +183,7 @@ test('decides the regions of the Single Lines example', async () => {
 
 | Editor | Setup |
 | --- | --- |
-| VS Code | <a href='https://prettier.io/docs/editors' title='Editor integration'>Setup guide</a> |
+| Web IDE | <a href='https://prettier.io/docs/editors' title='Editor integration'>Setup guide</a> |
 `)
 	).resolves.toStrictEqual(['inline 1: accepted', 'inline 5: accepted']);
 });

@@ -350,7 +350,7 @@ Even with `htmlFragmentSingleAttributePerLine` set to `true`, the `img` in the h
 
 | Editor | Setup |
 | --- | --- |
-| VS Code | <a href='https://prettier.io/docs/editors' title='Editor integration'>Setup guide</a> |
+| Web IDE | <a href='https://prettier.io/docs/editors' title='Editor integration'>Setup guide</a> |
 ```
 
 **Output**
@@ -361,7 +361,7 @@ Even with `htmlFragmentSingleAttributePerLine` set to `true`, the `img` in the h
 
 | Editor  | Setup                                                                                 |
 | ------- | ------------------------------------------------------------------------------------- |
-| VS Code | <a href="https://prettier.io/docs/editors" title="Editor integration">Setup guide</a> |
+| Web IDE | <a href="https://prettier.io/docs/editors" title="Editor integration">Setup guide</a> |
 ```
 
 Attribute values and significant content stay intact.

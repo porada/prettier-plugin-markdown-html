@@ -2563,13 +2563,13 @@ describe('Single Lines', () => {
 
 | Editor | Setup |
 | --- | --- |
-| VS Code | <a href='https://prettier.io/docs/editors' title='Editor integration'>Setup guide</a> |
+| Web IDE | <a href='https://prettier.io/docs/editors' title='Editor integration'>Setup guide</a> |
 `;
 		const expectedOutput = `# <img src="https://prettier.io/icon.png" width="32" alt="" /> Editor setup
 
 | Editor  | Setup                                                                                 |
 | ------- | ------------------------------------------------------------------------------------- |
-| VS Code | <a href="https://prettier.io/docs/editors" title="Editor integration">Setup guide</a> |
+| Web IDE | <a href="https://prettier.io/docs/editors" title="Editor integration">Setup guide</a> |
 `;
 		const options = {
 			...SPEC_EXAMPLE_OPTIONS,

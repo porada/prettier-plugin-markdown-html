@@ -1903,7 +1903,7 @@ test.each([
 
 		expect(notices).toStrictEqual([
 			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). The plugin can’t format this markup in its Markdown context.`,
+				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). The plugin can’t format this markup in its Markdown context`,
 			],
 		]);
 	}
@@ -3581,13 +3581,13 @@ test('reports rejected regions with and without a file path', async () => {
 	);
 	expect(resultWithSource.notices).toStrictEqual([
 		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting in `foo/bar.md` (1:15). The plugin can’t format this markup in its Markdown context.',
+			'[prettier-plugin-markdown-html] Skipped HTML formatting in `foo/bar.md` (1:15). The plugin can’t format this markup in its Markdown context',
 		],
 	]);
 	expect(resultWithoutSource.output).toBe(resultWithSource.output);
 	expect(resultWithoutSource.notices).toStrictEqual([
 		[
-			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:15). The plugin can’t format this markup in its Markdown context.',
+			'[prettier-plugin-markdown-html] Skipped HTML formatting (1:15). The plugin can’t format this markup in its Markdown context',
 		],
 	]);
 });

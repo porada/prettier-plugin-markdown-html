@@ -49,13 +49,13 @@ test('reports a notice for each kind of rejection', () => {
 	expect(warn.mock.calls).toMatchInlineSnapshot(`
 		[
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The Markdown syntax tree is more than 100 levels deep.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The Markdown syntax tree is more than 100 levels deep",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). More than 100 HTML elements remain open after this block.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). More than 100 HTML elements remain open after this block",
 		  ],
 		  [
 		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (4:1). Prettier couldn’t format the HTML:
@@ -63,7 +63,7 @@ test('reports a notice for each kind of rejection', () => {
 		Foo",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin couldn’t verify the formatted Markdown layout.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin couldn’t verify the formatted Markdown layout",
 		  ],
 		]
 	`);
@@ -111,22 +111,22 @@ test('counts one notice beyond the first five as a single region', () => {
 	expect(warn.mock.calls).toMatchInlineSnapshot(`
 		[
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (4:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (4:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\`. 1 more region.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\`. 1 more region",
 		  ],
 		]
 	`);
@@ -143,22 +143,22 @@ test('counts several notices beyond the first five as regions', () => {
 	expect(warn.mock.calls).toMatchInlineSnapshot(`
 		[
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (1:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (2:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (3:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (4:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (4:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin can’t format this markup in its Markdown context.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\` (5:1). The plugin can’t format this markup in its Markdown context",
 		  ],
 		  [
-		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\`. 3 more regions.",
+		    "[prettier-plugin-markdown-html] Skipped HTML formatting in \`foo.md\`. 3 more regions",
 		  ],
 		]
 	`);

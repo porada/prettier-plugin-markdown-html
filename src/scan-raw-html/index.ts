@@ -23,13 +23,12 @@ const OPAQUE_DELIMITERS: ReadonlyArray<
 	['<?', '>', 'processing-instruction'],
 ];
 
-// Prettier’s HTML lexer ends a tag name at whitespace, a quote, `/`, `<`, `=`,
-// or `>`. Opening names start with an ASCII letter. Closing names allow leading
-// whitespace and any character allowed in a tag name.
+// Prettier’s HTML lexer treats NUL as a tag name delimiter. Only opening tag
+// names must start with an ASCII letter. Closing tags allow whitespace after
+// `</` and even an empty name.
 const TAG_NAME = String.raw`[^\0${HTML_WHITESPACE}/<=>"']`;
 
-// Read through a closing tag’s final `>` when present. An opening tag can
-// still have attributes, so stop after its name.
+// Stop after the opening tag name because quoted attributes can contain `>`.
 const TAG_START_PATTERN = new RegExp(
 	String.raw`<(?:\/[${HTML_WHITESPACE}]*(${TAG_NAME}*)[${HTML_WHITESPACE}]*>?|([a-z]${TAG_NAME}*))`,
 	'iy'

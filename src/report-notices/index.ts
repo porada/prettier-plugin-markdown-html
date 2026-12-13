@@ -47,7 +47,7 @@ export default function reportNotices(
 		console.warn(
 			describeRejectedRegion(
 				{
-					reason: `${remaining} more ${remaining === 1 ? 'region' : 'regions'}.`,
+					reason: `${remaining} more ${remaining === 1 ? 'region' : 'regions'}`,
 				},
 				filepath
 			)
@@ -71,19 +71,19 @@ function describeProblem(problem: Notice): {
 		case 'input':
 			return {
 				position,
-				reason: 'The plugin can’t format this markup in its Markdown context.',
+				reason: 'The plugin can’t format this markup in its Markdown context',
 			};
 
 		case 'nesting':
 			return {
 				position,
-				reason: `The Markdown syntax tree is more than ${MAX_MARKDOWN_DEPTH} levels deep.`,
+				reason: `The Markdown syntax tree is more than ${MAX_MARKDOWN_DEPTH} levels deep`,
 			};
 
 		case 'open-elements':
 			return {
 				position,
-				reason: `More than ${MAX_OPEN_ELEMENTS} HTML elements remain open after this block.`,
+				reason: `More than ${MAX_OPEN_ELEMENTS} HTML elements remain open after this block`,
 			};
 
 		case 'unformattable':
@@ -98,7 +98,7 @@ function describeProblem(problem: Notice): {
 			return {
 				cause: problem.cause,
 				position,
-				reason: 'The plugin couldn’t verify the formatted Markdown layout.',
+				reason: 'The plugin couldn’t verify the formatted Markdown layout',
 			};
 	}
 }
