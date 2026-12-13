@@ -1,6 +1,12 @@
-import type { ParserOptions, Plugin, Printer } from 'prettier';
+import type {
+	Parser,
+	ParserOptions,
+	Plugin,
+	Printer,
+	SupportOption,
+} from 'prettier';
 import type { NestingProblem } from './decide-regions/index.ts';
-import type { AST, PluginOptions } from './types/index.d.ts';
+import type { AST, ParserName, PluginOptions } from './types/index.d.ts';
 import { doc } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
@@ -16,6 +22,11 @@ import printTrial from './print-trial/index.ts';
 import readRawHTML from './read-raw-html/index.ts';
 import reportNotices from './report-notices/index.ts';
 
+// Prettier can look up any name. Even with `noUncheckedIndexedAccess`, callers
+// can use `parsers.markdown` without checking for `undefined`.
+type PluginMap<Name extends string, Value> = Record<Name, Value> &
+	Record<string, Value>;
+
 // Keep this printer separate from Prettier’s other users of `mdast`.
 const MARKDOWN_HTML_AST_FORMAT = 'markdown-html-mdast';
 const htmlOptions = (pluginHTML as Plugin).options!;
@@ -23,7 +34,7 @@ const markdownOptions = (pluginMarkdown as Plugin).options!;
 const { parsers: markdownParsers, printers: markdownPrinters } = pluginMarkdown;
 const nativePrinter = markdownPrinters.mdast;
 
-export const parsers: Plugin['parsers'] = {
+export const parsers: PluginMap<ParserName, Parser> = {
 	markdown: {
 		...markdownParsers.markdown,
 		astFormat: MARKDOWN_HTML_AST_FORMAT,
@@ -164,11 +175,8 @@ function reportAfterPrinting(
 	};
 }
 
-export const printers: Plugin['printers'] = {
-	[MARKDOWN_HTML_AST_FORMAT]: mdastPrinter,
-};
-
-export const options: Plugin['options'] = {
+export const options: PluginMap<keyof PluginOptions, SupportOption> = {
+	// Standalone Prettier needs these options when this is the only plugin.
 	...htmlOptions,
 	...markdownOptions,
 	htmlFragmentBracketSameLine: {
@@ -224,6 +232,10 @@ export const options: Plugin['options'] = {
 			},
 		],
 	},
+};
+
+export const printers: PluginMap<typeof MARKDOWN_HTML_AST_FORMAT, Printer> = {
+	[MARKDOWN_HTML_AST_FORMAT]: mdastPrinter,
 };
 
 export type { PluginOptions };

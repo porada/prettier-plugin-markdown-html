@@ -17,7 +17,7 @@ export type LayoutProblem = {
 	position: AST.Point;
 };
 
-export type LayoutRejection =
+type LayoutRejection =
 	Extract<Regions.Problem, { kind: 'unformattable' }> | LayoutProblem;
 
 export type LayoutRejections = Array<{

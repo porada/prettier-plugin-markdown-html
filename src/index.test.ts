@@ -1,4 +1,10 @@
-import type { Options, ParserOptions, Plugin } from 'prettier';
+import type {
+	Options,
+	ParserOptions,
+	Plugin,
+	Printer,
+	SupportOption,
+} from 'prettier';
 import type { PluginOptions } from './index.ts';
 import type { AST } from './types/index.d.ts';
 import { format, formatWithCursor } from 'prettier';
@@ -31,12 +37,19 @@ test('exposes correct public API', () => {
 	expect(pluginMarkdownHTML.parsers).toHaveProperty('markdown');
 	expect(pluginMarkdownHTML.parsers).toHaveProperty('remark');
 	expect(pluginMarkdownHTML.printers).toHaveProperty('markdown-html-mdast');
-	expect(pluginMarkdownHTML.parsers?.markdown?.astFormat).toBe(
+	expect(pluginMarkdownHTML.parsers.markdown.astFormat).toBe(
 		'markdown-html-mdast'
 	);
-	expect(pluginMarkdownHTML.parsers?.remark?.astFormat).toBe(
+	expect(pluginMarkdownHTML.parsers.remark.astFormat).toBe(
 		'markdown-html-mdast'
 	);
+
+	expectTypeOf(
+		pluginMarkdownHTML.printers['markdown-html-mdast']
+	).toExtend<Printer>();
+	expectTypeOf(pluginMarkdownHTML.options).toExtend<
+		Record<keyof PluginOptions, SupportOption>
+	>();
 
 	expectTypeOf<PluginOptions>().toEqualTypeOf<{
 		htmlFragmentBracketSameLine?: Options['bracketSameLine'];
