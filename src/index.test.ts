@@ -67,7 +67,7 @@ function nestInBlockQuotes(depth: number): string {
 
 // Use unformatted tags to tell whether rejection reaches the later HTML.
 const LATER_HTML =
-	'\n\nPara <b   class="x">ok</b>.\n\n<p   class=\'y\'>later</p>\n';
+	'\n\nfoo <b   class="bar">baz</b>.\n\n<p   class=\'qux\'>quux</p>\n';
 
 // These characters can mark fragments in the trial print.
 const MARKER_CHARACTERS = [
@@ -966,7 +966,7 @@ Tips   <kbd   >Q</kbd>
 test.each([
 	{
 		context: 'for a setext heading that leaves `pre` open',
-		input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
+		input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
 		position: { column: 9, line: 1 },
 	},
 	{
@@ -976,7 +976,7 @@ test.each([
 	},
 	{
 		context: 'for HTML after an ignored `div` holding `pre`',
-		input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="x">ok</b>.\n',
+		input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="foo">bar</b>.\n',
 		position: { column: 1, line: 1 },
 	},
 	{
@@ -1104,33 +1104,33 @@ test.each([
 
 test.each([
 	{
-		input: '<div><b>foo</b></div> \n\nbar\n',
-		output: '<div><b>foo</b></div>\n \n\nbar\n',
+		input: '<div><b>foo</b></div>\u00A0\n\nbar\n',
+		output: '<div><b>foo</b></div>\n\u00A0\n\nbar\n',
 		place: 'after a closing tag',
 	},
 	{
-		input: '<div> \n\nfoo\n\n</div>\n',
-		output: '<div>\n   \n\nfoo\n\n</div>\n',
+		input: '<div>\u2028\n\nfoo\n\n</div>\n',
+		output: '<div>\n  \u2028\n\nfoo\n\n</div>\n',
 		place: 'after an opening tag',
 	},
 	{
-		input: '<div>\n\nfoo\n\n</div> \n\nbar\n',
-		output: '<div>\n\nfoo\n\n</div>\n \n\nbar\n',
+		input: '<div>\n\nfoo\n\n</div>\u2009\n\nbar\n',
+		output: '<div>\n\nfoo\n\n</div>\n\u2009\n\nbar\n',
 		place: 'after the closing tag of a spanning element',
 	},
 	{
-		input: '> <div><b>foo</b></div>　\n\nbar\n',
-		output: '> <div><b>foo</b></div>\n> 　\n\nbar\n',
+		input: '> <div><b>foo</b></div>\u3000\n\nbar\n',
+		output: '> <div><b>foo</b></div>\n> \u3000\n\nbar\n',
 		place: 'after a tag in a block quote',
 	},
 	{
-		input: '- foo\n\n  <div><b>bar</b></div>﻿\n\nbaz\n',
-		output: '- foo\n\n  <div><b>bar</b></div>\n  ﻿\n\nbaz\n',
+		input: '- foo\n\n  <div><b>bar</b></div>\uFEFF\n\nbaz\n',
+		output: '- foo\n\n  <div><b>bar</b></div>\n  \uFEFF\n\nbaz\n',
 		place: 'after a tag in a list item',
 	},
 	{
-		input: "<!-- foo --> \n<div  class='bar'>baz</div>\n\nqux\n",
-		output: '<!-- foo --> \n<div class="bar">baz</div>\n\nqux\n',
+		input: "<!-- foo -->\u00A0\n<div  class='bar'>baz</div>\n\nqux\n",
+		output: '<!-- foo -->\u00A0\n<div class="bar">baz</div>\n\nqux\n',
 		place: 'after a comment',
 	},
 ])(
@@ -1586,15 +1586,15 @@ test.each([
 	},
 	{
 		context: 'HTML after a hard break in a tab-indented list item',
-		input: '  1.\tk  \n    <b>x</b>\n',
+		input: '  1.\tfoo  \n    <b>bar</b>\n',
 		noticeCount: 0,
-		output: '1. k  \n   <b>x</b>\n',
+		output: '1. foo  \n   <b>bar</b>\n',
 	},
 	{
 		context: 'a `script` holding a lookalike closing tag',
-		input: '<script>a</scripts>b</script>\n',
+		input: '<script>foo</scripts>bar</script>\n',
 		noticeCount: 0,
-		output: '<script>\n  a</scripts>b\n</script>\n',
+		output: '<script>\n  foo</scripts>bar\n</script>\n',
 	},
 	{
 		context: 'a void tag after a block quote and indented code',
@@ -1726,8 +1726,8 @@ test.each([
 		nextOutput: 'Some text\n<hr />\n\\---\n',
 	},
 	{
-		input: '  1) bar\n    <p   >x</p>\n',
-		nextOutput: '1. bar\n   <p>x</p>\n',
+		input: '  1) foo\n    <p   >bar</p>\n',
+		nextOutput: '1. foo\n   <p>bar</p>\n',
 	},
 ])(
 	'preserves a paragraph whose printed continuation becomes an HTML block',
@@ -1788,7 +1788,7 @@ test.each([
 		shape: 'an unclosed `div` around an ignored `section`',
 	},
 	{
-		input: `<div   class="a">\n\n<section   class="b"><!-- prettier-ignore -->${LATER_HTML}`,
+		input: `<div   class="corge">\n\n<section   class="grault"><!-- prettier-ignore -->${LATER_HTML}`,
 		position: '1:1',
 		shape: 'HTML after a `div` and an ignored `section`',
 	},
@@ -1803,12 +1803,12 @@ test.each([
 		shape: 'HTML after an unfinished comment',
 	},
 	{
-		input: '> <div><!-- prettier-ignore -->\n>\n> Para <b   class="x">ok</b>.\n\nAfter <i   class="z">x</i>.\n',
+		input: '> <div><!-- prettier-ignore -->\n>\n> foo <b   class="bar">baz</b>.\n\nAfter <i   class="qux">quux</i>.\n',
 		position: '1:3',
 		shape: 'an ignored unclosed `div` in a block quote',
 	},
 	{
-		input: '- <div><!-- prettier-ignore -->\n\n  Para <b   class="x">ok</b>.\n\nAfter <i   class="z">list</i>.\n',
+		input: '- <div><!-- prettier-ignore -->\n\n  foo <b   class="bar">baz</b>.\n\nAfter <i   class="qux">quux</i>.\n',
 		position: '1:3',
 		shape: 'an ignored unclosed `div` in a list item',
 	},
@@ -1818,7 +1818,7 @@ test.each([
 		shape: 'prose after an unclosed `div`',
 	},
 	{
-		input: '<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
+		input: '<div>\n\n<p   class="foo"><!-- prettier-ignore -->bar</p>\n',
 		position: '1:1',
 		shape: 'ignored HTML after an unclosed `div`',
 	},
@@ -1843,7 +1843,7 @@ test.each([
 		shape: 'a paragraph opening `pre`',
 	},
 	{
-		input: 'Para with <pre>x</pre> and <b   class="x">ok</b>.\n',
+		input: 'Para with <pre>foo</pre> and <b   class="bar">baz</b>.\n',
 		position: '1:11',
 		shape: 'a paragraph with a closed `pre`',
 	},
@@ -1858,7 +1858,7 @@ test.each([
 		shape: 'a paragraph opening `pre` in an ignored `span`',
 	},
 	{
-		input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="x">ok</b>.\n',
+		input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="foo">bar</b>.\n',
 		position: '1:1',
 		shape: 'HTML after an ignored `div` holding `pre`',
 	},
@@ -1873,17 +1873,17 @@ test.each([
 		shape: 'a range that ends inside an unclosed `div`',
 	},
 	{
-		input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
+		input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
 		position: '1:9',
 		shape: 'HTML after a setext heading opening `pre`',
 	},
 	{
-		input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
+		input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
 		position: '1:34',
 		shape: 'HTML after an ignored setext heading',
 	},
 	{
-		input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="y">x</p>\n',
+		input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="foo">bar</p>\n',
 		position: '1:1',
 		shape: 'HTML in a block that an unfinished comment reaches',
 	},
@@ -2073,7 +2073,7 @@ test('gives embedded formatters the effective `endOfLine` while checking the lay
 });
 
 test('leaves a `pre` block followed by non-ASCII whitespace to plain Prettier', async () => {
-	const input = '<pre>foo</pre> \n\nbar\n';
+	const input = '<pre>foo</pre>\u00A0\n\nbar\n';
 	const options = {
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
@@ -2747,8 +2747,9 @@ test('formats inline HTML on an indented continuation line after indented code',
 });
 
 test('formats an indented continuation in a quoted paragraph with no empty list item', async () => {
-	const input = "Install:\n> text\n    <img src=x alt=''>\n";
-	const expectedOutput = 'Install:\n\n> text\n> <img src="x" alt="" />\n';
+	const input = "Install:\n> text\n    <img src=foo.png alt=''>\n";
+	const expectedOutput =
+		'Install:\n\n> text\n> <img src="foo.png" alt="" />\n';
 	const options = {
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
@@ -3113,25 +3114,25 @@ test('keeps plain Prettier’s indentation for a rejected HTML block in its cont
 test.each([
 	{
 		indentation: '  ',
-		input: `- [ ] Copyright <year> holder ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>x</p></div>\n`,
+		input: `- [ ] Copyright <year> holder ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>foo</p></div>\n`,
 		notices: [[expect.stringContaining('(1:17)')]],
 		place: 'in a task list item',
 	},
 	{
 		indentation: '  ',
-		input: `- [ ] Copyright <!-- prettier-ignore --> <b >holder</b> ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>x</p></div>\n`,
+		input: `- [ ] Copyright <!-- prettier-ignore --> <b >holder</b> ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>foo</p></div>\n`,
 		notices: [],
 		place: 'after an embedded ignore comment',
 	},
 	{
 		indentation: '   ',
-		input: `1. [ ] Copyright <year> holder ${'y'.repeat(50)}\n   ${'x'.repeat(72)} zz\n\n   <div><p>x</p></div>\n`,
+		input: `1. [ ] Copyright <year> holder ${'y'.repeat(50)}\n   ${'x'.repeat(72)} zz\n\n   <div><p>foo</p></div>\n`,
 		notices: [[expect.stringContaining('(1:18)')]],
 		place: 'in an ordered list',
 	},
 	{
 		indentation: '  ',
-		input: `> - [ ] Copyright <year> holder ${'y'.repeat(50)}\n>   ${'x'.repeat(72)} zz\n>\n>   <div><p>x</p></div>\n`,
+		input: `> - [ ] Copyright <year> holder ${'y'.repeat(50)}\n>   ${'x'.repeat(72)} zz\n>\n>   <div><p>foo</p></div>\n`,
 		notices: [[expect.stringContaining('(1:19)')]],
 		place: 'in a block quote',
 	},
@@ -3161,7 +3162,7 @@ test.each([
 );
 
 test('keeps the list item’s alignment for an ordinary paragraph before HTML', async () => {
-	const input = `- [ ] Copyright holder ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>x</p></div>\n`;
+	const input = `- [ ] Copyright holder ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>foo</p></div>\n`;
 	const options = {
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
@@ -3172,14 +3173,14 @@ test('keeps the list item’s alignment for an ordinary paragraph before HTML', 
 	const { notices, output } = await formatWithNotices(input, options);
 
 	expect(output).toBe(
-		`- [ ] Copyright holder ${'y'.repeat(50)}\n      ${'x'.repeat(72)}\n      zz\n\n  <div><p>x</p></div>\n`
+		`- [ ] Copyright holder ${'y'.repeat(50)}\n      ${'x'.repeat(72)}\n      zz\n\n  <div><p>foo</p></div>\n`
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 	expect(notices).toStrictEqual([]);
 });
 
 test('aligns a rejected paragraph and the HTML block after it as plain Prettier does', async () => {
-	const input = `- Copyright <year> holder ${'y'.repeat(50)}\n  ${'x'.repeat(74)} zz\n\n  <div><p>x</p></div>\n`;
+	const input = `- Copyright <year> holder ${'y'.repeat(50)}\n  ${'x'.repeat(74)} zz\n\n  <div><p>foo</p></div>\n`;
 	const options = {
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],

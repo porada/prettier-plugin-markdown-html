@@ -482,7 +482,7 @@ test('leaves formatting failures to the formatting of each region', async () => 
 test('rejects self-closing syntax on HTML elements other than void elements', async () => {
 	await expect(
 		decideRegions(
-			'<div><pre/></div>\n\nfoo <x-a/> bar\n\n<div><div   />foo</div></div>\n'
+			'<div><pre/></div>\n\nfoo <x-baz/> bar\n\n<div><div   />foo</div></div>\n'
 		)
 	).resolves.toStrictEqual([
 		'block 1-1: input at 1:6',
@@ -512,7 +512,7 @@ test('rejects declarations, processing instructions, and CDATA sections', async 
 		'inline 5: input at 5:5',
 	]);
 	await expect(
-		decideRegions('<?report data="a>b"\n\n?>\n\n<p>foo</p>\n')
+		decideRegions('<?report data="foo>bar"\n\n?>\n\n<p>baz</p>\n')
 	).resolves.toStrictEqual([
 		'block 1-3: input at 1:1',
 		'block 5-5: accepted',

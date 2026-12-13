@@ -262,25 +262,25 @@ test('pairs a closing tag with an element around the elements that close inside 
 test('ends only void elements at their opening tags', async () => {
 	await expect(
 		matchMarkdown(
-			'foo <img src="bar.png"> <br/> <span/> <x-a/> <svg/> <math/> </br>\n'
+			'foo <img src="bar.png"> <br/> <span/> <x-baz/> <svg/> <math/> </br>\n'
 		)
 	).resolves.toStrictEqual({
 		elements: [
 			'img 1:5 opening-tag',
 			'br 1:25 opening-tag',
 			'span 1:31 unclosed',
-			'x-a 1:39 unclosed in span 1:31',
-			'svg 1:46 unclosed in x-a 1:39',
-			'math 1:53 unclosed in svg 1:46',
+			'x-baz 1:39 unclosed in span 1:31',
+			'svg 1:48 unclosed in x-baz 1:39',
+			'math 1:55 unclosed in svg 1:48',
 		],
-		unpairedClosingTags: ['br 1:61'],
+		unpairedClosingTags: ['br 1:63'],
 	});
 });
 
 test('reads tags after a self-closing raw text element as markup', async () => {
 	await expect(
 		matchMarkdown(
-			'<div><script/>\n\n<div data-a="b">\n\n<p></script></div>\n'
+			'<div><script/>\n\n<div data-foo="bar">\n\n<p></script></div>\n'
 		)
 	).resolves.toStrictEqual({
 		elements: [

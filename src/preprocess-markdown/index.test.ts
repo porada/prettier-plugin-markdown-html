@@ -165,7 +165,7 @@ test('reports an extended rejection whose HTML nodes have no source positions', 
 	const root: AST.RootNode = {
 		children: [
 			{ type: 'html', value: '<div><!-- prettier-ignore -->' },
-			{ type: 'html', value: '<p   class="y">later</p>' },
+			{ type: 'html', value: '<p   class="foo">bar</p>' },
 		],
 		type: 'root',
 	};
@@ -178,7 +178,7 @@ test('reports an extended rejection whose HTML nodes have no source positions', 
 
 	expect(root.children.map(({ value }) => value)).toStrictEqual([
 		'<div><!-- prettier-ignore -->',
-		'<p   class="y">later</p>',
+		'<p   class="foo">bar</p>',
 	]);
 	expect(warn).toHaveBeenCalledTimes(1);
 });
@@ -825,13 +825,13 @@ test('formats the HTML outside a container whose layout fails', async () => {
 	};
 
 	const output = await format(
-		'<span   >x</span>\n\n- foo\n  <!-- bar --><div>baz</div>\n  **qux**\n- quux\n\n- corge\n',
+		'<span   >foo</span>\n\n- bar\n  <!-- Comment --><div>baz</div>\n  **qux**\n- quux\n\n- corge\n',
 		options
 	);
 	const notices = [...warn.mock.calls];
 
 	expect(output).toBe(
-		'<span>x</span>\n\n- foo\n  <!-- bar --><div>baz</div>\n    **qux**\n- quux\n\n- corge\n'
+		'<span>foo</span>\n\n- bar\n  <!-- Comment --><div>baz</div>\n    **qux**\n- quux\n\n- corge\n'
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 	expect(notices).toHaveLength(1);

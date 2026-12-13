@@ -198,7 +198,7 @@ describe('Limits', () => {
 		},
 		{
 			content: 'an image directly after an inline ignore comment',
-			head: "Press <!-- prettier-ignore --><img src='x'> to save.\n\n",
+			head: "Press <!-- prettier-ignore --><img src='foo.png'> to save.\n\n",
 		},
 		{
 			content: 'split HTML with a directive before each block',
@@ -254,7 +254,7 @@ describe('Limits', () => {
 		},
 		{
 			content: 'an image after an inline ignore comment and a space',
-			head: "Press <!-- prettier-ignore --> <img src='x'> to save.\n\n",
+			head: "Press <!-- prettier-ignore --> <img src='foo.png'> to save.\n\n",
 		},
 		{
 			content: 'split HTML with an ignore comment',

@@ -76,13 +76,15 @@ test('removes HTML extensions from file paths', async () => {
 });
 
 test('keeps non-ASCII whitespace at the ends of formatted HTML', async () => {
-	const output = await createHTMLFormatter()('\t\n\f\r  foo　\t\n\f\r ');
+	const output = await createHTMLFormatter()(
+		'\t\n\f\r \u00A0foo\u3000\t\n\f\r '
+	);
 
-	expect(output).toBe(' foo　');
+	expect(output).toBe('\u00A0foo\u3000');
 });
 
 test('trims only HTML whitespace', () => {
-	expect(trimHTMLWhitespace(' \u000Bfoo﻿\n')).toBe('\u000Bfoo﻿');
+	expect(trimHTMLWhitespace(' \u000Bfoo\uFEFF\n')).toBe('\u000Bfoo\uFEFF');
 	expect(trimHTMLWhitespace('\t\n\f\r ')).toBe('');
 });
 

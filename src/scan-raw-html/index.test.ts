@@ -88,7 +88,7 @@ test('reads closing tags with whitespace after `</`', () => {
 
 test('reads closing tags with attributes or a slash in raw text as raw text', () => {
 	expect(
-		scanRawHTML('<script>a</script x>b</style/></script>')
+		scanRawHTML('<script>foo</script bar>baz</style/></script/></script>')
 	).toStrictEqual({
 		state: undefined,
 		tokens: [
@@ -100,13 +100,13 @@ test('reads closing tags with attributes or a slash in raw text as raw text', ()
 				sourceName: 'script',
 				start: 0,
 			},
-			{ construct: 'raw-text', end: 30, kind: 'opaque', start: 8 },
+			{ construct: 'raw-text', end: 46, kind: 'opaque', start: 8 },
 			{
-				end: 39,
+				end: 55,
 				kind: 'closing-tag',
 				name: 'script',
 				sourceName: 'script',
-				start: 30,
+				start: 46,
 			},
 		],
 	});
@@ -173,10 +173,10 @@ test('completes a processing instruction at its first `>`', () => {
 			start: 0,
 		},
 	]);
-	expect(scanRawHTML('<?report data="a>b" ?>').tokens).toStrictEqual([
+	expect(scanRawHTML('<?report data="foo>bar" ?>').tokens).toStrictEqual([
 		{
 			construct: 'processing-instruction',
-			end: 17,
+			end: 19,
 			kind: 'opaque',
 			start: 0,
 		},

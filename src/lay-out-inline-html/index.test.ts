@@ -269,7 +269,7 @@ test.each([
 test.each([
 	{
 		context: 'before tags on later lines',
-		input: "> See <b   id='a'>x</b>  \n--\nGo to <a href='docs' title='The document' target='_self'>docs</a>.\n",
+		input: "> See <b   id='foo'>bar</b>  \n--\nGo to <a href='docs' title='The document' target='_self'>docs</a>.\n",
 	},
 	{
 		context: 'before text on later lines',
@@ -277,7 +277,7 @@ test.each([
 	},
 	{
 		context: 'before another such underline',
-		input: "> A <b   id='a'>x</b>  \n==\nB <a href='docs'>docs</a>  \n--\n",
+		input: "> See <b   id='foo'>bar</b>  \n==\nVisit <a href='docs'>docs</a>  \n--\n",
 	},
 ])(
 	'rejects paragraphs with lazy underlines after hard line breaks $context',
@@ -358,12 +358,12 @@ test('lays out tags after no-break spaces that end lines Prettier joins', async 
 	};
 
 	const output = await format(
-		'foo \nbar <span title="baz qux" lang="qux">quux</span>\n',
+		'foo\u00A0\nbar <span title="baz qux" lang="qux">quux</span>\n',
 		options
 	);
 
 	expect(output).toBe(
-		'foo  bar <span title="baz qux" lang="qux">quux</span>\n'
+		'foo\u00A0 bar <span title="baz qux" lang="qux">quux</span>\n'
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 });
@@ -432,8 +432,8 @@ test.each([
 	},
 	{
 		context: 'in paragraphs that can’t be measured on their own',
-		input: '<span  :--- title="longer"> ![qux <i>quux</i>][r]</span>\n\n[r]: /x\n',
-		output: '<span :--- title="longer"> ![qux <i>quux</i>][r]</span>\n\n[r]: /x\n',
+		input: '<span  :--- title="longer"> ![qux <i>quux</i>][corge]</span>\n\n[corge]: /grault\n',
+		output: '<span :--- title="longer"> ![qux <i>quux</i>][corge]</span>\n\n[corge]: /grault\n',
 		tabWidth: 4,
 	},
 ])(

@@ -25,7 +25,7 @@ const WRAPPING_OPTIONS = {
 
 // Use unformatted tags to tell whether rejection reaches the later HTML.
 const LATER_HTML =
-	'\n\nPara <b   class="x">ok</b>.\n\n<p   class=\'y\'>later</p>\n';
+	'\n\nfoo <b   class="bar">baz</b>.\n\n<p   class=\'qux\'>quux</p>\n';
 
 describe('Overview', () => {
 	// Check this section’s example from `SPEC.md`.
@@ -264,13 +264,13 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 	test.each([
 		{
 			context: 'in a block quote',
-			input: '> See <img src="a.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
-			printWidth: 67,
+			input: '> See <img src="foo.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			printWidth: 69,
 		},
 		{
 			context: 'at the document root',
-			input: 'See <img src="a.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
-			printWidth: 65,
+			input: 'See <img src="foo.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			printWidth: 67,
 		},
 	])(
 		'rejects formatting that would wrap HTML in a reference label $context',
@@ -295,16 +295,16 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 
 	test.each([
 		{
-			input: 'See <img src="a.png"> [<span data-label="new york">map</span>] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			input: 'See <img src="foo.png"> [<span data-label="new york">map</span>] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
 			kind: 'shortcut',
-			output: 'See <img src="a.png" /> [<span data-label="new york">map</span>]\nin the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
-			printWidth: 64,
+			output: 'See <img src="foo.png" /> [<span data-label="new york">map</span>]\nin the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			printWidth: 66,
 		},
 		{
-			input: 'See <img src="a.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			input: 'See <img src="foo.png"> [<span data-label="new york">map</span>][] in the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
 			kind: 'collapsed',
-			output: 'See <img src="a.png" /> [<span data-label="new york">map</span>][]\nin the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
-			printWidth: 66,
+			output: 'See <img src="foo.png" /> [<span data-label="new york">map</span>][]\nin the docs.\n\n[<span data-label="new york">map</span>]: /docs\n',
+			printWidth: 68,
 		},
 	])(
 		'formats HTML beside a $kind reference label that stays on one line',
@@ -487,7 +487,7 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 			site: 'a footnote definition',
 		},
 		{
-			input: "Text[^1]\n\n[^1]: Note <b  class='x'>bold</b>\n",
+			input: "Text[^1]\n\n[^1]: Note <b  class='foo'>bold</b>\n",
 			markup: 'a `b` element',
 			site: 'a footnote definition',
 		},
@@ -664,18 +664,33 @@ Paste a snippet to compare the source with the formatted code.
 		await expect(format(input, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(input);
 	});
 
-	test('measures ordered list markers as Prettier prints them', async () => {
-		const input =
-			'1. foo\n1. bar\n1. baz\n1. qux\n1. quux\n1. corge\n1. grault\n1. garply\n1. waldo\n1. <div   id="foo" data-bar="baz" data-qux="quux" data-corge="grault">garply</div>\n';
-		const expectedOutput =
-			'1. foo\n1. bar\n1. baz\n1. qux\n1. quux\n1. corge\n1. grault\n1. garply\n1. waldo\n1. <div id="foo" data-bar="baz" data-qux="quux" data-corge="grault">garply</div>\n';
+	const singleDigitItems = Array.from(
+		{ length: 10 },
+		(_, index) => `${index}. foo\n`
+	).join('');
 
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+	test.each([
+		{
+			context:
+				'keeps HTML on one line when the tenth list item also starts with `1.`',
+			input: '1. foo\n1. bar\n1. baz\n1. qux\n1. quux\n1. corge\n1. grault\n1. garply\n1. waldo\n1. <div   id="foo" data-bar="baz" data-qux="quux" data-corge="grault">garply</div>\n',
+			output: '1. foo\n1. bar\n1. baz\n1. qux\n1. quux\n1. corge\n1. grault\n1. garply\n1. waldo\n1. <div id="foo" data-bar="baz" data-qux="quux" data-corge="grault">garply</div>\n',
+			printWidth: 80,
+		},
+		{
+			context: 'wraps HTML at `10.` in a list starting at `0.`',
+			input: `${singleDigitItems}10. <p   >bar baz</p>\n`,
+			output: `${singleDigitItems}10. <p>\n        bar baz\n    </p>\n`,
+			printWidth: 17,
+		},
+	])('$context', async ({ input, output: expectedOutput, printWidth }) => {
+		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth };
+
+		const { notices, output } = await formatWithNotices(input, options);
 
 		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
 	});
 
 	test('measures nested containers in list items as Prettier prints them', async () => {
@@ -961,9 +976,9 @@ describe('Block Boundaries', () => {
 
 	test.each([
 		{
-			input: "<search class='a' title='b'>\n</search>\n",
+			input: "<search class='foo' title='bar'>\n</search>\n",
 			options: { singleAttributePerLine: true } satisfies Options,
-			output: '<search class="a" title="b">\n</search>\n',
+			output: '<search class="foo" title="bar">\n</search>\n',
 			subject: 'an empty search element with forced attribute breaks',
 		},
 		{
@@ -1028,9 +1043,9 @@ describe('Block Boundaries', () => {
 
 para
 
-<pre>a</pre></span>
+<pre>bar</pre></span>
 <!-- prettier-ignore -->
-<p class='x'>hi</p>
+<p class='baz'>qux</p>
 
 <div   id='foo'>Ready</div>
 `,
@@ -1048,7 +1063,7 @@ para
 
 third</pre></section></div>
 <!-- prettier-ignore -->
-<p class='x'>hi</p>
+<p class='baz'>qux</p>
 
 <div   id='foo'>Ready</div>
 `,
@@ -1065,7 +1080,7 @@ para
 
  bar --></section></div>
 <!-- prettier-ignore -->
-<p class='x'>hi</p>
+<p class='baz'>qux</p>
 
 <div   id='foo'>Ready</div>
 `,
@@ -1073,13 +1088,13 @@ para
 				'before an ignore directive after a multiline HTML comment',
 		},
 		{
-			input: '<span>\n\npara\n\n<pre>x</pre></span>\n<pre>a\n\nb</pre>\n',
+			input: '<span>\n\npara\n\n<pre>bar</pre></span>\n<pre>baz\n\nqux</pre>\n',
 			context: 'before a multiline preformatted block',
-			neighbor: '<pre>a\n\nb</pre>\n',
-			formattedNeighbor: '<pre>\na\n\nb</pre>\n',
+			neighbor: '<pre>baz\n\nqux</pre>\n',
+			formattedNeighbor: '<pre>\nbaz\n\nqux</pre>\n',
 		},
 		{
-			input: "- <!-- a --><span>\n  text\n  <pre>x</pre></span>\n  more\n- next\n\n<div   id='foo'>Ready</div>\n",
+			input: "- <!-- Comment --><span>\n  text\n  <pre>bar</pre></span>\n  more\n- next\n\n<div   id='foo'>Ready</div>\n",
 			context: 'before Markdown in a tight list item',
 		},
 	])(
@@ -1224,7 +1239,7 @@ para
 		},
 		{
 			context: 'paragraph in a list item',
-			input: '- Install Prettier.\n\n  <!-- note --><div   class="tip">Ready</div>\n  Run the formatter.\n\n- Format the project.\n',
+			input: '- Install Prettier.\n\n  <!-- Comment --><div   class="tip">Ready</div>\n  Run the formatter.\n\n- Format the project.\n',
 		},
 	])(
 		'rejects a fragment that would split before a separate $context',
@@ -1637,14 +1652,14 @@ describe('Inline HTML', () => {
 });
 
 describe('Line Breaks', () => {
-	const referenceImage = '![bar <i>baz</i>][r]';
-	const referenceDefinition = '\n\n[r]: /x\n';
+	const referenceImage = '![bar <i>baz</i>][qux]';
+	const referenceDefinition = '\n\n[qux]: /quux\n';
 	const equalityParagraph =
 		'JavaScript compares both the type and the value of its operands when you write === <abbr title=StrictEqualityComparisonOperatorForJavaScriptValuesInCode>strict equality</abbr> in code reviews.';
 
 	// Formatting shortens the link, which moves literal text after it.
-	const spacedLink = "<a href='x'   title='y'>link</a>";
-	const formattedLink = '<a href="x" title="y">link</a>';
+	const spacedLink = "<a href='foo'   title='bar'>link</a>";
+	const formattedLink = '<a href="foo" title="bar">link</a>';
 	const literalTail = 'element for media files here.';
 
 	// Check this section’s example from `SPEC.md`.
@@ -1730,8 +1745,8 @@ describe('Line Breaks', () => {
 	});
 
 	test.each([
-		{ element: 'hr', printWidth: 32, tag: '<hr class=x>' },
-		{ element: 'source', printWidth: 34, tag: '<source srcset=x>' },
+		{ element: 'hr', printWidth: 34, tag: '<hr class=foo>' },
+		{ element: 'source', printWidth: 36, tag: '<source srcset=foo>' },
 	])(
 		'rejects a paragraph that would wrap `$element` into a block',
 		async ({ printWidth, tag }) => {
@@ -1757,49 +1772,49 @@ describe('Line Breaks', () => {
 			context: 'an opening tag',
 			paragraph: `Use ${spacedLink} a a a <source ${literalTail}\n`,
 			plain: `Use ${spacedLink} a a\na <source ${literalTail}\n`,
-			printWidth: 40,
+			printWidth: 44,
 		},
 		{
 			context: 'a closing tag',
 			paragraph: `Use ${spacedLink} a a a </source ${literalTail}\n`,
 			plain: `Use ${spacedLink} a a\na </source ${literalTail}\n`,
-			printWidth: 40,
+			printWidth: 44,
 		},
 		{
 			context: 'a tag name ending in a form feed',
 			paragraph: `Use ${spacedLink} a a a <div\fx ${literalTail}\n`,
 			plain: `Use ${spacedLink} a a\na <div\fx ${literalTail}\n`,
-			printWidth: 40,
+			printWidth: 44,
 		},
 		{
 			context: 'a block quote',
 			paragraph: `> Use ${spacedLink} a a a <source ${literalTail}\n`,
 			plain: `> Use ${spacedLink} a a\n> a <source ${literalTail}\n`,
-			printWidth: 42,
+			printWidth: 46,
 		},
 		{
 			context: 'a lazy block quote line',
 			paragraph: `> Use ${spacedLink} a\na a <source ${literalTail}\n`,
 			plain: `> Use ${spacedLink} a a\n> a <source ${literalTail}\n`,
-			printWidth: 42,
+			printWidth: 46,
 		},
 		{
 			context: 'a list item',
 			paragraph: `- Use ${spacedLink} a a a <source ${literalTail}\n`,
 			plain: `- Use ${spacedLink} a a\n  a <source ${literalTail}\n`,
-			printWidth: 42,
+			printWidth: 46,
 		},
 		{
 			context: 'a wide list marker',
 			paragraph: `10. Use ${spacedLink} a a a <source ${literalTail}\n`,
 			plain: `10. Use ${spacedLink} a a\n    a <source ${literalTail}\n`,
-			printWidth: 44,
+			printWidth: 48,
 		},
 		{
 			context: 'a lazy line of a list item in a block quote',
 			paragraph: `> - Use ${spacedLink} a\n> a a <source ${literalTail}\n`,
 			plain: `> - Use ${spacedLink} a a\n>   a <source ${literalTail}\n`,
-			printWidth: 44,
+			printWidth: 48,
 		},
 	])(
 		'rejects a paragraph if wrapping starts a block at $context',
@@ -1822,23 +1837,23 @@ describe('Line Breaks', () => {
 	test.each([
 		{
 			context: 'in a list item',
-			input: '- See <img src="a.png"> <source>poster\n\n\t<!-- prettier-ignore -->\n',
-			printWidth: 40,
-		},
-		{
-			context: 'in a list item in a block quote',
-			input: '> - See <img src="a.png"> <source>poster\n>\n> \t<!-- prettier-ignore -->\n',
+			input: '- See <img src="foo.png"> <source>poster\n\n\t<!-- prettier-ignore -->\n',
 			printWidth: 42,
 		},
 		{
-			context: 'inside code in a shortcut reference label',
-			input: '- See <img src="a.png"> [`npm run <source>`]\n\n\t<!-- prettier-ignore -->\n\n[`npm run <source>`]: /docs\n',
+			context: 'in a list item in a block quote',
+			input: '> - See <img src="foo.png"> <source>poster\n>\n> \t<!-- prettier-ignore -->\n',
 			printWidth: 44,
 		},
 		{
-			context: 'inside code in a collapsed reference label',
-			input: '- See <img src="a.png"> [`npm run <source>`][]\n\n\t<!-- prettier-ignore -->\n\n[`npm run <source>`]: /docs\n',
+			context: 'inside code in a shortcut reference label',
+			input: '- See <img src="foo.png"> [`npm run <source>`]\n\n\t<!-- prettier-ignore -->\n\n[`npm run <source>`]: /docs\n',
 			printWidth: 46,
+		},
+		{
+			context: 'inside code in a collapsed reference label',
+			input: '- See <img src="foo.png"> [`npm run <source>`][]\n\n\t<!-- prettier-ignore -->\n\n[`npm run <source>`]: /docs\n',
+			printWidth: 48,
 		},
 	])(
 		'rejects a paragraph that Prettier would wrap without list indentation $context',
@@ -1906,8 +1921,8 @@ describe('Line Breaks', () => {
 		{
 			context:
 				'in a code span that Prettier prints without list indentation',
-			input: '- See <img src="a.png"> <b   >poster</b> `npm run\n  build`\n\n\t<!-- prettier-ignore -->\n',
-			output: '- See <img src="a.png" /> <b>poster</b> `npm run\nbuild`\n\n  <!-- prettier-ignore -->\n',
+			input: '- See <img src="foo.png"> <b   >poster</b> `npm run\n  build`\n\n\t<!-- prettier-ignore -->\n',
+			output: '- See <img src="foo.png" /> <b>poster</b> `npm run\nbuild`\n\n  <!-- prettier-ignore -->\n',
 		},
 	])(
 		'formats a paragraph that continues without prefixes after a break $context',
@@ -1930,25 +1945,25 @@ describe('Line Breaks', () => {
 			context: 'a tag that cannot interrupt a paragraph',
 			input: `Use ${spacedLink} a a a <span ${literalTail}\n`,
 			output: `Use ${formattedLink} a a a\n<span ${literalTail}\n`,
-			printWidth: 40,
+			printWidth: 44,
 		},
 		{
 			context: 'a form feed before the tag',
 			input: `Use ${spacedLink} a a a \f<source ${literalTail}\n`,
 			output: `Use ${formattedLink} a a a\n\f<source ${literalTail}\n`,
-			printWidth: 40,
+			printWidth: 44,
 		},
 		{
 			context: 'an escaped tag',
 			input: `Use ${spacedLink} a a a \\<source ${literalTail}\n`,
 			output: `Use ${formattedLink} a a a\n\\<source ${literalTail}\n`,
-			printWidth: 40,
+			printWidth: 44,
 		},
 		{
 			context: 'a task item line indented past its content',
 			input: `- [ ] Use ${spacedLink} a a a <source ${literalTail}\n`,
 			output: `- [ ] Use ${formattedLink} a a a\n      <source ${literalTail}\n`,
-			printWidth: 46,
+			printWidth: 50,
 		},
 	])(
 		'formats wrapped text that stays inline after $context',
@@ -1995,9 +2010,10 @@ describe('Line Breaks', () => {
 	});
 
 	test('formats a tag that can start a continuation line', async () => {
-		const input = 'See illustration <br class=x> and [setup](setup.md).\n';
+		const input =
+			'See illustration <br class=foo> and [setup](setup.md).\n';
 		const expectedOutput =
-			'See illustration\n<br class="x" /> and\n[setup](setup.md).\n';
+			'See illustration\n<br class="foo" /> and\n[setup](setup.md).\n';
 		const options = { ...WRAPPING_OPTIONS, printWidth: 32 };
 
 		const { notices, output } = await formatWithNotices(input, options);
@@ -2027,11 +2043,11 @@ describe('Line Breaks', () => {
 	test.each([
 		{
 			context: 'a collapsed image tag',
-			input: "<img\n  src='a.png'>\f\n**bold**\n",
+			input: "<img\n  src='foo.png'>\f\n**bold**\n",
 		},
 		{
 			context: 'a space after a collapsed tag',
-			input: "<meta\n  name='a'> \f\n**bold**\n",
+			input: "<meta\n  name='foo'> \f\n**bold**\n",
 		},
 	])(
 		'rejects a form feed that starts an HTML block after $context',
@@ -2054,11 +2070,11 @@ describe('Line Breaks', () => {
 	test.each([
 		{
 			context: 'a collapsed image tag',
-			prefix: "<img\n  src='a.png'>\f\n",
+			prefix: "<img\n  src='foo.png'>\f\n",
 		},
 		{
 			context: 'a space after a collapsed tag',
-			prefix: "<meta\n  name='a'> \f\n",
+			prefix: "<meta\n  name='foo'> \f\n",
 			proseWrap: 'preserve' as const,
 		},
 		{
@@ -2068,11 +2084,11 @@ describe('Line Breaks', () => {
 		},
 		{
 			context: 'an already complete tag',
-			prefix: "<img src='a.png'>\f\n",
+			prefix: "<img src='foo.png'>\f\n",
 		},
 		{
 			context: 'a collapsed tag in a quoted list',
-			prefix: "> - <img\n>     src='a.png'>\f\n>   ",
+			prefix: "> - <img\n>     src='foo.png'>\f\n>   ",
 		},
 	])(
 		'rejects a block start before a reference image after $context',
@@ -2092,8 +2108,8 @@ describe('Line Breaks', () => {
 	);
 
 	test('keeps a complete tag on the second line of a paragraph', async () => {
-		const input = "Intro\n<img\n  src='a.png'>\f\n**bold**\n";
-		const expectedOutput = 'Intro\n<img src="a.png" />\f\n**bold**\n';
+		const input = "Intro\n<img\n  src='foo.png'>\f\n**bold**\n";
+		const expectedOutput = 'Intro\n<img src="foo.png" />\f\n**bold**\n';
 		const options = {
 			...SPEC_EXAMPLE_OPTIONS,
 			proseWrap: 'preserve',
@@ -2107,8 +2123,8 @@ describe('Line Breaks', () => {
 	});
 
 	test('keeps an inline tag after a task checkbox before a reference image', async () => {
-		const input = `> - [x] <img\n>         src='a.png'>\f\n>       ${referenceImage}${referenceDefinition}`;
-		const expectedOutput = `> - [x] <img src="a.png" />\f\n>       ${referenceImage}${referenceDefinition}`;
+		const input = `> - [x] <img\n>         src='foo.png'>\f\n>       ${referenceImage}${referenceDefinition}`;
+		const expectedOutput = `> - [x] <img src="foo.png" />\f\n>       ${referenceImage}${referenceDefinition}`;
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -2123,8 +2139,8 @@ describe('Line Breaks', () => {
 	});
 
 	test('keeps a search tag inside an inline attribute before a reference image', async () => {
-		const input = `<img srcset='<search 1x, baz.png 2x' alt='qux'> ${referenceImage}${referenceDefinition}`;
-		const expectedOutput = `<img srcset="<search 1x, baz.png 2x" alt="qux" /> ${referenceImage}${referenceDefinition}`;
+		const input = `<img srcset='<search 1x, foo.png 2x' alt='corge'> ${referenceImage}${referenceDefinition}`;
+		const expectedOutput = `<img srcset="<search 1x, foo.png 2x" alt="corge" /> ${referenceImage}${referenceDefinition}`;
 		const options = {
 			...SPEC_EXAMPLE_OPTIONS,
 			printWidth: 30,
@@ -2170,39 +2186,39 @@ describe('Line Breaks', () => {
 	test.each([
 		{
 			context: 'with a form feed beside a pipe',
-			input: 'Shows the status icons <img src=a> -\f|\n',
+			input: 'Shows the status icons <img src=foo> -\f|\n',
 		},
 		{
 			context: 'with a vertical tab beside a pipe',
-			input: 'Shows the status icons <img src=a> -\v|\n',
+			input: 'Shows the status icons <img src=foo> -\v|\n',
 		},
 		{
 			context: 'with a form feed before its hyphens',
-			input: 'Show the status icons <img src=a> \f---\n',
+			input: 'Show the status icons <img src=foo> \f---\n',
 		},
 		{
 			context: 'with a vertical tab before its hyphens',
-			input: 'Show the status icons <img src=a> \v---\n',
+			input: 'Show the status icons <img src=foo> \v---\n',
 		},
 		{
 			context: 'in a list item',
-			input: '- Show the status icon <img src=a> -\f|\n',
+			input: '- Show the status icon <img src=foo> -\f|\n',
 		},
 		{
 			context: 'in a block quote',
-			input: '> Show the menu icons <img src=a> \v---\n',
+			input: '> Show the menu icons <img src=foo> \v---\n',
 		},
 		{
 			context: 'on a later line',
-			input: 'The toolbar lists each of the buttons\nand shows their status <img src=a> -\f|\n',
+			input: 'The toolbar lists each of the buttons\nand shows their status <img src=foo> -\f|\n',
 		},
 		{
 			context: 'with two cells and a form feed before the pipe',
-			input: 'Name | Show the icons <img src=a> -\f|-\n',
+			input: 'Name | Show the icons <img src=foo> -\f|-\n',
 		},
 		{
 			context: 'with two cells and a form feed after the pipe',
-			input: 'Name | Show the icons <img src=a> -|\f-\n',
+			input: 'Name | Show the icons <img src=foo> -|\f-\n',
 		},
 	])(
 		'rejects a paragraph if wrapping would start a delimiter row $context',
@@ -2222,8 +2238,9 @@ describe('Line Breaks', () => {
 	);
 
 	test('formats wrapped text that starts with a hyphen and a form feed', async () => {
-		const input = 'Shows the status icons <img src=a> -\fx\n';
-		const expectedOutput = 'Shows the status icons <img src="a" />\n-\fx\n';
+		const input = 'Shows the status icons <img src=foo> -\fx\n';
+		const expectedOutput =
+			'Shows the status icons <img src="foo" />\n-\fx\n';
 		const options = { ...WRAPPING_OPTIONS, printWidth: 40 };
 
 		const { notices, output } = await formatWithNotices(input, options);
@@ -2430,7 +2447,7 @@ describe('Line Breaks', () => {
 	});
 
 	test('rejects a tag after a hard line break that starts an HTML block in GFM', async () => {
-		const input = 'Watch the clip\\\n<source src="a.mp4"> now.\n';
+		const input = 'Watch the clip\\\n<source src="foo.mp4"> now.\n';
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -2839,7 +2856,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 
 	test('formats a nested block after rejecting an outer region that would split', async () => {
 		const input =
-			'- <div>\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
+			'- <div>\n\n  text\n\n  <!-- Comment --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
 		const plain = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -2863,8 +2880,8 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 
   text
 
-  <!-- a --></div>
-  <!-- b --><div   >x</div>
+  <!-- Comment 1 --></div>
+  <!-- Comment 2 --><div   >foo</div>
   - nested
 
 - <p   >item 2</p>
@@ -2889,7 +2906,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a> before opening a pull 
 
 	test('formats nested HTML when an earlier outer fragment would split', async () => {
 		const input =
-			'- <div onclick="md`# Heading\n  <div>Text</div>`">\n\n  text\n\n  <!-- a --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
+			'- <div onclick="md`# Heading\n  <div>Text</div>`">\n\n  text\n\n  <!-- Comment --></div>\n  - <p   >nested</p>\n\n- <p   >item 2</p>\n';
 		const plain = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -3477,8 +3494,8 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 
 			for (const [tag, formattedTag] of Object.entries({
 				...formats,
-				'<b   class="x">': '<b class="x">',
-				"<p   class='y'>": '<p class="y">',
+				'<b   class="bar">': '<b class="bar">',
+				"<p   class='qux'>": '<p class="qux">',
 			})) {
 				expectedOutput = expectedOutput.replace(tag, formattedTag);
 			}
@@ -3524,7 +3541,7 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 	);
 
 	test('leaves the later paragraph to plain Prettier when `<div>` follows `</br>` in `p`', async () => {
-		const input = '<p>foo</br>\n<div>bar</div>\n\nNext <b   >x</b>.\n';
+		const input = '<p>foo</br>\n<div>bar</div>\n\nNext <b   >baz</b>.\n';
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -3543,7 +3560,8 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 	});
 
 	test('formats the later paragraph when `</p>` follows `</br>`', async () => {
-		const input = '<p>foo</br></p>\n<div>bar</div>\n\nNext <b   >x</b>.\n';
+		const input =
+			'<p>foo</br></p>\n<div>bar</div>\n\nNext <b   >baz</b>.\n';
 		const plainOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -3604,8 +3622,8 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 		'track',
 		'wbr',
 	])('formats `%s` as a void element without a closing tag', async (name) => {
-		const input = `See <${name}  title='k'> here.\n`;
-		const expectedOutput = `See <${name} title="k" /> here.\n`;
+		const input = `See <${name}  title='foo'> here.\n`;
+		const expectedOutput = `See <${name} title="foo" /> here.\n`;
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -3624,8 +3642,8 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 	test.each(nonVoidNames)(
 		'formats `%s` as a non-void element with a closing tag',
 		async (name) => {
-			const input = `See <${name}  title='k'></${name}> here.\n`;
-			const expectedOutput = `See <${name} title="k"></${name}> here.\n`;
+			const input = `See <${name}  title='foo'></${name}> here.\n`;
+			const expectedOutput = `See <${name} title="foo"></${name}> here.\n`;
 
 			const { notices, output } = await formatWithNotices(
 				input,
@@ -3646,7 +3664,7 @@ On macOS, press <kbd>⌘</kbd>+<kbd>S</kbd> to save the file.
 			{ context: 'without a closing tag', name, tail: '>' },
 		])
 	)('rejects non-void `$name` $context', async ({ name, tail }) => {
-		const input = `See <${name}  title='k'${tail} here.\n`;
+		const input = `See <${name}  title='foo'${tail} here.\n`;
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -3712,7 +3730,7 @@ Press <kbd>Enter</kbd> to run it.
 		);
 	});
 
-	const PREFORMATTED_MARKUP = "<b  class='x'>bold</b>";
+	const PREFORMATTED_MARKUP = "<b  class='foo'>bold</b>";
 
 	test.each(
 		['listing', 'plaintext', 'xmp'].flatMap((name) =>
@@ -3795,7 +3813,7 @@ Press <kbd>Enter</kbd> to run it.
 	test.each([
 		{
 			context: 'an opaque script before an ignore comment',
-			input: '<script type="text/plain">a</pre></script>\n<!-- prettier-ignore -->\n**bold**\n',
+			input: '<script type="text/plain">foo</pre></script>\n<!-- prettier-ignore -->\n**bold**\n',
 		},
 		{
 			context: 'a style before an ignore comment',
@@ -3825,7 +3843,7 @@ Press <kbd>Enter</kbd> to run it.
 
 	test('rejects a script that crosses a block after aligning its first line', async () => {
 		const input =
-			'<div>\n\ntext\n\n<!-- a --><script>const x = "</pre>";</script></div>\n\n<p   >Neighbor</p>\n';
+			'<div>\n\ntext\n\n<!-- Comment --><script>const x = "</pre>";</script></div>\n\n<p   >Neighbor</p>\n';
 		const plain = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -4126,7 +4144,7 @@ Press <kbd>Enter</kbd> to run it.
 
 	test('rejects the enclosing regions of an open inline raw text element', async () => {
 		const input =
-			'<details   >\n\nSee <textarea>Preview.\n\n</details>\n\n<div   >x</div>\n';
+			'<details   >\n\nSee <textarea>Preview.\n\n</details>\n\n<div   >foo</div>\n';
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -4322,7 +4340,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				shape: 'an unclosed `div` around an ignored `section`',
 			},
 			{
-				input: `<div   class="a">\n\n<section   class="b"><!-- prettier-ignore -->${LATER_HTML}`,
+				input: `<div   class="corge">\n\n<section   class="grault"><!-- prettier-ignore -->${LATER_HTML}`,
 				shape: 'HTML after a `div` and an ignored `section`',
 			},
 			{
@@ -4334,13 +4352,13 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				shape: 'HTML after an unfinished comment',
 			},
 			{
-				formats: { '<i   class="z">': '<i class="z">' },
-				input: '> <div><!-- prettier-ignore -->\n>\n> Para <b   class="x">ok</b>.\n\nAfter <i   class="z">x</i>.\n',
+				formats: { '<i   class="qux">': '<i class="qux">' },
+				input: '> <div><!-- prettier-ignore -->\n>\n> foo <b   class="bar">baz</b>.\n\nAfter <i   class="qux">quux</i>.\n',
 				shape: 'an ignored unclosed `div` in a block quote',
 			},
 			{
-				formats: { '<i   class="z">': '<i class="z">' },
-				input: '- <div><!-- prettier-ignore -->\n\n  Para <b   class="x">ok</b>.\n\nAfter <i   class="z">list</i>.\n',
+				formats: { '<i   class="qux">': '<i class="qux">' },
+				input: '- <div><!-- prettier-ignore -->\n\n  foo <b   class="bar">baz</b>.\n\nAfter <i   class="qux">quux</i>.\n',
 				shape: 'an ignored unclosed `div` in a list item',
 			},
 			{
@@ -4348,7 +4366,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				shape: 'prose after an unclosed `div`',
 			},
 			{
-				input: '<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
+				input: '<div>\n\n<p   class="foo"><!-- prettier-ignore -->bar</p>\n',
 				shape: 'ignored HTML after an unclosed `div`',
 			},
 			{
@@ -4365,7 +4383,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			},
 			{ input: 'Para with <pre>\n', shape: 'a paragraph opening `pre`' },
 			{
-				input: 'Para with <pre>x</pre> and <b   class="x">ok</b>.\n',
+				input: 'Para with <pre>foo</pre> and <b   class="bar">baz</b>.\n',
 				shape: 'a paragraph with a closed `pre`',
 			},
 			{
@@ -4377,7 +4395,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				shape: 'a paragraph opening `pre` in an ignored `span`',
 			},
 			{
-				input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="x">ok</b>.\n',
+				input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="foo">bar</b>.\n',
 				shape: 'HTML after an ignored `div` holding `pre`',
 			},
 			{
@@ -4389,15 +4407,15 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				shape: 'a range that ends inside an unclosed `div`',
 			},
 			{
-				input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
+				input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
 				shape: 'HTML after a setext heading opening `pre`',
 			},
 			{
-				input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="x">ok</b>.\n',
+				input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
 				shape: 'HTML after an ignored setext heading',
 			},
 			{
-				input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="y">x</p>\n',
+				input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="foo">bar</p>\n',
 				shape: 'HTML in a block that an unfinished comment reaches',
 			},
 			{
@@ -4432,11 +4450,11 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				shape: 'prose after a directive-protected `div`',
 			},
 			{
-				input: '<!-- prettier-ignore -->\n<div>\n\n<!-- prettier-ignore -->\n<p   class="y">later</p>\n',
+				input: '<!-- prettier-ignore -->\n<div>\n\n<!-- prettier-ignore -->\n<p   class="foo">bar</p>\n',
 				shape: 'protected HTML after a protected `div`',
 			},
 			{
-				input: '<!-- prettier-ignore -->\n<div>\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
+				input: '<!-- prettier-ignore -->\n<div>\n\n<p   class="foo"><!-- prettier-ignore -->bar</p>\n',
 				shape: 'ignored HTML after a protected `div`',
 			},
 			{
@@ -4448,15 +4466,15 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				shape: 'prose after an ignored unclosed `div`',
 			},
 			{
-				input: '<div><!-- prettier-ignore -->\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n',
+				input: '<div><!-- prettier-ignore -->\n\n<p   class="foo"><!-- prettier-ignore -->bar</p>\n',
 				shape: 'ignored HTML after an ignored `div`',
 			},
 			{
-				input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore -->\n<p   class="y">x</p>\n',
+				input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore -->\n<p   class="foo">bar</p>\n',
 				shape: 'protected HTML after an ignored `div`',
 			},
 			{
-				input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore-start -->\n<p   class="y">x</p>\n\nPara <b   class="x">ok</b>.\n\n<!-- prettier-ignore-end -->\n',
+				input: '<div><!-- prettier-ignore -->\n\n<!-- prettier-ignore-start -->\n<p   class="qux">quux</p>\n\nfoo <b   class="bar">baz</b>.\n\n<!-- prettier-ignore-end -->\n',
 				shape: 'an ignored range after an ignored `div`',
 			},
 			{
@@ -4464,36 +4482,36 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				shape: 'a directive-protected unclosed `div`',
 			},
 			{
-				input: '<div><!-- prettier-ignore -->\n\nPara <b   class="x">ok</b>.\n\n<p   class=\'y\'>later</p>\n\n</div>\n',
+				input: '<div><!-- prettier-ignore -->\n\nfoo <b   class="bar">baz</b>.\n\n<p   class=\'qux\'>quux</p>\n\n</div>\n',
 				shape: 'HTML in an ignored paired `div`',
 			},
 			{
 				formats: {
-					'<b   class="x">': '<b class="x">',
-					"<p   class='y'>": '<p class="y">',
+					'<b   class="bar">': '<b class="bar">',
+					"<p   class='qux'>": '<p class="qux">',
 				},
 				input: `<div><!-- prettier-ignore --></div>${LATER_HTML}`,
 				shape: 'HTML after an ignored closed `div`',
 			},
 			{
 				formats: {
-					'<b   class="x">': '<b class="x">',
-					"<p   class='y'>": '<p class="y">',
+					'<b   class="bar">': '<b class="bar">',
+					"<p   class='qux'>": '<p class="qux">',
 				},
 				input: `</div><!-- prettier-ignore -->${LATER_HTML}`,
 				shape: 'HTML after an ignored stray closing tag',
 			},
 			{
-				formats: { '<b   class="x">': '<b class="x">' },
-				input: '<section>\n\n<div><!-- prettier-ignore -->\n\n</section>\n\nPara <b   class="x">ok</b>.\n',
+				formats: { '<b   class="bar">': '<b class="bar">' },
+				input: '<section>\n\n<div><!-- prettier-ignore -->\n\n</section>\n\nfoo <b   class="bar">baz</b>.\n',
 				shape: 'HTML after an ignored `div` in a `section`',
 			},
 			{
-				input: 'Para <!-- prettier-ignore --> with <pre>x</pre> and <b   class="x">ok</b>.\n',
+				input: 'Para <!-- prettier-ignore --> with <pre>foo</pre> and <b   class="bar">baz</b>.\n',
 				shape: 'a paragraph with an ignored closed `pre`',
 			},
 			{
-				input: '<div><!-- prettier-ignore -->\n\n<section><!-- prettier-ignore -->\n\nPara <b   class="x">ok</b>.\n\n</section>\n',
+				input: '<div><!-- prettier-ignore -->\n\n<section><!-- prettier-ignore -->\n\nfoo <b   class="bar">baz</b>.\n\n</section>\n',
 				shape: 'an ignored `section` in an ignored `div`',
 			},
 			{
@@ -4565,7 +4583,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			notices: [],
 		},
 		{
-			comment: '<!-- note -->',
+			comment: '<!-- Comment -->',
 			kind: 'ordinary',
 			notice: 'a notice',
 			notices: [[expect.stringContaining('(7:3)')]],
@@ -4610,7 +4628,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			vi.unstubAllEnvs();
 		});
 		const input =
-			'<div><!-- prettier-ignore -->\n\n<p   class="y"><!-- prettier-ignore -->x</p>\n';
+			'<div><!-- prettier-ignore -->\n\n<p   class="foo"><!-- prettier-ignore -->bar</p>\n';
 
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
@@ -4857,6 +4875,31 @@ Read the <a href='guide.md'>setup guide</a>.
 Read the <a href="guide.md">setup guide</a>.
 `;
 
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test.each([
+		{
+			context:
+				'preserves inline HTML when extra spaces surround `prettier-ignore`',
+			input: 'foo <!--  prettier-ignore  --> <b   >bar</b>\n',
+			output: 'foo <!--  prettier-ignore  --> <b   >bar</b>\n',
+		},
+		{
+			context: 'formats inline HTML after `PRETTIER-IGNORE`',
+			input: 'foo <!-- PRETTIER-IGNORE --> <b   >bar</b>\n',
+			output: 'foo <!-- PRETTIER-IGNORE --> <b>bar</b>\n',
+		},
+	])('$context', async ({ input, output: expectedOutput }) => {
 		const { notices, output } = await formatWithNotices(
 			input,
 			SPEC_EXAMPLE_OPTIONS
@@ -5439,35 +5482,44 @@ Release notes <textarea>
 		);
 	});
 
-	test('limits HTML attribute ignore directives to their own HTML block', async () => {
-		const input =
-			'<!-- prettier-ignore-attribute -->\n<div   title = "foo">bar</div>\n\n<!-- prettier-ignore-attribute -->\n\n<div   title = "baz">qux</div>\n';
-		const expectedOutput =
-			'<!-- prettier-ignore-attribute -->\n<div title="foo">bar</div>\n\n<!-- prettier-ignore-attribute -->\n\n<div title="baz">qux</div>\n';
+	test.each([
+		{
+			directive: 'prettier-ignore-attribute',
+			input: '<!-- prettier-ignore-attribute -->\n<div   title = "foo">bar</div>\n\n<!-- prettier-ignore-attribute -->\n\n<div   title = "baz">qux</div>\n',
+			output: '<!-- prettier-ignore-attribute -->\n<div title="foo">bar</div>\n\n<!-- prettier-ignore-attribute -->\n\n<div title="baz">qux</div>\n',
+		},
+		{
+			directive: 'prettier-ignore-attribute style',
+			input: '<!-- prettier-ignore-attribute style -->\n\n<div   style="foo:bar;baz:qux">quux</div>\n',
+			output: '<!-- prettier-ignore-attribute style -->\n\n<div style="foo: bar; baz: qux">quux</div>\n',
+		},
+	])(
+		'formats attributes in the HTML block after `$directive`',
+		async ({ input, output: expectedOutput }) => {
+			const output = await format(input, SPEC_EXAMPLE_OPTIONS);
 
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
-
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
-		);
-	});
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+		}
+	);
 
 	test.each([
 		{
 			context: 'that start a range beside other elements',
-			input: "<pre>a</pre><!-- prettier-ignore-start --><div class='b'>b</div>\n\n<div>\n<p class='c'>c</p>\n\n<!-- prettier-ignore-end -->\n\n</div>\n",
-			output: '<pre>a</pre><!-- prettier-ignore-start --><div class=\'b\'>b</div>\n\n<div>\n    <p class="c">c</p>\n\n<!-- prettier-ignore-end -->\n\n</div>\n',
+			input: "<pre>foo</pre><!-- prettier-ignore-start --><div class='bar'>baz</div>\n\n<div>\n<p class='qux'>quux</p>\n\n<!-- prettier-ignore-end -->\n\n</div>\n",
+			output: '<pre>foo</pre><!-- prettier-ignore-start --><div class=\'bar\'>baz</div>\n\n<div>\n    <p class="qux">quux</p>\n\n<!-- prettier-ignore-end -->\n\n</div>\n',
 		},
 		{
 			context: 'that end a range beside other elements',
-			input: "<!-- prettier-ignore-start -->\n\n<div   class='a'>x</div>\n\n<pre>x</pre><!-- prettier-ignore-end -->\n\n<div   class='z'>z</div>\n",
-			output: '<!-- prettier-ignore-start -->\n\n<div class="a">x</div>\n\n<pre>x</pre><!-- prettier-ignore-end -->\n\n<div class="z">z</div>\n',
+			input: "<!-- prettier-ignore-start -->\n\n<div   class='foo'>bar</div>\n\n<pre>bar</pre><!-- prettier-ignore-end -->\n\n<div   class='baz'>qux</div>\n",
+			output: '<!-- prettier-ignore-start -->\n\n<div class="foo">bar</div>\n\n<pre>bar</pre><!-- prettier-ignore-end -->\n\n<div class="baz">qux</div>\n',
 		},
 		{
 			context: 'inside an HTML block that ends with a closing delimiter',
-			input: "<!-- note --><div><!-- prettier-ignore-start --><p   class='x'>y</p><!-- prettier-ignore-end --></div>\n",
-			output: "<!-- note --><div><!-- prettier-ignore-start --><p   class='x'>y</p><!-- prettier-ignore-end --></div>\n",
+			input: "<!-- Comment --><div><!-- prettier-ignore-start --><p   class='foo'>bar</p><!-- prettier-ignore-end --></div>\n",
+			output: "<!-- Comment --><div><!-- prettier-ignore-start --><p   class='foo'>bar</p><!-- prettier-ignore-end --></div>\n",
 		},
 	])(
 		'rejects range comments $context',
@@ -5582,18 +5634,18 @@ Release notes <textarea>
 	test.each([
 		{
 			context: 'at the end of the document',
-			input: "<div>\n<!-- prettier-ignore-start -->\n<p   class='x'>y</p>\n<!-- prettier-ignore-end -->\n</div>\n",
-			output: '<div>\n    <!-- prettier-ignore-start -->\n    <p class="x">y</p>\n    <!-- prettier-ignore-end -->\n</div>\n',
+			input: "<div>\n<!-- prettier-ignore-start -->\n<p   class='foo'>bar</p>\n<!-- prettier-ignore-end -->\n</div>\n",
+			output: '<div>\n    <!-- prettier-ignore-start -->\n    <p class="foo">bar</p>\n    <!-- prettier-ignore-end -->\n</div>\n',
 		},
 		{
 			context: 'at the end of a list item',
-			input: "- <div>\n  <!-- prettier-ignore-start -->\n  <p   class='x'>y</p>\n  <!-- prettier-ignore-end -->\n  </div>\n- *foo*\n",
-			output: '- <div>\n      <!-- prettier-ignore-start -->\n      <p class="x">y</p>\n      <!-- prettier-ignore-end -->\n  </div>\n- _foo_\n',
+			input: "- <div>\n  <!-- prettier-ignore-start -->\n  <p   class='foo'>bar</p>\n  <!-- prettier-ignore-end -->\n  </div>\n- *baz*\n",
+			output: '- <div>\n      <!-- prettier-ignore-start -->\n      <p class="foo">bar</p>\n      <!-- prettier-ignore-end -->\n  </div>\n- _baz_\n',
 		},
 		{
 			context: 'at the end of a block quote',
-			input: "> <div>\n> <!-- prettier-ignore-start -->\n> <p   class='x'>y</p>\n> <!-- prettier-ignore-end -->\n> </div>\n*foo*\n",
-			output: '> <div>\n>     <!-- prettier-ignore-start -->\n>     <p class="x">y</p>\n>     <!-- prettier-ignore-end -->\n> </div>\n\n_foo_\n',
+			input: "> <div>\n> <!-- prettier-ignore-start -->\n> <p   class='foo'>bar</p>\n> <!-- prettier-ignore-end -->\n> </div>\n*baz*\n",
+			output: '> <div>\n>     <!-- prettier-ignore-start -->\n>     <p class="foo">bar</p>\n>     <!-- prettier-ignore-end -->\n> </div>\n\n_baz_\n',
 		},
 	])(
 		'treats embedded range comments as ordinary while the block stays open $context',
@@ -5890,7 +5942,7 @@ describe('Range Formatting', () => {
 			}),
 		},
 	])('treats a range $context as $kind', async ({ kind, range }) => {
-		const input = "Text <b  class='x'>bold</b> more.\n";
+		const input = "Text <b  class='foo'>bold</b> more.\n";
 		const options = {
 			...SPEC_EXAMPLE_OPTIONS,
 			...range(input.length),
@@ -5898,7 +5950,7 @@ describe('Range Formatting', () => {
 		const expectedOutput =
 			kind === 'partial'
 				? await format(input, { ...options, plugins: [] })
-				: 'Text <b class="x">bold</b> more.\n';
+				: 'Text <b class="foo">bold</b> more.\n';
 
 		const { notices, output } = await formatWithNotices(input, options);
 
@@ -6127,19 +6179,19 @@ describe('Supported Syntax', () => {
 			shape: 'an inline SVG with an unclosed pre element',
 		},
 		{
-			input: "See <svg><foreignObject><title/></foreignObject></svg>.\n\n<p class='a'>foo<br>bar</p>\n",
+			input: "See <svg><foreignObject><title/></foreignObject></svg>.\n\n<p class='foo'>bar<br>baz</p>\n",
 			shape: 'an inline SVG with an unclosed title',
 		},
 		{
-			input: "See <math><mi><title/></mi></math>.\n\n<p class='a'>foo<br>bar</p>\n",
+			input: "See <math><mi><title/></mi></math>.\n\n<p class='foo'>bar<br>baz</p>\n",
 			shape: 'inline MathML with an unclosed title',
 		},
 		{
-			input: '<svg attr=/>\n\n<g   id="a">\n<br>\n</g>\n',
+			input: '<svg attr=/>\n\n<g   id="foo">\n<br>\n</g>\n',
 			shape: 'an SVG root with a slash in an unquoted attribute',
 		},
 		{
-			input: '<math attr=1/>\n\n<mrow   id="a">\n<br>\n</mrow>\n',
+			input: '<math attr=1/>\n\n<mrow   id="foo">\n<br>\n</mrow>\n',
 			shape: 'a MathML root with a trailing slash in an unquoted attribute',
 		},
 		{
@@ -6212,9 +6264,9 @@ describe('Supported Syntax', () => {
 describe('Reading Tags', () => {
 	test('ends a tag name where Prettier’s HTML lexer ends it', async () => {
 		const input =
-			'<div>\n<span=x>Network map</span>\n</div>\n\nPress <KBD>Enter</KBD>.\n';
+			'<div>\n<span=foo>Network map</span>\n</div>\n\nPress <KBD>Enter</KBD>.\n';
 		const expectedOutput =
-			'<div>\n    <span ="x">Network map</span>\n</div>\n\nPress <kbd>Enter</kbd>.\n';
+			'<div>\n    <span ="foo">Network map</span>\n</div>\n\nPress <kbd>Enter</kbd>.\n';
 
 		const { notices, output } = await formatWithNotices(
 			input,
@@ -6284,7 +6336,7 @@ describe('Reading Tags', () => {
 
 	test.each([
 		{ character: '\u000B', name: 'a line tabulation' },
-		{ character: ' ', name: 'a no-break space' },
+		{ character: '\u00A0', name: 'a no-break space' },
 	])(
 		'lays out Markdown in a raw `p` tag whose name ends in $name',
 		async ({ character }) => {
@@ -6378,14 +6430,14 @@ describe('Reading Tags', () => {
 	])(
 		'reads tags after `</` text that forms no closing tag $context',
 		async ({ fragment }) => {
-			const input = `${fragment}\n\nSee <a href='x'>docs</a>.\n`;
+			const input = `${fragment}\n\nSee <a href='foo'>docs</a>.\n`;
 
 			const { notices, output } = await formatWithNotices(
 				input,
 				SPEC_EXAMPLE_OPTIONS
 			);
 
-			expect(output).toBe(`${fragment}\n\nSee <a href="x">docs</a>.\n`);
+			expect(output).toBe(`${fragment}\n\nSee <a href="foo">docs</a>.\n`);
 			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 				output
 			);
@@ -6396,11 +6448,11 @@ describe('Reading Tags', () => {
 	test.each([
 		{
 			context: 'that text without the form of a closing tag leaves open',
-			input: "<div>Before</div=foo>\n\nSee <a href='x'>docs</a>.\n",
+			input: "<div>Before</div=foo>\n\nSee <a href='foo'>docs</a>.\n",
 		},
 		{
 			context: 'whose closing tag its HTML block cuts off',
-			input: "<div>\n<p>Before</p></div\n\nSee <a href='x'>docs</a>.\n",
+			input: "<div>\n<p>Before</p></div\n\nSee <a href='foo'>docs</a>.\n",
 		},
 	])(
 		'rejects through the end of the container after an element $context',
@@ -6453,6 +6505,13 @@ describe('Stability', () => {
 			input: '1. 1. foo\n2. <p   >bar baz</p>\n',
 			nextOutput: '1.  1. foo\n2.  <p>\n        bar baz\n    </p>\n',
 			printWidth: 17,
+		},
+		{
+			context: 'in a `script` element with a blank line',
+			input: '1. - foo\n2. <script>\n   bar(baz, qux, quux);\n\n   corge();\n   </script>\n',
+			nextOutput:
+				'1.  - foo\n2.  <script>\n        bar(\n            baz,\n            qux,\n            quux,\n        );\n\n        corge();\n    </script>\n',
+			printWidth: 27,
 		},
 		{
 			context: 'beyond the first tab stop',
@@ -6571,14 +6630,14 @@ describe('Stability', () => {
 
 	test('rejects a paragraph that Prettier would wrap without list indentation', async () => {
 		const input =
-			'- See <img src="a.png"> <b>poster</b>\n\n\t<!-- prettier-ignore -->\n';
-		const options = { ...WRAPPING_OPTIONS, printWidth: 38 };
+			'- See <img src="foo.png"> <b>poster</b>\n\n\t<!-- prettier-ignore -->\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 40 };
 		const expectedOutput = await format(input, { ...options, plugins: [] });
 
 		// The first pass rejects the paragraph. The next pass may accept it
 		// because the directive now sits in the paragraph’s column.
 		const expectedNextOutput =
-			'- See <img src="a.png" />\n  <b>poster</b>\n\n  <!-- prettier-ignore -->\n';
+			'- See <img src="foo.png" />\n  <b>poster</b>\n\n  <!-- prettier-ignore -->\n';
 
 		const { notices, output } = await formatWithNotices(input, options);
 
@@ -6590,21 +6649,21 @@ describe('Stability', () => {
 	test.each([
 		{
 			context: 'after a line break in text',
-			input: '- See <img src="a.png"> <b>poster</b>\n  today\n\n\t<!-- prettier-ignore -->\n',
+			input: '- See <img src="foo.png"> <b>poster</b>\n  today\n\n\t<!-- prettier-ignore -->\n',
 			nextOutput:
-				'- See <img src="a.png" /> <b>poster</b>\n  today\n\n  <!-- prettier-ignore -->\n',
+				'- See <img src="foo.png" /> <b>poster</b>\n  today\n\n  <!-- prettier-ignore -->\n',
 		},
 		{
 			context: 'after a hard line break',
-			input: '- See <img src="a.png"> <b>poster</b>  \n  today\n\n\t<!-- prettier-ignore -->\n',
+			input: '- See <img src="foo.png"> <b>poster</b>  \n  today\n\n\t<!-- prettier-ignore -->\n',
 			nextOutput:
-				'- See <img src="a.png" /> <b>poster</b>  \n  today\n\n  <!-- prettier-ignore -->\n',
+				'- See <img src="foo.png" /> <b>poster</b>  \n  today\n\n  <!-- prettier-ignore -->\n',
 		},
 		{
 			context: 'after a line break in text that follows a code span',
-			input: '- See <img src="a.png"> <b>poster</b> `npm run\n  build` and\n  today\n\n\t<!-- prettier-ignore -->\n',
+			input: '- See <img src="foo.png"> <b>poster</b> `npm run\n  build` and\n  today\n\n\t<!-- prettier-ignore -->\n',
 			nextOutput:
-				'- See <img src="a.png" /> <b>poster</b> `npm run\nbuild` and\n  today\n\n  <!-- prettier-ignore -->\n',
+				'- See <img src="foo.png" /> <b>poster</b> `npm run\nbuild` and\n  today\n\n  <!-- prettier-ignore -->\n',
 		},
 	])(
 		'rejects a paragraph that Prettier prints without list indentation $context',
@@ -6629,10 +6688,10 @@ describe('Stability', () => {
 
 	test('formats a wrapped paragraph before a comment in its list item', async () => {
 		const input =
-			'- See <img src="a.png"> <b>poster</b>\n\n\t<!-- note -->\n';
+			'- See <img src="foo.png"> <b>poster</b>\n\n\t<!-- Comment -->\n';
 		const expectedOutput =
-			'- See <img src="a.png" />\n  <b>poster</b>\n\n  <!-- note -->\n';
-		const options = { ...WRAPPING_OPTIONS, printWidth: 38 };
+			'- See <img src="foo.png" />\n  <b>poster</b>\n\n  <!-- Comment -->\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 40 };
 
 		const { notices, output } = await formatWithNotices(input, options);
 
