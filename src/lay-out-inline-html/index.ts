@@ -102,8 +102,7 @@ function createTagFormatter(options: ParserOptions) {
 			return formatHTML(value, position?.start);
 		}
 
-		// Supply a complete element but keep only its opening tag. Prettier
-		// can lowercase tag names.
+		// Prettier can lowercase the temporary closing tag.
 		const closingTag = `</${name}>`;
 		const formatted = await formatHTML(value + closingTag, position?.start);
 

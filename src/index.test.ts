@@ -47,9 +47,9 @@ test('exposes correct public API', () => {
 	expectTypeOf(
 		pluginMarkdownHTML.printers['markdown-html-mdast']
 	).toExtend<Printer>();
-	expectTypeOf(pluginMarkdownHTML.options).toExtend<
-		Record<keyof PluginOptions, SupportOption>
-	>();
+	expectTypeOf(
+		(key: keyof PluginOptions) => pluginMarkdownHTML.options[key]
+	).returns.toExtend<SupportOption>();
 
 	expectTypeOf<PluginOptions>().toEqualTypeOf<{
 		htmlFragmentBracketSameLine?: Options['bracketSameLine'];

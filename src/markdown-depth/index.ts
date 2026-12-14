@@ -21,7 +21,7 @@ export default function findNodeBeyondDepth(
 }
 
 /**
- * Visits a tree in source order without recursing or spreading long child lists.
+ * Visits nodes in source order even in deep or wide trees.
  */
 export function* walkMarkdown(
 	root: AST.Node
@@ -34,7 +34,8 @@ export function* walkMarkdown(
 		const { depth, node } = entry;
 		const children = node.children ?? [];
 
-		// Push children in reverse to visit them in source order.
+		// Push children in reverse to visit them in source order. Passing all
+		// children to `push` at once can exceed the argument limit.
 		for (let index = children.length - 1; index >= 0; index--) {
 			pending.push({ depth: depth + 1, node: children[index]! });
 		}

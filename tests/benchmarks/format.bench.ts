@@ -70,7 +70,7 @@ async function measure(
 
 	const reference = bench('baseline', async () => format(input, previous));
 
-	// Vitest measures one build at a time, so run both orders to expose any bias.
+	// Vitest times one build at a time, so the order can skew the results.
 	for (const [first, second] of [
 		[reference, candidate],
 		[candidate, reference],

@@ -5958,6 +5958,51 @@ describe('Range Formatting', () => {
 		expect(notices).toStrictEqual([]);
 	});
 
+	test.each([
+		{
+			context: 'after a byte order mark',
+			input: "\uFEFF<div  class='foo'>bar</div>\n",
+			output: '\uFEFF<div class="foo">bar</div>\n',
+			ranges: () => ({
+				fullRange: { rangeStart: 1 },
+				partialRange: { rangeStart: 2 },
+			}),
+		},
+		{
+			context: 'at a CRLF line ending',
+			input: "<div  class='foo'>bar</div>\r\n",
+			output: '<div class="foo">bar</div>\n',
+			ranges: (length: number) => ({
+				fullRange: { rangeEnd: length - 1 },
+				partialRange: { rangeEnd: length - 2 },
+			}),
+		},
+	])(
+		'applies plugin formatting only to full ranges $context',
+		async ({ input, output: expectedOutput, ranges }) => {
+			const { fullRange, partialRange } = ranges(input.length);
+			const expectedPartialOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				...partialRange,
+				plugins: [],
+			});
+
+			const full = await formatWithNotices(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				...fullRange,
+			});
+			const partial = await formatWithNotices(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				...partialRange,
+			});
+
+			expect(full.output).toBe(expectedOutput);
+			expect(full.notices).toStrictEqual([]);
+			expect(partial.output).toBe(expectedPartialOutput);
+			expect(partial.notices).toStrictEqual([]);
+		}
+	);
+
 	test('returns plain Prettier’s output for a range that starts after invalid HTML', async () => {
 		const input = '<div><p></div></p>\n\nfoo\n';
 		const options = {

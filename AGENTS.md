@@ -87,15 +87,13 @@ cmark-gfm --version
 For each example with **Rendered HTML**, save the **Output** fence’s contents in a task temporary file. In the commands below, replace the file placeholders with task temporary paths and the option placeholders with the spec’s baseline values. Render first, and continue only if rendering succeeds.
 
 ```sh
-cmark-gfm --unsafe -e autolink -e strikethrough -e table -e tasklist \
-    < "<markdown-file>" > "<rendered-html-file>"
+cmark-gfm --unsafe -e autolink -e strikethrough -e table -e tasklist < "<markdown-file>" > "<rendered-html-file>"
 ```
 
 This deliberately omits `tagfilter`, since the examples show HTML before filtering. Format that output without repository or editor configuration, which can override Prettier’s defaults.
 
 ```sh
-pnpm exec prettier --no-config --no-editorconfig --parser html \
-    --print-width "<print-width>" --tab-width "<tab-width>" < "<rendered-html-file>"
+pnpm exec prettier --no-config --no-editorconfig --parser html --print-width "<print-width>" --tab-width "<tab-width>" < "<rendered-html-file>"
 ```
 
 Compare the successful command’s complete output with the paired HTML fence, including its final newline. A match verifies the rendered example. The integration test checks whether the plugin produces the documented Markdown.
@@ -103,8 +101,7 @@ Compare the successful command’s complete output with the paired HTML fence, i
 For rejected regions, protected source, and Markdown outside raw HTML, the comparison starts with **Input**. Save that fence’s contents in `<input-file>` and format them with plain Prettier. Add any options the example specifies to the baseline options below.
 
 ```sh
-pnpm exec prettier --no-config --no-editorconfig --parser markdown \
-    --print-width "<print-width>" --tab-width "<tab-width>" < "<input-file>"
+pnpm exec prettier --no-config --no-editorconfig --parser markdown --print-width "<print-width>" --tab-width "<tab-width>" < "<input-file>"
 ```
 
 Compare those portions of the result with the corresponding text under **Output**. Require an exact match for [each rejected region’s own text](SPEC.md#conformance) and for protected Markdown source. For a rejected table cell, compare its [content](SPEC.md#document-regions) without column padding. Check the blank lines around HTML blocks against plain Prettier’s output. In the surrounding prose, account for the effect of [inline tag layout](SPEC.md#line-breaks) on wrapping.
