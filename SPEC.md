@@ -34,7 +34,7 @@ In this README example, the logo and heading each fit on one line. The tagline a
 </p>
 ```
 
-Each example shows the required Markdown output under the [reference settings](#settings) and any options given with the example.
+In each example, **Output** shows the Markdown the plugin must produce under the [reference settings](#settings) and any options given with the example. That Markdown defines the expected result for integration tests. When an example includes **Rendered HTML**, reviewers can compare it separately with the [GFM rendering](#gfm-profile) of **Output**.
 
 ## Formatting Scope
 
@@ -741,7 +741,7 @@ Recognizing tags does not validate HTML. Text beginning with `</` that forms no 
 
 ### Limits
 
-The plugin uses Prettier’s Markdown tree and each region’s source to decide what to format. It checks printed lines for [Markdown block starts](#line-breaks), indented code, and HTML block endings. Tests use the [reference renderer](#gfm-profile) to check documents and examples.
+The plugin uses Prettier’s Markdown tree and each region’s source to decide what to format. It checks printed lines for [Markdown block starts](#line-breaks), indented code, and HTML block endings.
 
 **Parsers and printers.** The [restrictions on replacements](#supported-syntax) apply throughout, including to the [guarantees for every input and the layout rules](#conformance).
 
