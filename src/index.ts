@@ -32,7 +32,7 @@ const MARKDOWN_HTML_AST_FORMAT = 'markdown-html-mdast';
 const htmlOptions = (pluginHTML as Plugin).options!;
 const markdownOptions = (pluginMarkdown as Plugin).options!;
 const { parsers: markdownParsers, printers: markdownPrinters } = pluginMarkdown;
-const nativePrinter = markdownPrinters.mdast;
+const nativePrinter: Printer<AST.Node> = markdownPrinters.mdast;
 
 export const parsers: PluginMap<ParserName, Parser> = {
 	markdown: {
@@ -48,14 +48,14 @@ export const parsers: PluginMap<ParserName, Parser> = {
 type PrinterOptions = ParserOptions & { printer: Printer<AST.Node> };
 
 /**
- * Wraps a print function to trim padding from empty HTML lines and indent
- * formatted HTML blocks that fall outside their list item’s alignment.
+ * Returns a `print` method that trims padding from empty HTML lines and
+ * restores indentation so formatted HTML blocks stay in their list items.
  */
 function trimFormattedHTML(
-	print: Printer<AST.Node>['print']
+	printer: Printer<AST.Node>
 ): Printer<AST.Node>['print'] {
 	return (path, options, printChild, args) => {
-		const printed = print(path, options, printChild, args);
+		const printed = printer.print(path, options, printChild, args);
 
 		if (!formattedHTMLNodesByRoot.get(path.root)?.has(path.node)) {
 			return printed;
@@ -81,7 +81,7 @@ function trimFormattedHTML(
 // Apply the same HTML indentation and trimming during trial prints.
 const formattedHTMLPrinter: Printer<AST.Node> = {
 	...nativePrinter,
-	print: trimFormattedHTML(nativePrinter.print),
+	print: trimFormattedHTML(nativePrinter),
 };
 
 // Prettier prepares this printer like its own Markdown printer. Its output
@@ -92,10 +92,7 @@ const mdastPrinter: Printer<AST.Node> = {
 	async preprocess(ast, options) {
 		// Measure depth before preprocessing adds levels to the Markdown tree.
 		const deepNode = findNodeBeyondDepth(ast, MAX_MARKDOWN_DEPTH);
-		const prepared = (await nativePrinter.preprocess!(
-			ast,
-			options
-		)) as AST.Node;
+		const prepared = await nativePrinter.preprocess!(ast, options);
 
 		// Embedded Markdown keeps Prettier’s ordinary formatting.
 		if (options.parentParser !== undefined) {
@@ -132,7 +129,7 @@ const mdastPrinter: Printer<AST.Node> = {
 
 			printerOptions.printer = {
 				...printer,
-				print: trimFormattedHTML(printer.print),
+				print: trimFormattedHTML(printer),
 			};
 		}
 
