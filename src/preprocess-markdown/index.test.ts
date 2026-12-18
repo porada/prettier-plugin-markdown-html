@@ -1,7 +1,4 @@
 import type { ParserOptions, Plugin } from 'prettier';
-import type * as PrintedFragments from '../check-printed-regions/printed-fragments/index.ts';
-import type { RegionDecisions } from '../decide-regions/index.ts';
-import type * as LayOutInlineHTML from '../lay-out-inline-html/index.ts';
 import type { AST } from '../types/index.d.ts';
 import { format } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
@@ -9,7 +6,10 @@ import * as pluginHTML from 'prettier/plugins/html';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
+import * as printedFragments from '../check-printed-regions/printed-fragments/index.ts';
 import * as pluginMarkdownHTML from '../index.ts';
+import * as inlineLayout from '../lay-out-inline-html/index.ts';
+import { reportUnsafeLayout } from '../report-error/index.ts';
 import preprocessMarkdown, { formattedHTMLNodesByRoot } from './index.ts';
 
 const OPTIONS = {
@@ -41,6 +41,31 @@ function createFailingHTMLPlugin(
 			},
 		},
 	};
+}
+
+function mockFirstRegionRoleChange() {
+	const findChangedRoles = vi
+		.spyOn(printedFragments, 'findChangedRoles')
+		.mockImplementation((decisions) => [
+			{
+				region: decisions.allRegions[0]!,
+				problem: {
+					kind: 'unsafe-layout',
+					position: { column: 1, line: 1, offset: 0 },
+				},
+			},
+		]);
+	onTestFinished(() => {
+		findChangedRoles.mockRestore();
+	});
+}
+
+function spyOnInlineLayout() {
+	const layOutInlineHTML = vi.spyOn(inlineLayout, 'default');
+	onTestFinished(() => {
+		layOutInlineHTML.mockRestore();
+	});
+	return layOutInlineHTML;
 }
 
 test('processes root nodes only', async () => {
@@ -378,28 +403,7 @@ test('passes on failures that no region explains', async () => {
 });
 
 test('restores the document when a repeated role check leaves no region to reject', async () => {
-	vi.resetModules();
-	vi.doMock(
-		'../check-printed-regions/printed-fragments/index.ts',
-		async (importOriginal) => ({
-			...(await importOriginal<typeof PrintedFragments>()),
-			findChangedRoles: (
-				decisions: RegionDecisions
-			): ReturnType<typeof PrintedFragments.findChangedRoles> => [
-				{
-					region: decisions.allRegions[0]!,
-					problem: {
-						kind: 'unsafe-layout',
-						position: { column: 1, line: 1, offset: 0 },
-					},
-				},
-			],
-		})
-	);
-	onTestFinished(() => {
-		vi.doUnmock('../check-printed-regions/printed-fragments/index.ts');
-	});
-	const { default: preprocess } = await import('./index.ts');
+	mockFirstRegionRoleChange();
 	const input = '<div   >foo</div>\n\n<p   >bar</p>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
@@ -410,7 +414,7 @@ test('restores the document when a repeated role check leaves no region to rejec
 		warn.mockRestore();
 	});
 
-	await preprocess(
+	await preprocessMarkdown(
 		root,
 		{ ...OPTIONS, originalText: input },
 		async ({ children }) => {
@@ -433,29 +437,13 @@ test('restores the document when a repeated role check leaves no region to rejec
 });
 
 test('rejects remaining regions when a failed role check names only rejected ones', async () => {
-	vi.resetModules();
-	vi.doMock(
-		'../check-printed-regions/printed-fragments/index.ts',
-		async (importOriginal) => ({
-			...(await importOriginal<typeof PrintedFragments>()),
-			findChangedBlocks: () => [],
-			findChangedRoles: (
-				decisions: RegionDecisions
-			): ReturnType<typeof PrintedFragments.findChangedRoles> => [
-				{
-					region: decisions.allRegions[0]!,
-					problem: {
-						kind: 'unsafe-layout',
-						position: { column: 1, line: 1, offset: 0 },
-					},
-				},
-			],
-		})
-	);
+	mockFirstRegionRoleChange();
+	const findChangedBlocks = vi
+		.spyOn(printedFragments, 'findChangedBlocks')
+		.mockReturnValue([]);
 	onTestFinished(() => {
-		vi.doUnmock('../check-printed-regions/printed-fragments/index.ts');
+		findChangedBlocks.mockRestore();
 	});
-	const { default: preprocess } = await import('./index.ts');
 	const input = '<div   >foo</div>\n\n<p   >bar</p>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
@@ -465,10 +453,14 @@ test('rejects remaining regions when a failed role check names only rejected one
 		warn.mockRestore();
 	});
 
-	await preprocess(root, { ...OPTIONS, originalText: input }, async () => {
-		await Promise.resolve();
-		return input;
-	});
+	await preprocessMarkdown(
+		root,
+		{ ...OPTIONS, originalText: input },
+		async () => {
+			await Promise.resolve();
+			return input;
+		}
+	);
 
 	expect(root.children!.map(({ value }) => value)).toStrictEqual([
 		'<div   >foo</div>',
@@ -488,18 +480,7 @@ test.each([
 ])(
 	'rejects the whole container when an unknown layout failure throws $detail',
 	async ({ error }) => {
-		vi.resetModules();
-		vi.doMock(
-			'../lay-out-inline-html/index.ts',
-			async (importOriginal) => ({
-				...(await importOriginal<object>()),
-				default: vi.fn().mockRejectedValue(error),
-			})
-		);
-		onTestFinished(() => {
-			vi.doUnmock('../lay-out-inline-html/index.ts');
-		});
-		const { default: preprocess } = await import('./index.ts');
+		spyOnInlineLayout().mockRejectedValue(error);
 		const input = 'foo <b   >bar</b>\n\n<div   >baz</div>\n';
 		const root = (await markdownParsers.markdown.parse(input, {
 			originalText: input,
@@ -509,7 +490,7 @@ test.each([
 			warn.mockRestore();
 		});
 
-		await preprocess(root, { ...OPTIONS, originalText: input });
+		await preprocessMarkdown(root, { ...OPTIONS, originalText: input });
 
 		expect(root.children![0]!.children![1]!.value).toBe('<b   >');
 		expect(root.children![1]!.value).toBe('<div   >baz</div>');
@@ -542,27 +523,10 @@ test('rejects only the block that would split when its node has no source positi
 });
 
 test('reports a layout violation with no identified HTML node', async () => {
-	vi.resetModules();
-	const { reportUnsafeLayout } = await import('../report-error/index.ts');
-	let error: unknown;
-
-	try {
+	spyOnInlineLayout().mockImplementation(async () => {
+		await Promise.resolve();
 		reportUnsafeLayout();
-	} catch (caughtError: unknown) {
-		error = caughtError;
-	}
-
-	vi.doMock('../lay-out-inline-html/index.ts', async (importOriginal) => ({
-		...(await importOriginal<object>()),
-		default: async () => {
-			await Promise.resolve();
-			throw error;
-		},
-	}));
-	onTestFinished(() => {
-		vi.doUnmock('../lay-out-inline-html/index.ts');
 	});
-	const { default: preprocess } = await import('./index.ts');
 	const input = 'foo <b   >bar</b>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
@@ -572,7 +536,7 @@ test('reports a layout violation with no identified HTML node', async () => {
 		warn.mockRestore();
 	});
 
-	await preprocess(root, { ...OPTIONS, originalText: input });
+	await preprocessMarkdown(root, { ...OPTIONS, originalText: input });
 
 	expect(root.children![0]!.children![1]!.value).toBe('<b   >');
 	expect(warn).toHaveBeenCalledTimes(1);
@@ -582,7 +546,7 @@ test.each([
 	{ failure: '<div><x-bad>qux</x-bad></div>', kind: 'block' },
 	{ failure: 'See <x-bad>qux</x-bad>.', kind: 'inline' },
 ])(
-	'restores a list item and its nested containers after a $kind formatter failure',
+	'restores a list item and its nested containers when $kind formatting fails',
 	async ({ failure }) => {
 		const input = `<p   >foo</p>\n\n- See <b   >bar</b>.\n\n  <div   >baz</div>\n\n  ${failure}\n\n  > <p   >quux</p>\n\n- <p   >corge</p>\n`;
 		const fail = vi.fn(() => {
@@ -726,38 +690,27 @@ test('rejects the regions of a container whose HTML fails to format only togethe
 });
 
 test('removes properties that a failed layout added before trying again', async () => {
-	vi.resetModules();
-	vi.doMock('../lay-out-inline-html/index.ts', async (importOriginal) => {
-		const original = await importOriginal<typeof LayOutInlineHTML>();
+	const layOutInlineHTML = spyOnInlineLayout().mockImplementation(
+		async (fragments) => {
+			for (const { node } of fragments) {
+				Object.assign(node, { foo: true });
+			}
 
-		return {
-			...original,
-			default: async (...args: Parameters<typeof original.default>) => {
-				const [fragments] = args;
+			await Promise.resolve();
 
-				for (const { node } of fragments) {
-					Object.assign(node, { foo: true });
-				}
-
-				await Promise.resolve();
-
-				throw Object.assign(new Error('Bar'), {
-					loc: { start: { column: 5, line: 1 } },
-				});
-			},
-		};
-	});
-	onTestFinished(() => {
-		vi.doUnmock('../lay-out-inline-html/index.ts');
-	});
-	const { default: preprocess } = await import('./index.ts');
+			throw Object.assign(new Error('Bar'), {
+				loc: { start: { column: 5, line: 1 } },
+			});
+		}
+	);
 	const input = 'foo <b   >bar</b>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
 	} as unknown as ParserOptions)) as AST.Node;
 
-	await preprocess(root, { ...OPTIONS, originalText: input });
+	await preprocessMarkdown(root, { ...OPTIONS, originalText: input });
 
+	expect(layOutInlineHTML).toHaveBeenCalledTimes(1);
 	expect(
 		root.children![0]!.children!.filter((node) => 'foo' in node)
 	).toStrictEqual([]);

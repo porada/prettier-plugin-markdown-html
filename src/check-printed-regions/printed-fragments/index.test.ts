@@ -1,9 +1,9 @@
 import type { ParserOptions } from 'prettier';
 import type { AST } from '../../types/index.d.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
-import { expect, test, vi } from 'vite-plus/test';
+import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import decideRegions, { prepareLayout } from '../../decide-regions/index.ts';
-import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
+import * as markdownSource from '../../slice-markdown-source/index.ts';
 import {
 	createRoleSentinels,
 	findChangedBlocks,
@@ -11,18 +11,6 @@ import {
 	indexTrial,
 	locateRoleSentinels,
 } from './index.ts';
-
-vi.mock(
-	import('../../slice-markdown-source/index.ts'),
-	async (importActual) => {
-		const actual = await importActual();
-
-		return {
-			...actual,
-			readLinesFromContentEdge: vi.fn(actual.readLinesFromContentEdge),
-		};
-	}
-);
 
 async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 	return (await pluginMarkdown.parsers.markdown.parse(markdown, {
@@ -260,7 +248,13 @@ test('reads the lines of each printed paragraph once for all of its tags', async
 		sentinels
 	);
 	const trial = await parseTrial(located.text);
-	vi.mocked(readLinesFromContentEdge).mockClear();
+	const readLinesFromContentEdge = vi.spyOn(
+		markdownSource,
+		'readLinesFromContentEdge'
+	);
+	onTestFinished(() => {
+		readLinesFromContentEdge.mockRestore();
+	});
 
 	const changes = findChangedRoles(decisions, trial, located);
 

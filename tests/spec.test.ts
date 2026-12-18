@@ -1068,7 +1068,7 @@ third</pre></section></div>
 <div   id='foo'>Ready</div>
 `,
 			context:
-				'before an ignore directive after multiline preformatted text',
+				'before an ignore directive after multi-line preformatted text',
 		},
 		{
 			input: `<div><section>
@@ -1085,11 +1085,11 @@ para
 <div   id='foo'>Ready</div>
 `,
 			context:
-				'before an ignore directive after a multiline HTML comment',
+				'before an ignore directive after a multi-line HTML comment',
 		},
 		{
 			input: '<span>\n\npara\n\n<pre>bar</pre></span>\n<pre>baz\n\nqux</pre>\n',
-			context: 'before a multiline preformatted block',
+			context: 'before a multi-line preformatted block',
 			neighbor: '<pre>baz\n\nqux</pre>\n',
 			formattedNeighbor: '<pre>\nbaz\n\nqux</pre>\n',
 		},

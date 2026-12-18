@@ -143,7 +143,6 @@ async function parseHTML(
 function getHTMLOptions(options: Options | ParserOptions | undefined): Options {
 	const formattingOptions = omitParserOptions(options);
 	const {
-		filepath,
 		htmlFragmentBracketSameLine: bracketSameLine,
 		htmlFragmentEmbeddedLanguageFormatting: embeddedLanguageFormatting,
 		htmlFragmentPrintWidth: printWidth,
@@ -157,11 +156,6 @@ function getHTMLOptions(options: Options | ParserOptions | undefined): Options {
 		// The outer Markdown printer applies the requested line endings.
 		endOfLine: 'lf',
 
-		// Plugins can use the Markdown file’s path to locate their
-		// configuration. Without an `.htm` or `.html` extension, Prettier
-		// preserves `DOCTYPE` case, which can determine whether the reference
-		// renderer recognizes an HTML block.
-		filepath: filepath?.replace(/(?:\.html?)+$/, ''),
 		parser: 'html',
 		plugins: [pluginHTML, ...(formattingOptions.plugins ?? [])],
 

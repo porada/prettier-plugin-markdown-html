@@ -71,3 +71,7 @@ The plugin checks individual block boundaries. Reviewers can [verify examples](.
 [Tag matching](../SPEC.md#tag-matching) considers only raw tags. Including elements generated from Markdown would require reproducing the renderer’s handling of every Markdown construct. For example, raw `<p>` and `</p>` tags around a Markdown paragraph pair as written. The browser closes the raw `p` when the generated paragraph starts, both before and after formatting.
 
 An element can extend beyond the HTML block that Prettier parses in isolation. Requiring an explicit closing tag across blocks keeps the plugin from accepting a closing tag that Prettier supplied just because its input ended.
+
+## Plugin Registration
+
+The plugin supports only one registration per formatting call. This limit covers repeated entries for the same object and separately loaded copies of any version.

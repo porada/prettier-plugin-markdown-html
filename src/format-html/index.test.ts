@@ -25,7 +25,6 @@ test('formats HTML', async () => {
 	expect(output).toBe('foo');
 	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
 		endOfLine: 'lf',
-		filepath: undefined,
 		parser: 'html',
 		plugins: [pluginHTML],
 	});
@@ -43,37 +42,26 @@ test('overrides line endings, appends plugins, and omits parser options', async 
 	expect(output).toBe('foo');
 	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
 		endOfLine: 'lf',
-		filepath: undefined,
 		parser: 'html',
 		plugins: [pluginHTML, 'prettier-plugin-bar'],
 	});
 });
 
-test('passes the Markdown file path', async () => {
-	const formatHTML = createHTMLFormatter({ filepath: 'foo/bar.md' });
-	const output = await formatHTML('foo');
+test.each(['foo/bar.html', 'foo/bar.md'])(
+	'passes the file path `%s` to the HTML formatter',
+	async (filepath) => {
+		const formatHTML = createHTMLFormatter({ filepath });
+		const output = await formatHTML('foo');
 
-	expect(output).toBe('foo');
-	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
-		endOfLine: 'lf',
-		filepath: 'foo/bar.md',
-		parser: 'html',
-		plugins: [pluginHTML],
-	});
-});
-
-test('removes HTML extensions from file paths', async () => {
-	const formatHTML = createHTMLFormatter({ filepath: 'foo/bar.htm.html' });
-	const output = await formatHTML('foo');
-
-	expect(output).toBe('foo');
-	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
-		endOfLine: 'lf',
-		filepath: 'foo/bar',
-		parser: 'html',
-		plugins: [pluginHTML],
-	});
-});
+		expect(output).toBe('foo');
+		expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
+			endOfLine: 'lf',
+			filepath,
+			parser: 'html',
+			plugins: [pluginHTML],
+		});
+	}
+);
 
 test('keeps non-ASCII whitespace at the ends of formatted HTML', async () => {
 	const output = await createHTMLFormatter()(

@@ -30,9 +30,6 @@ export default defineConfig({
 		},
 	},
 	lint: defineOxlintConfig({
-		rules: {
-			'typescript/no-unsafe-assignment': 'off',
-		},
 		overrides: [
 			{
 				files: [

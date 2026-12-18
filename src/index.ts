@@ -32,7 +32,7 @@ const MARKDOWN_HTML_AST_FORMAT = 'markdown-html-mdast';
 const htmlOptions = (pluginHTML as Plugin).options!;
 const markdownOptions = (pluginMarkdown as Plugin).options!;
 const { parsers: markdownParsers, printers: markdownPrinters } = pluginMarkdown;
-const nativePrinter: Printer<AST.Node> = markdownPrinters.mdast;
+const nativePrinter = markdownPrinters.mdast as Printer<AST.Node>;
 
 export const parsers: PluginMap<ParserName, Parser> = {
 	markdown: {

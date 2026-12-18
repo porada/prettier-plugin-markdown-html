@@ -1680,7 +1680,7 @@ test.each([
 		overrides: { proseWrap: 'preserve' },
 	},
 	{
-		context: 'a multiline meta tag at a line break chosen by Prettier',
+		context: 'a meta tag at a line break chosen by Prettier',
 		input: 'Before <meta id = "foo" class = "bar"> After\n',
 		output: 'Before\n<meta id="foo" class="bar" />\nAfter\n',
 		overrides: {

@@ -491,10 +491,10 @@ test.each([
 			proseWrap: 'preserve',
 			tabWidth: 2,
 		} satisfies ParserOptions;
-		const parsed = await pluginMarkdown.parsers.markdown.parse(
+		const parsed = (await pluginMarkdown.parsers.markdown.parse(
 			input,
 			options
-		);
+		)) as AST.Node;
 		const root = (await pluginMarkdown.printers.mdast.preprocess!(
 			parsed,
 			options

@@ -137,7 +137,7 @@ test('decides the regions of the Fragment Indentation example', async () => {
 	).resolves.toStrictEqual(['block 1-14: accepted']);
 });
 
-test('decides the regions of the Blank Lines example', async () => {
+test('accepts an HTML block immediately after a paragraph', async () => {
 	await expect(
 		decideRegions(`Start with the defaults and adjust them for your project.
 <div><a href="https://prettier.io/docs/options">Formatting options</a></div>
@@ -145,7 +145,7 @@ test('decides the regions of the Blank Lines example', async () => {
 	).resolves.toStrictEqual(['block 2-2: accepted']);
 });
 
-test('decides the regions of the Blank Lines in a tight list example', async () => {
+test('accepts an HTML block after the text of a tight list item', async () => {
 	await expect(
 		decideRegions(`1. Choose the options your project needs
    <div><a href='https://prettier.io/docs/options'>Formatting options</a></div>
