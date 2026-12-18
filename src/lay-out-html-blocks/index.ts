@@ -135,7 +135,7 @@ export async function formatFragments(
 		// Report a split in preserved text before checking adjacent blocks.
 		if (
 			reading.nonBlockLine === undefined &&
-			hasSplitPreservedElement(value, reading.blockStarts)
+			hasSplitPreservedElement(value, reading.blockStarts, node)
 		) {
 			reportUnsafeLayout(node);
 		}

@@ -4770,6 +4770,36 @@ describe('Embedded Languages', () => {
 		);
 	});
 
+	test.each([
+		{
+			context: 'in a script',
+			input: '<script type="text/markdown">\n`</script/>`\n# foo\n</script>\n',
+		},
+		{
+			context: 'in a script with a blank line',
+			input: '<script type="text/markdown">\n`</script/>`\n# foo\n\nbar\n</script>\n',
+		},
+		{
+			context: 'in a nested script',
+			input: '<div><script>const foo = "</script bar>"; const baz = md`# Heading\n<div>Text</div>`;</script></div>\n',
+		},
+	])(
+		'rejects ambiguous closing tags before added blank lines $context',
+		async ({ input }) => {
+			const expectedOutput = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
 	test('rejects blank lines that embedded formatting adds in other HTML blocks', async () => {
 		const input =
 			'<div>\n<script type="text/markdown">\n# foo\n*   bar\n</script>\n</div>\n';

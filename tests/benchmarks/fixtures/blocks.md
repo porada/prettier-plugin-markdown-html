@@ -5,3 +5,8 @@
 <section   id='setup'><h2>Setup</h2><p>Choose an editor and open the project.</p></section>
 
 <section   id='usage'><h2>Usage</h2><p>Save a file to format it.</p></section>
+
+<script type='text/markdown'>
+`</scripture>`
+# Setup
+</script>

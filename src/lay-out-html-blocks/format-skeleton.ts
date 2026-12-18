@@ -113,13 +113,9 @@ async function splitFragments(
 				reportUnsafeLayout(adjacent ? node : undefined);
 			}
 
-			values.set(
-				node,
-				removeAddedBlankLines(
-					trimHTMLWhitespace(formatted.slice(offset, end)),
-					node
-				)
-			);
+			const value = trimHTMLWhitespace(formatted.slice(offset, end));
+			checkAddedBlankLines(value, node);
+			values.set(node, value);
 			offset = end;
 			continue;
 		}
@@ -337,31 +333,31 @@ function createMarker(scope: AST.BlockScope): Marker {
 }
 
 /**
- * Leaves fragments with existing blank lines alone. Otherwise, keeps added
- * blank lines in opening tags and preserved content for the Markdown block
- * check, rejects them in comments or other markup, and removes the rest.
+ * Rejects ambiguous closing tags in formatted fragments with blank lines. If
+ * the source had no blank lines, the formatter may add them only inside opening
+ * tags or preserved content.
  */
-function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
-	if (!/\n[\t ]*\n/.test(value) || /\n[\t ]*\n/.test(node.value)) {
-		return value;
+function checkAddedBlankLines(value: string, node: AST.HTMLNode): void {
+	if (!/\n[\t ]*\n/.test(value)) {
+		return;
 	}
 
-	const tokens = scanMarkup(value);
+	const tokens = scanMarkup(value, node);
 
-	return value.replaceAll(
-		/\n(?:[\t ]*\n)+/g,
-		(blankLines, offset: number) => {
-			const token = tokens.find(
-				({ end, start }) => start <= offset && offset < end
-			);
+	if (/\n[\t ]*\n/.test(node.value)) {
+		return;
+	}
 
-			if (token && token.kind !== 'preserved' && token.kind !== 'tag') {
-				reportUnsafeLayout(node);
-			}
-
-			return token ? blankLines : /* v8 ignore next -- @preserve */ '\n';
+	for (const { index } of value.matchAll(/\n(?:[\t ]*\n)+/g)) {
+		if (
+			!tokens.some(
+				({ end, kind, start }) =>
+					kind !== 'markup' && start <= index && index < end
+			)
+		) {
+			reportUnsafeLayout(node);
 		}
-	);
+	}
 }
 
 /**
@@ -370,11 +366,12 @@ function removeAddedBlankLines(value: string, node: AST.HTMLNode): string {
  */
 export function hasSplitPreservedElement(
 	html: string,
-	starts: ReadonlyArray<number>
+	starts: ReadonlyArray<number>,
+	node: AST.HTMLNode
 ): boolean {
 	return (
 		starts.length > 1 &&
-		scanMarkup(html).some(
+		scanMarkup(html, node).some(
 			({ end, kind, start }) =>
 				kind === 'preserved' &&
 				starts.some(
@@ -388,9 +385,9 @@ export function hasSplitPreservedElement(
 /**
  * Scans HTML for comments, opening tags, other markup, and preserved raw text
  * and preformatted content, in source order. Quoted attribute values stay
- * within their tags. Ordinary text is skipped.
+ * within their tags. Skips ordinary text and rejects ambiguous closing tags.
  */
-function scanMarkup(html: string): MarkupToken[] {
+function scanMarkup(html: string, node: AST.HTMLNode): MarkupToken[] {
 	const tokens: MarkupToken[] = [];
 	const markup = /<(?:([a-z][^\s/>]*)|[!/?])/gi;
 
@@ -422,14 +419,22 @@ function scanMarkup(html: string): MarkupToken[] {
 			isPreformattedOrRawTextTag(name) &&
 			!html.slice(index, next).endsWith('/>')
 		) {
+			// A slash or attribute after the name in a closing tag makes the
+			// end of the element ambiguous. Prettier can read `</script/>` as
+			// embedded code, so splitting there could break the script.
 			const closingTagPattern = new RegExp(
-				String.raw`<\/${name}(?=[\s/>])`,
+				String.raw`<\/[${HTML_WHITESPACE}]*${name}(?=[${HTML_WHITESPACE}/>])[${HTML_WHITESPACE}]*`,
 				'gi'
 			);
 			closingTagPattern.lastIndex = next;
-			/* v8 ignore start -- @preserve */
-			const end = closingTagPattern.exec(html)?.index ?? html.length;
-			/* v8 ignore stop -- @preserve */
+			const closing = closingTagPattern.exec(html);
+
+			if (closing && html[closingTagPattern.lastIndex] !== '>') {
+				reportUnsafeLayout(node);
+			}
+
+			/* v8 ignore next -- @preserve */
+			const end = closing?.index ?? html.length;
 
 			tokens.push({ end, kind: 'preserved', start: next });
 			next = end;
