@@ -402,19 +402,21 @@ test.each([
 	{ context: 'in a list item', prefix: '- quux\n\n  ' },
 ])('respects `cursorOffset` $context', async ({ prefix }) => {
 	const input = `${prefix}<div id = "foo" class = "bar"><span>baz|qux</span></div>\n`;
-	const cursorOffset = input.indexOf('|');
+	const options = {
+		cursorOffset: input.indexOf('|'),
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+		singleAttributePerLine: true,
+	};
 
-	const { cursorOffset: formattedCursorOffset, formatted } =
-		await formatWithCursor(input, {
-			cursorOffset,
-			parser: 'markdown',
-			plugins: [pluginMarkdownHTML],
-			singleAttributePerLine: true,
-		});
+	const { cursorOffset, formatted } = await formatWithCursor(
+		input.replace('|', ''),
+		options
+	);
 
-	expect(formatted).not.toBe(input);
-	expect(formatted[formattedCursorOffset]).toBe('|');
-	expect(formattedCursorOffset).toBe(formatted.indexOf('|'));
+	expect(formatted).toContain('id="foo"\n');
+	expect(formatted).toContain('<span>bazqux</span>');
+	expect(cursorOffset).toBe(formatted.indexOf('bazqux') + 3);
 });
 
 test('respects `embeddedLanguageFormatting`', async () => {

@@ -29,9 +29,13 @@ type PluginMap<Name extends string, Value> = Record<Name, Value> &
 
 // Keep this printer separate from Prettier’s other users of `mdast`.
 const MARKDOWN_HTML_AST_FORMAT = 'markdown-html-mdast';
+
 const htmlOptions = (pluginHTML as Plugin).options!;
+
 const markdownOptions = (pluginMarkdown as Plugin).options!;
+
 const { parsers: markdownParsers, printers: markdownPrinters } = pluginMarkdown;
+
 const nativePrinter = markdownPrinters.mdast as Printer<AST.Node>;
 
 export const parsers: PluginMap<ParserName, Parser> = {

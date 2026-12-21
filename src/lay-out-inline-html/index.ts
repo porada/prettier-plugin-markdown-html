@@ -6,6 +6,7 @@ import { startsHTMLBlock } from '../markdown-html-blocks/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 
 const CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>$/i;
+
 const OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
 
 /**

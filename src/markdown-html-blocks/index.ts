@@ -78,9 +78,11 @@ const HTML_BLOCK_TAG_NAMES = new Set([
 ]);
 
 const HTML_CDATA_END_PATTERN = /\]\]>/;
+
 const HTML_CDATA_START_PATTERN = /^<!\[CDATA\[/i;
 
 const HTML_DECLARATION_END_PATTERN = />/;
+
 const HTML_DECLARATION_START_PATTERN = /^<![A-Za-z]/;
 
 const HTML_RAW_BLOCK_TAG_NAMES = new Set([
@@ -89,7 +91,9 @@ const HTML_RAW_BLOCK_TAG_NAMES = new Set([
 	'style',
 	'textarea',
 ]);
+
 const HTML_RAW_BLOCK_TAG_ALTERNATIVES = [...HTML_RAW_BLOCK_TAG_NAMES].join('|');
+
 const HTML_RAW_BLOCK_END_PATTERN = new RegExp(
 	`</(?:${HTML_RAW_BLOCK_TAG_ALTERNATIVES})>`,
 	'i'

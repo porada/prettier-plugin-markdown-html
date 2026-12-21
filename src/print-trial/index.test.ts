@@ -4,6 +4,7 @@ import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';
 
 const EMBEDDED_MARKDOWN = '    foo\n\n<div   >bar</div>';
+
 const TEST_MARKDOWN = `\`\`\`md\n${EMBEDDED_MARKDOWN}\n\`\`\`\n\n<div   >baz</div>\n`;
 
 const { __debug } = prettier as unknown as PrettierWithDebug;

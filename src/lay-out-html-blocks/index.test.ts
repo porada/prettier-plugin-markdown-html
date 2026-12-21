@@ -14,6 +14,7 @@ const FORMAT_OPTIONS = {
 	printWidth: 80,
 	tabWidth: 4,
 } satisfies Options;
+
 const OPTIONS = { printWidth: 80, tabWidth: 4 } as unknown as ParserOptions;
 
 function createScope(

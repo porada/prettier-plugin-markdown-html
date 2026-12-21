@@ -5,7 +5,7 @@ export const IGNORE_COMMENT_PATTERN =
 	/^<!--\s*prettier-ignore(?:-(end|start))?\s*-->$/;
 
 /**
- * Finds an embedded `prettier-ignore` comment in a region’s raw HTML. The
+ * Finds a `prettier-ignore` comment inside a region’s raw HTML. Prettier’s
  * Markdown printer handles directives that occupy an entire HTML block.
  */
 export function findEmbeddedIgnore(
