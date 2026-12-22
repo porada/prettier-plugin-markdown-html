@@ -6,6 +6,7 @@ import * as pluginHTML from 'prettier/plugins/html';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
+import * as printedRegions from '../check-printed-regions/index.ts';
 import * as printedFragments from '../check-printed-regions/printed-fragments/index.ts';
 import * as pluginMarkdownHTML from '../index.ts';
 import * as inlineLayout from '../lay-out-inline-html/index.ts';
@@ -13,6 +14,8 @@ import { reportUnsafeLayout } from '../report-error/index.ts';
 import preprocessMarkdown, { formattedHTMLNodesByRoot } from './index.ts';
 
 const OPTIONS = {
+	originalText: '',
+	plugins: [],
 	printWidth: 80,
 	proseWrap: 'preserve',
 	tabWidth: 4,
@@ -43,6 +46,17 @@ function createFailingHTMLPlugin(
 	};
 }
 
+// Layout tests use partial trees that the Markdown printer can’t print.
+async function layOutWithoutPrinting(root: AST.RootNode, options = OPTIONS) {
+	const check = vi.spyOn(printedRegions, 'default').mockResolvedValue([]);
+
+	try {
+		return await preprocessMarkdown(root, options, vi.fn());
+	} finally {
+		check.mockRestore();
+	}
+}
+
 function mockFirstRegionRoleChange() {
 	const findChangedRoles = vi
 		.spyOn(printedFragments, 'findChangedRoles')
@@ -68,15 +82,6 @@ function spyOnInlineLayout() {
 	return layOutInlineHTML;
 }
 
-test('processes root nodes only', async () => {
-	const node: AST.Node = { type: 'html', value: '<p   id="foo">bar</p>' };
-
-	const result = await preprocessMarkdown(node, OPTIONS);
-
-	expect(result).toBe(node);
-	expect(node.value).toBe('<p   id="foo">bar</p>');
-});
-
 test('returns documents without raw HTML unchanged', async () => {
 	const paragraph: AST.Node = {
 		children: [{ type: 'text', value: 'foo' }],
@@ -99,12 +104,12 @@ test('forgets previously formatted nodes when a reused root has no HTML left', a
 		children: [{ type: 'html', value: '<p   >foo</p>' }],
 		type: 'root',
 	};
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(formattedHTMLNodesByRoot.has(root)).toBe(true);
 
 	root.children = [];
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(formattedHTMLNodesByRoot.has(root)).toBe(false);
 });
@@ -135,7 +140,7 @@ test('formats HTML blocks in nested containers without source positions', async 
 		type: 'root',
 	};
 
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(
 		root.children[0]!.children![0]!.children![0]!.children
@@ -176,7 +181,7 @@ test('formats HTML blocks in list items without source positions before other it
 		type: 'root',
 	};
 
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(
 		root.children[0]!.children!.map(({ children }) => children)
@@ -199,7 +204,7 @@ test('reports an extended rejection whose HTML nodes have no source positions', 
 		warn.mockRestore();
 	});
 
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(root.children.map(({ value }) => value)).toStrictEqual([
 		'<div><!-- prettier-ignore -->',
@@ -231,7 +236,7 @@ test('skips list items without children', async () => {
 		type: 'root',
 	};
 
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(item).toStrictEqual({ type: 'listItem' });
 	expect(root.children[0]!.children![1]!.children).toStrictEqual([
@@ -251,7 +256,7 @@ test('measures ordered list markers without a start number from 1', async () => 
 	};
 	const root: AST.RootNode = { children: [list], type: 'root' };
 
-	await preprocessMarkdown(root, { ...OPTIONS, printWidth: 26 });
+	await layOutWithoutPrinting(root, { ...OPTIONS, printWidth: 26 });
 
 	expect(html.value).toBe('<div id="foo">bar</div>');
 });
@@ -328,7 +333,7 @@ test('keeps HTML in footnote definitions literal', async () => {
 		type: 'root',
 	};
 
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(root.children[0]).toStrictEqual({
 		type: 'html',
@@ -352,7 +357,7 @@ test('formats inline HTML outside paragraphs, headings, and table cells', async 
 		type: 'root',
 	};
 
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(root.children[0]!.children).toStrictEqual([
 		{ type: 'html', value: '<b id="foo">' },
@@ -374,7 +379,7 @@ test('keeps HTML after ignore comments unchanged', async () => {
 		type: 'root',
 	};
 
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(root.children.map(({ value }) => value)).toStrictEqual([
 		'<!-- prettier-ignore -->',
@@ -390,7 +395,7 @@ test('passes on failures that no region explains', async () => {
 	const input = '<div   >foo</div>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
-	} as unknown as ParserOptions)) as AST.Node;
+	} as unknown as ParserOptions)) as AST.RootNode;
 	const error = new Error('Foo');
 
 	await expect(
@@ -407,7 +412,7 @@ test('restores the document when a repeated role check leaves no region to rejec
 	const input = '<div   >foo</div>\n\n<p   >bar</p>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
-	} as unknown as ParserOptions)) as AST.Node;
+	} as unknown as ParserOptions)) as AST.RootNode;
 	const trialValues = new Set<AST.Node['value']>();
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 	onTestFinished(() => {
@@ -429,7 +434,7 @@ test('restores the document when a repeated role check leaves no region to rejec
 	expect(trialValues).toStrictEqual(
 		new Set(['<div>foo</div>', '<div   >foo</div>'])
 	);
-	expect(root.children!.map(({ value }) => value)).toStrictEqual([
+	expect(root.children.map(({ value }) => value)).toStrictEqual([
 		'<div   >foo</div>',
 		'<p   >bar</p>',
 	]);
@@ -447,7 +452,7 @@ test('rejects remaining regions when a failed role check names only rejected one
 	const input = '<div   >foo</div>\n\n<p   >bar</p>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
-	} as unknown as ParserOptions)) as AST.Node;
+	} as unknown as ParserOptions)) as AST.RootNode;
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 	onTestFinished(() => {
 		warn.mockRestore();
@@ -462,7 +467,7 @@ test('rejects remaining regions when a failed role check names only rejected one
 		}
 	);
 
-	expect(root.children!.map(({ value }) => value)).toStrictEqual([
+	expect(root.children.map(({ value }) => value)).toStrictEqual([
 		'<div   >foo</div>',
 		'<p   >bar</p>',
 	]);
@@ -484,16 +489,16 @@ test.each([
 		const input = 'foo <b   >bar</b>\n\n<div   >baz</div>\n';
 		const root = (await markdownParsers.markdown.parse(input, {
 			originalText: input,
-		} as unknown as ParserOptions)) as AST.Node;
+		} as unknown as ParserOptions)) as AST.RootNode;
 		const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 		onTestFinished(() => {
 			warn.mockRestore();
 		});
 
-		await preprocessMarkdown(root, { ...OPTIONS, originalText: input });
+		await layOutWithoutPrinting(root, { ...OPTIONS, originalText: input });
 
-		expect(root.children![0]!.children![1]!.value).toBe('<b   >');
-		expect(root.children![1]!.value).toBe('<div   >baz</div>');
+		expect(root.children[0]!.children![1]!.value).toBe('<b   >');
+		expect(root.children[1]!.value).toBe('<div   >baz</div>');
 		expect(warn).toHaveBeenCalledTimes(2);
 	}
 );
@@ -513,7 +518,7 @@ test('rejects only the block that would split when its node has no source positi
 		warn.mockRestore();
 	});
 
-	await preprocessMarkdown(root, OPTIONS);
+	await layOutWithoutPrinting(root);
 
 	expect(root.children.map(({ value }) => value)).toStrictEqual([
 		input,
@@ -530,15 +535,15 @@ test('reports a layout violation with no identified HTML node', async () => {
 	const input = 'foo <b   >bar</b>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
-	} as unknown as ParserOptions)) as AST.Node;
+	} as unknown as ParserOptions)) as AST.RootNode;
 	const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
 	onTestFinished(() => {
 		warn.mockRestore();
 	});
 
-	await preprocessMarkdown(root, { ...OPTIONS, originalText: input });
+	await layOutWithoutPrinting(root, { ...OPTIONS, originalText: input });
 
-	expect(root.children![0]!.children![1]!.value).toBe('<b   >');
+	expect(root.children[0]!.children![1]!.value).toBe('<b   >');
 	expect(warn).toHaveBeenCalledTimes(1);
 });
 
@@ -706,13 +711,13 @@ test('removes properties that a failed layout added before trying again', async 
 	const input = 'foo <b   >bar</b>\n';
 	const root = (await markdownParsers.markdown.parse(input, {
 		originalText: input,
-	} as unknown as ParserOptions)) as AST.Node;
+	} as unknown as ParserOptions)) as AST.RootNode;
 
-	await preprocessMarkdown(root, { ...OPTIONS, originalText: input });
+	await layOutWithoutPrinting(root, { ...OPTIONS, originalText: input });
 
 	expect(layOutInlineHTML).toHaveBeenCalledTimes(1);
 	expect(
-		root.children![0]!.children!.filter((node) => 'foo' in node)
+		root.children[0]!.children!.filter((node) => 'foo' in node)
 	).toStrictEqual([]);
 });
 
@@ -799,10 +804,7 @@ test('returns a document with more paragraphs than one `push` call accepts', asy
 		type: 'root',
 	};
 
-	const result = await preprocessMarkdown(root, {
-		...OPTIONS,
-		originalText: '',
-	});
+	const result = await preprocessMarkdown(root, OPTIONS, vi.fn());
 
 	expect(result).toBe(root);
 });

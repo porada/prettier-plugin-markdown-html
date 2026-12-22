@@ -158,13 +158,13 @@ async function keepLeadingTagInParagraph(
  * Checks whether a paragraph is the first child of a task list item.
  */
 export function isTaskParagraph(
-	container: AST.Node | undefined,
+	container: AST.ParentNode,
 	paragraph: AST.Node
 ): boolean {
 	return (
-		container?.type === 'listItem' &&
+		container.type === 'listItem' &&
 		typeof (container as { checked?: unknown }).checked === 'boolean' &&
-		container.children?.[0] === paragraph
+		container.children[0] === paragraph
 	);
 }
 

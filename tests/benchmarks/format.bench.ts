@@ -97,6 +97,11 @@ test.for([
 		notices: 0,
 	},
 	{
+		name: 'Markdown inside a fenced code block',
+		input: `~~~md\n${TEST_MARKDOWN_MIXED}\n~~~\n`,
+		notices: 0,
+	},
+	{
 		name: 'a paragraph with rejected HTML',
 		input: TEST_MARKDOWN_REJECTED,
 		notices: 1,

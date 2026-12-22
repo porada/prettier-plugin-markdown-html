@@ -4,6 +4,8 @@ import * as prettier from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { reportFormatterFailure } from '../report-error/index.ts';
 
+type FormatOptions = Options & Pick<ParserOptions, 'plugins'>;
+
 // Prettier’s HTML printer uses the five ASCII whitespace characters from HTML.
 const HTML_WHITESPACE_CHARACTERS = new Set(['\t', '\n', '\f', '\r', ' ']);
 
@@ -54,7 +56,7 @@ export function visitHTML<T>(
  * Prepares the HTML options once for fragments that share a layout.
  */
 export default function createHTMLFormatter(
-	options?: Options | ParserOptions
+	options: FormatOptions
 ): (text: string, position?: AST.Point) => Promise<string> {
 	const htmlOptions = getHTMLOptions(options);
 
@@ -92,8 +94,8 @@ export function trimHTMLWhitespace(text: string): string {
  * Prettier’s own. Format HTML first to load the built-in parser and printer.
  */
 export function usesNativeHTML({
-	plugins = [],
-}: Pick<Options, 'plugins'>): boolean {
+	plugins,
+}: Pick<ParserOptions, 'plugins'>): boolean {
 	return plugins.every((plugin) => {
 		if (typeof plugin === 'string' || plugin instanceof URL) {
 			return false;
@@ -114,7 +116,7 @@ export function usesNativeHTML({
  */
 export async function checkFormattedHTML(
 	text: string,
-	options?: Options | ParserOptions
+	options: FormatOptions
 ): Promise<void> {
 	try {
 		await parseHTML(text, options);
@@ -126,10 +128,7 @@ export async function checkFormattedHTML(
 /**
  * Parses HTML with the configured parser and the options that formatting uses.
  */
-async function parseHTML(
-	text: string,
-	options: Options | ParserOptions | undefined
-): Promise<void> {
+async function parseHTML(text: string, options: FormatOptions): Promise<void> {
 	// Prettier exposes parsing with the configured plugins only for debugging.
 	const { __debug } = prettier as unknown as PrettierWithDebug;
 
@@ -140,7 +139,7 @@ async function parseHTML(
  * Returns the options for formatting an HTML fragment, letting the plugin’s
  * fragment options override Prettier’s matching options.
  */
-function getHTMLOptions(options: Options | ParserOptions | undefined): Options {
+function getHTMLOptions(options: FormatOptions): Options {
 	const formattingOptions = omitParserOptions(options);
 	const {
 		htmlFragmentBracketSameLine: bracketSameLine,
@@ -157,7 +156,7 @@ function getHTMLOptions(options: Options | ParserOptions | undefined): Options {
 		endOfLine: 'lf',
 
 		parser: 'html',
-		plugins: [pluginHTML, ...(formattingOptions.plugins ?? [])],
+		plugins: [pluginHTML, ...formattingOptions.plugins],
 
 		...(bracketSameLine !== undefined && { bracketSameLine }),
 		...(typeof embeddedLanguageFormatting === 'string' && {
@@ -178,13 +177,7 @@ function getHTMLOptions(options: Options | ParserOptions | undefined): Options {
 /**
  * Removes Markdown parser state that a nested format call must not inherit.
  */
-export function omitParserOptions(
-	options: Options | ParserOptions | undefined
-): Options {
-	if (!options) {
-		return {};
-	}
-
+export function omitParserOptions(options: FormatOptions): FormatOptions {
 	/* oxlint-disable eslint/no-unused-vars */
 	const {
 		__embeddedInHtml,

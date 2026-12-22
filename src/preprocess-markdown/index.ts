@@ -63,17 +63,13 @@ const ROOT_LAYOUT: ScopeLayout = {
 
 /**
  * Formats raw HTML region by region and reports rejected regions as notices.
- * The optional printer checks whether each fragment keeps its source role.
+ * Checks that each fragment keeps its role in the trial print.
  */
 export default async function preprocessMarkdown(
-	root: AST.Node,
+	root: AST.RootNode,
 	options: ParserOptions,
-	print?: TrialPrinter
-): Promise<AST.Node> {
-	if (!isRootNode(root)) {
-		return root;
-	}
-
+	print: TrialPrinter
+): Promise<AST.RootNode> {
 	const decisions = await decideRegions(root, options);
 	const { allRegions, problems } = decisions;
 
@@ -142,14 +138,14 @@ export default async function preprocessMarkdown(
 }
 
 /**
- * Lays out accepted blocks and inline tags. When a trial printer is available,
- * checks the result, including the widths of ordered list items. Returns the
- * regions to reject before retrying, or an empty array on success.
+ * Lays out accepted blocks and inline tags. Checks the trial print, including
+ * ordered list item widths, and returns the regions to reject before retrying.
+ * Returns an empty array on success.
  */
 async function layOutDocument(
 	root: AST.RootNode,
 	state: ScopeState,
-	print?: TrialPrinter
+	print: TrialPrinter
 ): Promise<LayoutRejections> {
 	const { decisions, formattedNodes, ignoredNodes, options } = state;
 	const { blockFragments, containerAncestors, rejectedNodes } = decisions;
@@ -231,11 +227,7 @@ async function layOutDocument(
 	}
 
 	// Without fragments, no role can change.
-	if (
-		rejections.length > 0 ||
-		!print ||
-		decisions.document.fragments.length === 0
-	) {
+	if (rejections.length > 0 || decisions.document.fragments.length === 0) {
 		return rejections;
 	}
 	return checkPrintedRegions(
@@ -594,13 +586,6 @@ function isNumberedAsOne(
 /**
  * Recognizes nodes with children.
  */
-function isParentNode(node: AST.Node | undefined): node is AST.ParentNode {
-	return Array.isArray(node?.children);
-}
-
-/**
- * Recognizes Markdown root nodes.
- */
-function isRootNode(node: AST.Node | undefined): node is AST.RootNode {
-	return node?.type === 'root' && Array.isArray(node.children);
+function isParentNode(node: AST.Node): node is AST.ParentNode {
+	return Array.isArray(node.children);
 }

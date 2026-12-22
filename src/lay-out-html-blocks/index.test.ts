@@ -15,7 +15,11 @@ const FORMAT_OPTIONS = {
 	tabWidth: 4,
 } satisfies Options;
 
-const OPTIONS = { printWidth: 80, tabWidth: 4 } as unknown as ParserOptions;
+const OPTIONS = {
+	plugins: [],
+	printWidth: 80,
+	tabWidth: 4,
+} as unknown as ParserOptions;
 
 function createScope(
 	children: AST.Node[],

@@ -96,7 +96,7 @@ export function findEndFragment(
  */
 export async function matchRawTags(
 	fragments: ReadonlyArray<Regions.Fragment>,
-	ancestors: ReadonlyArray<Regions.Element> = []
+	ancestors: ReadonlyArray<Regions.Element>
 ): Promise<Matching> {
 	const elements: Regions.Element[] = [];
 	const openElementsAfter: Matching['openElementsAfter'] = [];
@@ -352,10 +352,6 @@ async function findContainerRegions(
 		node: { children },
 	} = container;
 
-	if (!children) {
-		return [];
-	}
-
 	const {
 		containerAncestors,
 		document: { protections },
@@ -385,8 +381,10 @@ async function findContainerRegions(
 		context: Regions.Element[]
 	): Regions.BlockRegion {
 		return register({
-			...run,
 			ancestors: context,
+			fragments: run.fragments,
+			isProtected: run.isProtected,
+			lastIndex: run.lastIndex,
 			container,
 			elements: [],
 			kind: 'block',

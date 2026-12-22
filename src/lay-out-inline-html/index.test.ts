@@ -8,7 +8,11 @@ import * as pluginMarkdownHTML from '../index.ts';
 import { getLayoutNode } from '../report-error/index.ts';
 import layOutInlineHTML from './index.ts';
 
-const OPTIONS = { printWidth: 30, tabWidth: 4 } as unknown as ParserOptions;
+const OPTIONS = {
+	plugins: [],
+	printWidth: 30,
+	tabWidth: 4,
+} as unknown as ParserOptions;
 
 async function parseParagraph(source: string): Promise<{
 	fragment: AST.Fragment;
@@ -17,15 +21,15 @@ async function parseParagraph(source: string): Promise<{
 	const root = (await pluginMarkdown.parsers.markdown.parse(
 		source,
 		{} as unknown as ParserOptions
-	)) as AST.Node;
-	const paragraph = root.children![0]!;
+	)) as AST.RootNode;
+	const paragraph = root.children[0]!;
 	const node = paragraph.children!.find(
 		(child) => child.type === 'html'
 	) as AST.HTMLNode;
 
 	return {
 		fragment: createFragment(node.value, { node }),
-		layout: { paragraph },
+		layout: { container: root, paragraph },
 	};
 }
 
@@ -506,7 +510,7 @@ test.each([
 				(child): child is AST.HTMLNode => child.type === 'html'
 			)
 			.map((child) => createFragment(child.value, { node: child }));
-		const layout = { paragraph };
+		const layout = { container: root, paragraph };
 
 		delete node.position;
 

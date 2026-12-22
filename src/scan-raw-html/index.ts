@@ -130,7 +130,7 @@ export default function scanRawHTML(
 		}
 
 		if (closing) {
-			tokens.push({ kind: 'closing-tag', start, end, name, sourceName });
+			tokens.push({ kind: 'closing-tag', start, end, name });
 		} else {
 			const isSelfClosing = html[end - 2] === '/';
 			tokens.push({

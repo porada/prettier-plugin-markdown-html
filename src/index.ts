@@ -94,22 +94,19 @@ const mdastPrinter: Printer<AST.Node> = {
 	...nativePrinter,
 
 	async preprocess(ast, options) {
-		// Measure depth before preprocessing adds levels to the Markdown tree.
-		const deepNode = findNodeBeyondDepth(ast, MAX_MARKDOWN_DEPTH);
-		const prepared = await nativePrinter.preprocess!(ast, options);
-
-		// Embedded Markdown keeps Prettier’s ordinary formatting.
 		if (options.parentParser !== undefined) {
-			return prepared;
+			return nativePrinter.preprocess!(ast, options);
 		}
 
+		// Measure depth before preprocessing adds levels to the Markdown tree.
+		const deepNode = findNodeBeyondDepth(ast, MAX_MARKDOWN_DEPTH);
+		const prepared = (await nativePrinter.preprocess!(
+			ast,
+			options
+		)) as AST.RootNode;
+
 		if (deepNode) {
-			if (
-				hasUnprotectedHTML(
-					prepared as AST.RootNode,
-					options.originalText
-				)
-			) {
+			if (hasUnprotectedHTML(prepared, options.originalText)) {
 				reportAfterPrinting(options as PrinterOptions, {
 					kind: 'nesting',
 					position: deepNode.position?.start,

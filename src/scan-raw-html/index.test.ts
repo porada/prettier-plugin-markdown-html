@@ -17,7 +17,6 @@ test('scans opening and closing tags with their names', () => {
 				end: 26,
 				kind: 'closing-tag',
 				name: 'div',
-				sourceName: 'div',
 				start: 20,
 			},
 		],
@@ -66,14 +65,12 @@ test('reads closing tags with whitespace after `</`', () => {
 				end: 8,
 				kind: 'closing-tag',
 				name: 'foo',
-				sourceName: 'foo',
 				start: 0,
 			},
 			{
 				end: 15,
 				kind: 'closing-tag',
 				name: 'bar',
-				sourceName: 'bar',
 				start: 8,
 			},
 			{
@@ -105,7 +102,6 @@ test('reads closing tags with attributes or a slash in raw text as raw text', ()
 				end: 55,
 				kind: 'closing-tag',
 				name: 'script',
-				sourceName: 'script',
 				start: 46,
 			},
 		],
@@ -122,7 +118,6 @@ test('resumes after `</` that starts no closing tag', () => {
 			end: 13,
 			kind: 'closing-tag',
 			name: 'div',
-			sourceName: 'div',
 			start: 7,
 		},
 	]);
@@ -142,7 +137,7 @@ test('resumes after `</` that starts no closing tag', () => {
 
 test('reads `</>` as a closing tag with an empty name', () => {
 	expect(scanRawHTML('1 </> 2').tokens).toStrictEqual([
-		{ end: 5, kind: 'closing-tag', name: '', sourceName: '', start: 2 },
+		{ end: 5, kind: 'closing-tag', name: '', start: 2 },
 	]);
 });
 
@@ -236,7 +231,6 @@ test('treats a tag that the HTML ends before completing as opaque', () => {
 				end: 10,
 				kind: 'closing-tag',
 				name: 'p',
-				sourceName: 'p',
 				start: 6,
 			},
 			{
@@ -264,7 +258,6 @@ test('reads raw text through its closing tag in any letter case', () => {
 			end: 29,
 			kind: 'closing-tag',
 			name: 'script',
-			sourceName: 'SCRIPT',
 			start: 19,
 		},
 	]);
@@ -281,7 +274,6 @@ test('reads raw text through its closing tag in any letter case', () => {
 			end: 21,
 			kind: 'closing-tag',
 			name: 'textarea',
-			sourceName: 'textarea',
 			start: 10,
 		},
 	]);
@@ -319,7 +311,6 @@ test('continues raw text that the HTML leaves open', () => {
 				end: 11,
 				kind: 'closing-tag',
 				name: 'style',
-				sourceName: 'style',
 				start: 3,
 			},
 			{
@@ -356,14 +347,12 @@ test('reads markup after a self-closing raw text tag', () => {
 			end: 19,
 			kind: 'closing-tag',
 			name: 'b',
-			sourceName: 'b',
 			start: 15,
 		},
 		{
 			end: 28,
 			kind: 'closing-tag',
 			name: 'script',
-			sourceName: 'script',
 			start: 19,
 		},
 	]);
@@ -401,7 +390,6 @@ test('scans ordinary markup after self-closing raw text tags', () => {
 			end: 26,
 			kind: 'closing-tag',
 			name: 'svg',
-			sourceName: 'svg',
 			start: 20,
 		},
 		{
@@ -448,14 +436,12 @@ test('reads the content of SVG titles as raw text', () => {
 			end: 30,
 			kind: 'closing-tag',
 			name: 'title',
-			sourceName: 'title',
 			start: 22,
 		},
 		{
 			end: 36,
 			kind: 'closing-tag',
 			name: 'svg',
-			sourceName: 'svg',
 			start: 30,
 		},
 	]);
@@ -478,14 +464,12 @@ test('ends raw text at a closing tag with whitespace after `</`', () => {
 			end: 21,
 			kind: 'closing-tag',
 			name: 'script',
-			sourceName: 'script',
 			start: 11,
 		},
 		{
 			end: 33,
 			kind: 'closing-tag',
 			name: 'script',
-			sourceName: 'script',
 			start: 24,
 		},
 	]);

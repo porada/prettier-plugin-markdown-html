@@ -57,7 +57,7 @@ export default async function decideRegions(
 	root: AST.RootNode,
 	options: ParserOptions
 ): Promise<RegionDecisions> {
-	const document = readRawHTML(root, options.originalText ?? '');
+	const document = readRawHTML(root, options.originalText);
 	const documentRegions = await findDocumentRegions(document);
 	return {
 		...documentRegions,

@@ -208,15 +208,13 @@ function collectProtections(root: AST.RootNode) {
 		if (rangeStart === undefined && kind === 'start') {
 			rangeStart = index;
 		} else if (rangeStart !== undefined && kind === 'end') {
-			const range: Regions.Protection = {
-				kind: 'range',
-				nodes: root.children.slice(rangeStart, index + 1),
-			};
+			const start = root.children[rangeStart]!;
 
-			for (const ignored of range.nodes) {
-				protections.set(ignored, range);
+			for (let i = rangeStart; i <= index; i++) {
+				const ignored = root.children[i]!;
+				protections.set(ignored, start);
 
-				if (ignored !== range.nodes[0] && ignored !== child) {
+				if (ignored !== start && ignored !== child) {
 					ignoredNodes.add(ignored);
 				}
 			}
@@ -241,10 +239,7 @@ function collectProtections(root: AST.RootNode) {
 				ignoredNodes.add(child);
 
 				if (!protections.has(child)) {
-					protections.set(
-						child,
-						protection ?? { kind: 'next', nodes: [child] }
-					);
+					protections.set(child, protection ?? child);
 				}
 			}
 		}
@@ -308,11 +303,14 @@ export function* walkHTML(
 			continue;
 		}
 
-		if (node.type === 'footnoteDefinition' && mode === 'source') {
+		if (
+			!node.children ||
+			(node.type === 'footnoteDefinition' && mode === 'source')
+		) {
 			continue;
 		}
 
-		const children = node.children ?? [];
+		const { children } = node;
 
 		if (node.type === 'blockquote' || node.type === 'listItem') {
 			const nested = createContainer(

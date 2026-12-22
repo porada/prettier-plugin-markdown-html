@@ -44,7 +44,7 @@ async function matchMarkdown(
 		document.root.blocks,
 		...document.root.inlines.map(({ fragments }) => fragments),
 	].find((fragments) => fragments.length > 0);
-	const matching = await matchRawTags(sequence!);
+	const matching = await matchRawTags(sequence!, []);
 
 	return {
 		elements: matching.elements.map((element) => describeElement(element)),
@@ -66,7 +66,7 @@ function describeRegions(
 		const { children } = region.container.node;
 		const lines =
 			region.kind === 'block'
-				? `${children[region.firstIndex]!.position!.start.line}-${children[region.lastIndex]!.position!.end.line}`
+				? `${region.position.line}-${children[region.lastIndex]!.position!.end.line}`
 				: `${region.node.position!.start.line}`;
 
 		return [
@@ -84,7 +84,7 @@ async function findMarkdownRegions(markdown: string): Promise<string[]> {
 
 async function matchHTMLBlocks(
 	markdown: string,
-	ancestors?: ReadonlyArray<Regions.Element>
+	ancestors: ReadonlyArray<Regions.Element> = []
 ): ReturnType<typeof matchRawTags> {
 	const document = await readMarkdown(markdown);
 
@@ -306,7 +306,7 @@ test('finds the fragment where an element ends', async () => {
 	const document = await readMarkdown(
 		'<div>\n<img>\n\n<p>foo\n\n</div>\n\n<section>\n'
 	);
-	const { elements } = await matchRawTags(document.root.blocks);
+	const { elements } = await matchRawTags(document.root.blocks, []);
 	const [first, , third] = document.root.blocks;
 
 	expect(elements.map((element) => findEndFragment(element))).toStrictEqual([

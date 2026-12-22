@@ -6,7 +6,7 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 
 ### Depth Notice
 
-Beyond the [Markdown depth limit](../SPEC.md#limits), the plugin checks individual HTML fragments to decide whether to report the limit. An unprotected fragment can trigger the notice even when its region contains an embedded `prettier-ignore` comment. Honoring that comment across the region would require finding regions in a document whose HTML the plugin leaves to plain Prettier.
+Beyond the [Markdown depth limit](../SPEC.md#limits), the plugin leaves all HTML to plain Prettier and checks individual fragments for the depth notice. It skips region detection, so an unprotected fragment can trigger the notice even when its region contains an embedded `prettier-ignore` comment.
 
 ### Void Closing Tags
 

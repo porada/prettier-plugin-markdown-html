@@ -999,7 +999,7 @@ test.each([
 		tabWidth: 2,
 	},
 	{
-		context: 'after front matter',
+		context: 'after frontmatter',
 		input: '---\na: b\n---\n\n<div><p></div></p>\n',
 		position: { column: 15, line: 5 },
 	},

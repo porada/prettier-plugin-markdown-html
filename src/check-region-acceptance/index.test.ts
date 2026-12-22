@@ -34,7 +34,7 @@ function describeRegions(
 		const { children } = region.container.node;
 		const lines =
 			region.kind === 'block'
-				? `${children[region.firstIndex]!.position!.start.line}-${children[region.lastIndex]!.position!.end.line}`
+				? `${region.position.line}-${children[region.lastIndex]!.position!.end.line}`
 				: `${region.node.position!.start.line}`;
 		const protection = region.isProtected ? ' protected' : '';
 

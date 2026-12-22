@@ -118,7 +118,7 @@ describe('Limits', () => {
 	);
 
 	test.each(['auto', 'off'] as const)(
-		'prints front matter beyond the depth limit with `%s` embedded formatting',
+		'prints frontmatter beyond the depth limit with `%s` embedded formatting',
 		async (embeddedLanguageFormatting) => {
 			const input = `---\ntitle:   foo\n---\n\n<div   class="bar">baz</div>\n\n${nestInBlockQuotes(101)}`;
 			const baseline = {

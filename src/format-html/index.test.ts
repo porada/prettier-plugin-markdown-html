@@ -20,7 +20,7 @@ vi.mock(import('prettier'), async (importActual) => {
 });
 
 test('formats HTML', async () => {
-	const output = await createHTMLFormatter()('foo');
+	const output = await createHTMLFormatter({ plugins: [] })('foo');
 
 	expect(output).toBe('foo');
 	expect(format).toHaveBeenCalledExactlyOnceWith('foo', {
@@ -50,7 +50,7 @@ test('overrides line endings, appends plugins, and omits parser options', async 
 test.each(['foo/bar.html', 'foo/bar.md'])(
 	'passes the file path `%s` to the HTML formatter',
 	async (filepath) => {
-		const formatHTML = createHTMLFormatter({ filepath });
+		const formatHTML = createHTMLFormatter({ filepath, plugins: [] });
 		const output = await formatHTML('foo');
 
 		expect(output).toBe('foo');
@@ -64,7 +64,7 @@ test.each(['foo/bar.html', 'foo/bar.md'])(
 );
 
 test('keeps non-ASCII whitespace at the ends of formatted HTML', async () => {
-	const output = await createHTMLFormatter()(
+	const output = await createHTMLFormatter({ plugins: [] })(
 		'\t\n\f\r \u00A0foo\u3000\t\n\f\r '
 	);
 
@@ -77,7 +77,7 @@ test('trims only HTML whitespace', () => {
 });
 
 test('allows native HTML registrations and excludes unresolved plugins', () => {
-	expect(usesNativeHTML({})).toBe(true);
+	expect(usesNativeHTML({ plugins: [] })).toBe(true);
 	expect(usesNativeHTML({ plugins: [pluginHTML] })).toBe(true);
 	expect(usesNativeHTML({ plugins: ['prettier-plugin-foo'] })).toBe(false);
 	expect(usesNativeHTML({ plugins: [new URL('file:///foo.mjs')] })).toBe(
@@ -89,7 +89,7 @@ test('preserves the parser error when formatted HTML is invalid', async () => {
 	let result: unknown;
 
 	try {
-		await checkFormattedHTML('<p></span></p>');
+		await checkFormattedHTML('<p></span></p>', { plugins: [] });
 	} catch (error: unknown) {
 		result = error;
 	}

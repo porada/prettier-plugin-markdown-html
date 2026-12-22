@@ -73,7 +73,7 @@ export namespace AST {
 	};
 
 	export type InlineLayout = {
-		container?: Node;
+		container: ParentNode;
 		paragraph: Node;
 	};
 
@@ -116,10 +116,7 @@ export namespace AST {
 }
 
 export namespace Regions {
-	export type BlockRegion = {
-		// Within the container’s children, the first and last indices mark the
-		// inclusive bounds of this run of sibling blocks.
-		firstIndex: number;
+	export type BlockRegion = RegionBase & {
 		// When an unclosed element or construct extends a run to the end of its
 		// container, this list identifies the outermost regions its own blocks
 		// would otherwise form, in source order.
@@ -132,7 +129,7 @@ export namespace Regions {
 		// When present, this is the first open element beyond the limit, and
 		// the region spans the container and its descendants.
 		overflow?: Element;
-	} & RegionBase;
+	};
 
 	export type ClosingTag = ClosingTagToken & Location;
 
@@ -141,8 +138,6 @@ export namespace Regions {
 		kind: 'closing-tag';
 		// Tag matching uses the lowercase name.
 		name: string;
-		// The source name keeps its original spelling.
-		sourceName: string;
 		start: number;
 	};
 
@@ -322,12 +317,9 @@ export namespace Regions {
 
 	export type Suppression = { kind: 'embedded-ignore' };
 
-	// An ignore directive protects sibling nodes. A `prettier-ignore` comment
-	// covers the next node, and a range covers the nodes within it.
-	export type Protection = {
-		kind: 'next' | 'range';
-		nodes: AST.Node[];
-	};
+	// The opening marker identifies an ignore range. For `prettier-ignore`, the
+	// ignored node identifies the protected subtree.
+	export type Protection = AST.Node;
 
 	export type Token = ClosingTag | OpaqueSource | OpeningTag;
 }

@@ -78,7 +78,7 @@ const SENTINEL_PATTERN = new RegExp(`[${SENTINEL_CHARACTERS.join('')}]`, 'gu');
  */
 export function createRoleSentinels(
 	decisions: LayoutDecisions,
-	excluded: ReadonlySet<string> = new Set()
+	excluded: ReadonlySet<string>
 ): RoleSentinels {
 	const { fragments, source } = decisions.document;
 	const used = new Set(source.match(SENTINEL_PATTERN));

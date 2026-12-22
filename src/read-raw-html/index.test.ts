@@ -194,15 +194,15 @@ test('records the source that ignore directives protect', async () => {
 	);
 	const [listItem] = document.root.containers[0]!.node.children;
 
-	expect(bold!.protection).toStrictEqual({
-		kind: 'next',
-		nodes: [bold!.block],
-	});
+	expect(bold!.protection).toBe(bold!.block);
+
+	const range = document.root.node.children.filter(
+		(node) => document.protections.get(node) === italic!.protection
+	);
+
+	expect(italic!.protection).toBe(range[0]);
 	expect(
-		italic!.protection!.nodes.map((node) => [
-			node.type,
-			node.position!.start.line,
-		])
+		range.map((node) => [node.type, node.position!.start.line])
 	).toStrictEqual([
 		['html', 4],
 		['paragraph', 5],
@@ -234,7 +234,7 @@ test('keeps a range marker ignored when a separate directive targets it', async 
 	);
 	const [, start, content, end] = document.fragments;
 
-	expect(start!.protection?.kind).toBe('range');
+	expect(start!.protection).toBe(start!.node);
 	expect(end!.protection).toBe(start!.protection);
 	expect(document.ignoredNodes).toStrictEqual(
 		new Set([start!.node, content!.node])
@@ -248,10 +248,7 @@ test('protects inline nodes after inline ignore directives', async () => {
 	const [comment, opening, closing] = document.fragments;
 
 	expect(comment!.protection).toBeUndefined();
-	expect(opening!.protection).toStrictEqual({
-		kind: 'next',
-		nodes: [opening!.node],
-	});
+	expect(opening!.protection).toBe(opening!.node);
 	expect(closing!.protection).toBeUndefined();
 });
 
