@@ -465,6 +465,24 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 		expect(output).toBe(expectedOutput);
 	});
 
+	test('formats HTML around a footnote containing a block quote', async () => {
+		const input =
+			"<div   class='foo'>\n\n[^note]:\n    > <p   class='bar'>baz</p>\n\n</div>\n";
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(
+			`<div class="foo">\n\n[^note]: > <p   class='bar'>baz</p>\n\n</div>\n`
+		);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
 	test('leaves raw HTML in footnote definitions to Prettier', async () => {
 		const input = '<div></div>\n\n[^foo]: bar <b   >baz</b>\n';
 
@@ -6653,6 +6671,346 @@ describe('Reading Tags', () => {
 });
 
 describe('Stability', () => {
+	test('trims trailing whitespace after a final comment without a notice', async () => {
+		const { notices, output } = await formatWithNotices(
+			'<!-- Comment -->\u00A0\n',
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe('<!-- Comment -->\n');
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test.each([
+		{ name: 'U+000B', space: '\u000B' },
+		{ name: 'U+00A0', space: '\u00A0' },
+		{ name: 'U+3000', space: '\u3000' },
+		{ name: 'U+FEFF', space: '\uFEFF' },
+	])(
+		'leaves the final HTML block to Prettier when it trims $name',
+		async ({ space }) => {
+			const input = `<video src="foo.mp4">\n</video>${space}\n`;
+			const plain = await format(input, {
+				parser: 'markdown',
+				tabWidth: 4,
+			});
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(plain);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test.each([
+		{
+			context: 'a task item',
+			end: '</div>',
+			nextStart: '<div>\n\n- [x] Write the docs\n\n</div>',
+			start: '<div>\n\n- [x] Write the docs\n  </div>',
+		},
+		{
+			context: 'a paragraph',
+			end: '</div>',
+			nextStart: '<div>\n\nCopyright <year>\n</div>',
+			start: '<div>\n\nCopyright <year>\n    </div>',
+		},
+		{
+			context: 'a paragraph just before a block',
+			end: '</div>',
+			nextStart: '<div>\n\nfoo\n</div>\n<p>bar</p>',
+			start: '<div>\n\nfoo\n    </div>\n<p>bar</p>',
+		},
+		{
+			context: 'a setext heading',
+			end: '</div>',
+			nextStart: '<div>\n\nfoo\n</div>\n===',
+			start: '<div>\n\nfoo\n    </div>\n===',
+		},
+		{
+			context: 'a link title',
+			end: '</div>',
+			nextStart: '<div>\n\n[foo](bar "baz\n</div>\n")',
+			start: '<div>\n\n[foo](bar "baz\n    </div>")',
+		},
+		{
+			context: 'a link title before SVG',
+			end: '</div>',
+			nextStart: '<div>\n\n[foo](bar "baz\n</div>") <svg></svg>',
+			start: '<div>\n\n[foo](bar "baz\n    </div>") <svg></svg>',
+		},
+		{
+			context: 'a title before an ignore range',
+			end: '</div>',
+			nextStart:
+				'<div>\n\n[foo](bar "baz\n</div>")\n<!-- prettier-ignore-start -->\n<p   >qux</p>\n\n<!-- prettier-ignore-end -->',
+			start: '<div>\n\n[foo](bar "baz\n    </div>")\n<!-- prettier-ignore-start -->\n<p   >qux</p>\n\n<!-- prettier-ignore-end -->',
+		},
+		{
+			context: 'a code span after SVG',
+			end: '</div>',
+			nextStart: '<div>\n\nfoo\n<hr> <svg></svg> `</div>`',
+			start: '<div>\n\nfoo\n    <hr> <svg></svg> `</div>`',
+		},
+		{
+			context: 'an inline element',
+			end: '</div>',
+			nextStart: '<div>\n\nfoo <svg></svg> <div>bar\n</div>',
+			start: '<div>\n\nfoo <svg></svg> <div>bar\n    </div>',
+		},
+		{
+			context: 'a nested task item',
+			end: '</details>',
+			nextStart:
+				'<details>\n\n<div></i>\n\n- [x] Write the docs\n\n</details>\n\n</div>',
+			start: '<details>\n\n<div></i>\n\n- [x] Write the docs\n  </details>\n\n</div>',
+		},
+	])(
+		'rejects enclosing HTML when a closing tag leaves $context',
+		async ({ end, nextStart, start }) => {
+			const input = `${start}
+
+<p align="center">
+<a href="https://example.com">Read more</a>
+</p>
+
+${end}
+
+<p   class='foo'>bar</p>
+`;
+			const plain = await format(input, {
+				parser: 'markdown',
+				tabWidth: 4,
+			});
+			const expected = plain.replace(
+				"<p   class='foo'>",
+				'<p class="foo">'
+			);
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expected);
+			expect(notices).toHaveLength(1);
+
+			// Prettier moved the closing tag, so the next pass can format the
+			// paragraph outside the rejected element.
+			const next = await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
+			expect(next.output).toBe(`${nextStart}
+
+<p align="center">
+    <a href="https://example.com">Read more</a>
+</p>
+
+${end}
+
+<p class="foo">bar</p>
+`);
+		}
+	);
+
+	test.each([
+		{
+			container: 'block quote',
+			nextLine: '>     <em>qux</em>',
+			source: '> <div>\n>\n> [foo](bar "baz\n>     <!-- Comment -->")\n>\n> <p>\n> <em>qux</em>\n> </p>\n>\n> </div>',
+		},
+		{
+			container: 'list item',
+			nextLine: '      <em>quux</em>',
+			source: '- <div>\n\n  [foo](bar "baz\n      - qux")\n\n  <p>\n  <em>quux</em>\n  </p>\n\n  </div>',
+		},
+	])(
+		'rejects enclosing HTML when Prettier splits a $container in a link title',
+		async ({ nextLine, source }) => {
+			const input = `${source}\n\n<p   class='foo'>bar</p>\n`;
+			const plain = await format(input, {
+				parser: 'markdown',
+				tabWidth: 4,
+			});
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(
+				plain.replace("<p   class='foo'>", '<p class="foo">')
+			);
+			expect(notices).toHaveLength(1);
+
+			// The separate containers let the next pass format the paragraph.
+			const next = await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
+			expect(next.output).toContain(`\n${nextLine}\n`);
+		}
+	);
+
+	test('formats enclosing HTML when an inline element moves intact into a block', async () => {
+		const input =
+			"<div   class='foo'>\n\nfoo\n    <section>bar<br /></section>\n\n</div>\n";
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(
+			'<div class="foo">\n\nfoo\n<section>bar<br /></section>\n\n</div>\n'
+		);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('formats enclosing HTML around an indented rejected list', async () => {
+		const list = '  <ul>\n  <li>bar\n\nbaz\n\n  </ul>';
+
+		const { notices, output } = await formatWithNotices(
+			`<div   class='foo'>\n\n${list}\n\n</div>\n`,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(`<div class="foo">\n\n${list}\n\n</div>\n`);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('formats enclosing HTML around a protected pair in separate blocks', async () => {
+		const range =
+			'<!-- prettier-ignore-start -->\n\n<section>\n\nfoo\n\n</section>\n\n<!-- prettier-ignore-end -->';
+
+		const { notices, output } = await formatWithNotices(
+			`<div   class='foo'>\n\n${range}\n\n</div>\n`,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(`<div class="foo">\n\n${range}\n\n</div>\n`);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('rejects enclosing HTML when a tag leaves an item over the element limit', async () => {
+		const input = `<div   class='foo'>
+
+- [x] Write the docs
+  </div>${'<ul>'.repeat(100)}
+
+${'</ul>'.repeat(100)}
+
+<p>
+<em>bar</em>
+</p>
+
+</div>
+
+<p   class='baz'>qux</p>
+`;
+		const plain = await format(input, { parser: 'markdown', tabWidth: 4 });
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(
+			plain.replace("<p   class='baz'>", '<p class="baz">')
+		);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('rejects enclosing HTML when an opening tag leaves a paragraph', async () => {
+		const input =
+			'<section>\n\nfoo <br>\n    <div>\n\n<p>\n<em>bar</em>\n</p>\n\n</div>\n\n</section>\n';
+		const plain = await format(input, { parser: 'markdown', tabWidth: 4 });
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(plain);
+		expect(notices).toHaveLength(1);
+
+		// The opening tag now starts a block that encloses the paragraph.
+		const next = await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
+		expect(next.output).toBe(`<section>
+
+foo <br />
+<div>
+
+<p>
+            <em>bar</em>
+        </p>
+
+</div>
+
+</section>
+`);
+	});
+
+	test('rejects enclosing HTML when a new tag takes an existing closing tag', async () => {
+		const input =
+			'<div>\n\n<section>\n\n[foo](bar "baz\n    <section>")\n</section>\n\n<p>\n<em>qux</em>\n</p>\n\n</section>\n\n</div>\n';
+		const plain = await format(input, { parser: 'markdown', tabWidth: 4 });
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(plain);
+		expect(notices).toHaveLength(1);
+
+		// The first section now extends around the paragraph.
+		const next = await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
+		expect(next.output).toContain(
+			'\n<p>\n            <em>qux</em>\n        </p>\n'
+		);
+	});
+
+	test('formats independent HTML around a moved tag with no enclosing region', async () => {
+		const input = `<p   class='foo'>bar</p>
+
+- [x] Write the docs
+  <div>
+
+<p align="center">
+<a href="https://example.com">Read more</a>
+</p>
+
+</div>
+
+<p   class='baz'>qux</p>
+`;
+		const { output } = await formatWithNotices(input, SPEC_EXAMPLE_OPTIONS);
+		const next = await formatWithNotices(output, SPEC_EXAMPLE_OPTIONS);
+
+		for (const text of [output, next.output]) {
+			expect(text).toContain('<p class="foo">bar</p>\n\n- [x]');
+			expect(text).toContain('</div>\n\n<p class="baz">qux</p>\n');
+		}
+	});
+
 	const twoDigitItems = Array.from(
 		{ length: 90 },
 		(_, index) => `${index + 10}. foo\n`

@@ -4,13 +4,19 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 
 ## Accepted Limitations
 
+### Changes in Tag Pairing
+
+When Prettier moves a rejected tag or exposes a new tag in an HTML block, the plugin can leave the enclosing region to plain Prettier. [Without an accepted enclosing region](../SPEC.md#rejected-regions-on-later-passes), the current tag pairs don’t identify which later regions the change will affect. Falling back for the whole document would also skip unrelated HTML.
+
 ### Depth Notice
 
 Beyond the [Markdown depth limit](../SPEC.md#limits), the plugin leaves all HTML to plain Prettier and checks individual fragments for the depth notice. It skips region detection, so an unprotected fragment can trigger the notice even when its region contains an embedded `prettier-ignore` comment.
 
 ### Void Closing Tags
 
-The plugin treats a [closing tag for a void element](../SPEC.md#tag-matching) as unpaired and leaves the [rejected region](../SPEC.md#rejected-regions) to plain Prettier. These tags are rare in real documents, and authors can remove the stray closing tag or write `<br>` for a line break. Correcting them in place would require a second pass over the document’s regions and special handling for ignore directives, `svg` and `math` elements, nodes left empty, standalone tags, and both nesting limits.
+In Prettier’s HTML parser, a [void element](../SPEC.md#tag-matching) ends at its opening tag. A closing tag such as `</br>` therefore has no matching opener, so the plugin leaves the [rejected region](../SPEC.md#rejected-regions) to plain Prettier. Authors can remove the stray tag or use `<br>` for a line break.
+
+Repairing a stray tag can change region boundaries or leave a node empty. The plugin would have to check the regions again, accounting for ignore directives, foreign content (`svg` and `math`), standalone tags, and both nesting limits.
 
 ## Formatting Contract
 

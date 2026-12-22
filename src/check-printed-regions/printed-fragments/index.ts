@@ -4,6 +4,7 @@ import type {
 } from '../../decide-regions/index.ts';
 import type { HTMLLocation } from '../../read-raw-html/index.ts';
 import type { AST, Regions } from '../../types/index.d.ts';
+import { isVoidTag } from '../../html-tags/index.ts';
 import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';
 import { walkMarkdown } from '../../markdown-depth/index.ts';
 import {
@@ -18,6 +19,7 @@ import {
 	locateOffset,
 	walkHTML,
 } from '../../read-raw-html/index.ts';
+import scanRawHTML from '../../scan-raw-html/index.ts';
 import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
 
 type InlineHTML = {
@@ -464,8 +466,9 @@ function isInLiteralText(
 }
 
 /**
- * Finds accepted regions where a fragment fails to keep its text, container, or
- * boundaries as a single HTML block in the trial print.
+ * Finds accepted regions whose HTML blocks change in the trial print. Includes
+ * enclosing regions where moved or newly exposed tags can change which tags
+ * pair on the next pass.
  */
 export function findChangedBlocks(
 	decisions: LayoutDecisions,
@@ -474,22 +477,109 @@ export function findChangedBlocks(
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
 	const absorbedAfter = new Map<AST.Node, number>();
 	const changes = new Map<Regions.Region, AST.Point>();
+	// Distinct block quotes or list items can have the same container type.
+	const containers = new Map<Regions.Region, Regions.Container>();
+	let nextBlock = 0;
+	const protectedBlocks: string[] = [];
 
-	for (const fragment of decisions.checkedFragments) {
+	for (const fragment of decisions.document.fragments) {
 		if (!fragment.isBlock) {
 			continue;
 		}
 
+		// Protected blocks keep their source text and have no markers.
+		if (fragment.protection) {
+			protectedBlocks.push(fragment.node.value);
+			continue;
+		}
+
 		const region = decisions.owners.get(fragment)!;
+		const rejected = decisions.rejectedRegions.has(region);
+
+		if (rejected && !region.parent) {
+			continue;
+		}
+
 		const offset = offsets.get(fragment.node);
 
 		if (offset === undefined) {
-			if (!changes.has(region)) {
+			if (!rejected && !changes.has(region)) {
 				changes.set(
 					region,
 					locateFragment(decisions, fragment, region)
 				);
 			}
+			continue;
+		}
+
+		const index = blocks.findIndex(
+			({ node }) =>
+				node.position!.start.offset! <= offset &&
+				offset < node.position!.end.offset!
+		);
+		const first = blocks[index];
+
+		// Prettier can expose a tag in Markdown text, even beside an inline tag
+		// that already has a marker. Check intervening blocks while their
+		// container is still open.
+		let protectedIndex = 0;
+		const exposed =
+			index > nextBlock &&
+			(region.parent !== undefined || fragment !== region.fragments[0]) &&
+			blocks.slice(nextBlock, index).some(({ container, node }) => {
+				// A new tag can merge with the start of an ignore range.
+				if (node.value === protectedBlocks[protectedIndex]) {
+					protectedIndex++;
+					return false;
+				}
+
+				return (
+					container.node.position!.end.offset! > offset &&
+					hasUnpairedTags(node.value)
+				);
+			});
+
+		// A tag before the first marker can pair with the enclosing element’s
+		// closing tag, even if all tags in the merged block pair up.
+		let moved = false;
+
+		if (rejected && first && index >= nextBlock) {
+			const prefix = text.slice(
+				first.node.position!.start.offset,
+				offset
+			);
+			moved =
+				(/[^\t ]/.test(prefix) ||
+					!sameContainers(fragment.container, first.container)) &&
+				(hasUnpairedTags(prefix) || hasUnpairedTags(first.node.value));
+		}
+
+		if (first) {
+			nextBlock = index + 1;
+			protectedBlocks.length = 0;
+		}
+
+		if (exposed || moved) {
+			// Reject the outermost region to avoid a retry for each parent.
+			let outermost = region;
+
+			while (outermost.parent) {
+				outermost = outermost.parent;
+			}
+
+			if (
+				!decisions.rejectedRegions.has(outermost) &&
+				!changes.has(outermost)
+			) {
+				changes.set(
+					outermost,
+					locateFragment(decisions, fragment, outermost)
+				);
+			}
+			continue;
+		}
+
+		if (rejected) {
 			continue;
 		}
 
@@ -509,12 +599,6 @@ export function findChangedBlocks(
 					? /* v8 ignore next -- @preserve */ text.length
 					: lineEnd;
 		}
-
-		const first = blocks.find(
-			({ node }) =>
-				node.position!.start.offset! <= offset &&
-				offset < node.position!.end.offset!
-		);
 
 		// The fragment’s own role becomes visible on the next trial, after the
 		// block that absorbed it falls back.
@@ -544,9 +628,12 @@ export function findChangedBlocks(
 			continue;
 		}
 
+		const previous = containers.get(region);
+
 		if (
 			!first ||
 			first !== last ||
+			(previous !== undefined && previous !== first.container) ||
 			extendsPastFragment ||
 			!matchesBlock(
 				first,
@@ -556,10 +643,30 @@ export function findChangedBlocks(
 			)
 		) {
 			changes.set(region, locateFragment(decisions, fragment, region));
+		} else {
+			containers.set(region, first.container);
 		}
 	}
 
 	return describeChanges(changes);
+}
+
+/**
+ * Checks whether tags in a printed block might pair with tags outside it.
+ */
+function hasUnpairedTags(html: string): boolean {
+	const open: string[] = [];
+	const { state, tokens } = scanRawHTML(html);
+
+	for (const token of tokens) {
+		if (token.kind === 'opening-tag' && !isVoidTag(token.name)) {
+			open.push(token.name);
+		} else if (token.kind === 'closing-tag' && open.pop() !== token.name) {
+			return true;
+		}
+	}
+
+	return state !== undefined || open.length > 0;
 }
 
 /**

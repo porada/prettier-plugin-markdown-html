@@ -130,9 +130,20 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	let lastUnfinishedOffset = -1;
 
 	for (const fragment of region.fragments) {
+		// Prettier trims the last root block. Losing whitespace that HTML
+		// treats as text can change the next pass’s layout.
+		const { container, node } = fragment;
+
 		if (
-			fragment.block?.type === 'tableCell' &&
-			fragment.node.value.includes(String.raw`\|`)
+			(fragment.isBlock &&
+				container.kind === 'root' &&
+				container.node.children.at(-1) === node &&
+				/[^\t\n\f\r ]/u.test(
+					node.value.slice(node.value.trimEnd().length)
+				) &&
+				fragment.tokens.some(({ kind }) => kind !== 'opaque')) ||
+			(fragment.block?.type === 'tableCell' &&
+				node.value.includes(String.raw`\|`))
 		) {
 			problems.push({
 				kind: 'input',

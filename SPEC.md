@@ -761,7 +761,7 @@ For [ignore directives](#ignore-directives) and [notices](#notices), all affecte
 
 **Printed layout.** Prettier measures HTML as printed when wrapping prose and padding columns. Formatted blocks must keep their [boundaries and container](#block-html). [Inline tags](#line-breaks) in formatted paragraphs must stay inline after wrapping.
 
-<a id="rejected-regions-on-later-passes"></a>**Later passes.** The plugin may accept a previously rejected region when it reads the text plain Prettier supplied.
+<a id="rejected-regions-on-later-passes"></a>**Later passes.** The plugin may accept a previously rejected region when it reads the text plain Prettier supplied. Plain Prettier can move a rejected tag into another Markdown container or turn a rejected inline tag into a block. It can also expose a tag in a new HTML block, for example when it removes indentation from a setext heading or a link title. If no region enclosing the moved or exposed tag remains accepted, a change in which tags pair on the next pass may alter the layout of previously accepted HTML.
 
 **HTML interpretation.** Prettier and browsers can interpret tags differently. Defects in successful HTML formatting pass through. An [HTML formatter failure during layout](#errors) affects the whole Markdown container.
 
@@ -788,7 +788,7 @@ For each [supported region](#supported-shapes), accepted or rejected, the plugin
 
 ### Stability
 
-Accepted HTML in a supported shape reaches its final layout on the first pass. With the same Prettier version, options, and plugin configuration, later passes must reproduce that HTML exactly, even if they reject it. The plugin may [accept a previously rejected region](#rejected-regions-on-later-passes).
+Accepted HTML in a supported shape reaches its final layout on the first pass. With the same Prettier version, options, and plugin configuration, later passes must reproduce that HTML exactly, even if they reject it. This guarantee is subject to the [limits on later passes](#rejected-regions-on-later-passes).
 
 ### Output
 

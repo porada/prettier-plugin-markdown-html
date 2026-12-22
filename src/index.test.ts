@@ -1317,6 +1317,72 @@ test.each([
 	}
 );
 
+test.each([
+	{
+		context: 'inside a single-quoted attribute on a long tag',
+		input: `<span   title='Say "hi"  now' data-long-attribute-name="some long value that wraps" class="a b c">\n**foo**\n</span>\n`,
+		output: `<span title='Say "hi"  now' data-long-attribute-name="some long value that wraps" class="a b c">\n  **foo**\n</span>\n`,
+	},
+	{
+		context: 'around an escaped pipe outside a table',
+		input: 'Press <kbd   class="key" title="Pipe \\|">\\|</kbd> to split the cell.\n',
+		output: 'Press <kbd class="key" title="Pipe \\|">\\|</kbd> to split the cell.\n',
+	},
+	{
+		context: 'around a literal checkbox outside a task item',
+		input: "Press <kbd\n  class='key'>[x]</kbd> to close the tab.\n",
+		output: 'Press <kbd class="key">[x]</kbd> to close the tab.\n',
+	},
+	{
+		context: 'before an ignored table in a numbered item',
+		input: "1. See the <a  href='docs'>guide</a>.\n\n   <!-- prettier-ignore -->\n   | foo | bar |\n   | --- | --- |\n",
+		output: '1. See the <a href="docs">guide</a>.\n\n   <!-- prettier-ignore -->\n   | foo | bar |\n   | --- | --- |\n',
+	},
+	{
+		context: 'before a closing tag on its own line',
+		input: '<p>\n\n**Bold**\n\n<img   src="foo.png">\n</p>\n',
+		output: '<p>\n\n**Bold**\n\n<img src="foo.png" />\n</p>\n',
+	},
+	{
+		context: 'around a script string resembling an end tag',
+		input: '<script>\nfoo("</script foo");\n</script>\n',
+		output: '<script>\n  foo("</script foo");\n</script>\n',
+	},
+])('formats HTML $context', async ({ input, output: expectedOutput }) => {
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test('rejects an element immediately before an ignore range', async () => {
+	const input = '<hr   ><!-- prettier-ignore-start -->\n';
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(input);
+	await expect(formatWithNotices(output, options)).resolves.toMatchObject({
+		output,
+	});
+	expect(notices).toHaveLength(1);
+});
+
+test('keeps a comment between paragraphs in a task item at the list indent', async () => {
+	const input = '- [ ] Copyright <year>\n\n    <!-- Comment -->\n\n    bar\n';
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(
+		'- [ ] Copyright <year>\n\n  <!-- Comment -->\n\n  bar\n'
+	);
+	await expect(formatWithNotices(output, options)).resolves.toMatchObject({
+		output,
+	});
+	expect(notices).toHaveLength(1);
+});
+
 test('rejects only the nested HTML block that would continue into its neighbor', async () => {
 	const input =
 		'<div>\n\n<!-- foo --><p   >bar</p>\n<p   >baz</p>\n\n</div>\n';
