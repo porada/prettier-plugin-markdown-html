@@ -1457,6 +1457,54 @@ describe('Inline HTML', () => {
 		expect(notices).toHaveLength(1);
 	});
 
+	test.each([
+		{ location: 'text', tag: "<kbd\n  title='Toggle'>[x]</kbd>" },
+		{ location: 'an attribute', tag: "<kbd\n  title='[X]'>foo</kbd>" },
+	])(
+		'keeps tasks unchecked despite a second marker in $location',
+		async ({ tag }) => {
+			const input = `- [ ] Press ${tag} to close\n`;
+			const plain = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(plain);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test('keeps a checked marker on the first line when wrapping prose', async () => {
+		const input = `- [ ] ${'a'.repeat(46)} bbbbbbbb <b id=a>k</b> [x] foo\n`;
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			proseWrap: 'always' as const,
+		};
+		const plain = await format(input, { ...options, plugins: [] });
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(plain);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('joins split tags in unchecked items without a checked marker', async () => {
+		const input = "- [ ] Press <kbd\n  title='Toggle'>foo</kbd> to close\n";
+		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+
+		expect(output).toBe(
+			'- [ ] Press <kbd title="Toggle">foo</kbd> to close\n'
+		);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
+
 	test('lays out inline tags after task list checkboxes', async () => {
 		const input =
 			'- [ ] foo<span   title="bar" data-description="baz" data-label="qux" data-value="qu">corge</span>\n';
@@ -4333,101 +4381,139 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 		...[
 			{
 				input: `<div><!-- prettier-ignore -->${LATER_HTML}`,
+				position: '1:1',
 				shape: 'HTML after an ignored unclosed `div`',
 			},
 			{
 				input: '<div>\n\n<section><!-- prettier-ignore -->\n\nPlain prose.\n',
+				position: '1:1',
 				shape: 'an unclosed `div` around an ignored `section`',
 			},
 			{
 				input: `<div   class="corge">\n\n<section   class="grault"><!-- prettier-ignore -->${LATER_HTML}`,
+				position: '1:1',
 				shape: 'HTML after a `div` and an ignored `section`',
 			},
 			{
 				input: `<div><!-- prettier-ignore -->\n\n<section>${LATER_HTML}`,
+				position: '1:1',
 				shape: 'HTML after an ignored `div` and a `section`',
 			},
 			{
 				input: `<div><!-- prettier-ignore --></div><!-- open${LATER_HTML}`,
+				position: '1:1',
 				shape: 'HTML after an unfinished comment',
 			},
 			{
 				formats: { '<i   class="qux">': '<i class="qux">' },
 				input: '> <div><!-- prettier-ignore -->\n>\n> foo <b   class="bar">baz</b>.\n\nAfter <i   class="qux">quux</i>.\n',
+				position: '1:3',
 				shape: 'an ignored unclosed `div` in a block quote',
 			},
 			{
 				formats: { '<i   class="qux">': '<i class="qux">' },
 				input: '- <div><!-- prettier-ignore -->\n\n  foo <b   class="bar">baz</b>.\n\nAfter <i   class="qux">quux</i>.\n',
+				position: '1:3',
 				shape: 'an ignored unclosed `div` in a list item',
 			},
 			{
 				input: '<div>\n\nPlain prose.\n',
+				position: '1:1',
 				shape: 'prose after an unclosed `div`',
 			},
 			{
 				input: '<div>\n\n<p   class="foo"><!-- prettier-ignore -->bar</p>\n',
+				position: '1:1',
 				shape: 'ignored HTML after an unclosed `div`',
 			},
 			{
 				input: `<!-- prettier-ignore -->\n<div>${LATER_HTML}`,
+				position: '2:1',
 				shape: 'HTML after a directive-protected `div`',
 			},
 			{
 				input: `<div>\n\n<span><!-- prettier-ignore --></span>${LATER_HTML}`,
+				position: '1:1',
 				shape: 'HTML after a `div` and an ignored `span`',
 			},
 			{
 				input: `Para <!-- prettier-ignore --> with <pre>${LATER_HTML}`,
+				position: '1:36',
 				shape: 'HTML after an ignored paragraph opening `pre`',
 			},
-			{ input: 'Para with <pre>\n', shape: 'a paragraph opening `pre`' },
+			{
+				input: 'Para with <pre>\n',
+				position: '1:11',
+				shape: 'a paragraph opening `pre`',
+			},
 			{
 				input: 'Para with <pre>foo</pre> and <b   class="bar">baz</b>.\n',
+				position: '1:11',
 				shape: 'a paragraph with a closed `pre`',
 			},
 			{
 				input: '<div   >\n\n<!-- prettier-ignore -->\n<p   >foo\n',
+				position: '1:1',
 				shape: 'a directive-protected `p` after a `div`',
 			},
 			{
 				input: '<span><!-- prettier-ignore -->\n\nPara with <pre>\n\n</span>\n',
+				position: '3:11',
 				shape: 'a paragraph opening `pre` in an ignored `span`',
 			},
 			{
 				input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="foo">bar</b>.\n',
+				position: '1:1',
 				shape: 'HTML after an ignored `div` holding `pre`',
 			},
 			{
 				input: '<div>\n\nPara <!-- prettier-ignore --> with <pre>\n\n</div>\n',
+				position: '3:36',
 				shape: 'an ignored paragraph opening `pre` in a `div`',
 			},
 			{
 				input: '<!-- prettier-ignore-start -->\n<div>\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
+				position: '2:1',
 				shape: 'a range that ends inside an unclosed `div`',
 			},
 			{
 				input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
+				position: '1:9',
 				shape: 'HTML after a setext heading opening `pre`',
 			},
 			{
 				input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
+				position: '1:34',
 				shape: 'HTML after an ignored setext heading',
 			},
 			{
 				input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="foo">bar</p>\n',
+				position: '1:1',
 				shape: 'HTML in a block that an unfinished comment reaches',
 			},
 			{
 				input: '<div><!-- prettier-ignore -->\n\n<svg>\n',
+				position: '1:1',
 				shape: 'an unclosed `svg` after an ignored `div`',
 			},
-			{
-				formats: { '<ul>\n<li>': '<ul>\n    <li>' },
-				input: '<ul>\n<li>\n\n> <!-- prettier-ignore -->\n> <li   >foo</li>\n>\n> <div   >bar</div>\n\n</li>\n</ul>\n',
-				shape: 'HTML after a directive in a block quote that fails layout',
-			},
-		].map((row) => ({ ...row, notice: 'one notice', noticeCount: 1 })),
+		].map((row) => ({
+			...row,
+			notice: 'one notice',
+			expectedNotices: [
+				[
+					`[prettier-plugin-markdown-html] Skipped HTML formatting (${row.position}). The plugin can’t format this markup in its Markdown context`,
+				],
+			],
+		})),
+		{
+			formats: { '<ul>\n<li>': '<ul>\n    <li>' },
+			input: '<ul>\n<li>\n\n> <!-- prettier-ignore -->\n> <li   >foo</li>\n>\n> <div   >bar</div>\n\n</li>\n</ul>\n',
+			shape: 'HTML after a directive in a block quote that fails layout',
+			notice: 'one notice',
+			expectedNotices: [
+				[expect.stringContaining('Prettier couldn’t format the HTML')],
+			],
+		},
 		...[
 			{
 				input: 'Para <!-- prettier-ignore --> with <pre>\n',
@@ -4543,10 +4629,10 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 				input: '<ul>\n<li>\n\n> <!-- prettier-ignore -->\n> <li   >foo</li>\n\n</li>\n</ul>\n',
 				shape: 'a directive in a block quote that fails layout',
 			},
-		].map((row) => ({ ...row, notice: 'no notice', noticeCount: 0 })),
+		].map((row) => ({ ...row, notice: 'no notice', expectedNotices: [] })),
 	])(
 		'gives $notice for $shape',
-		async ({ formats = {}, input, noticeCount }) => {
+		async ({ expectedNotices, formats = {}, input }) => {
 			let expectedOutput = await format(input, {
 				...SPEC_EXAMPLE_OPTIONS,
 				plugins: [],
@@ -4565,7 +4651,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 				output
 			);
-			expect(notices).toHaveLength(noticeCount);
+			expect(notices).toStrictEqual(expectedNotices);
 		}
 	);
 

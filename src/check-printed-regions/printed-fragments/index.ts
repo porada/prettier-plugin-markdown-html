@@ -231,13 +231,20 @@ export function findChangedRoles(
 			changes.set(region, locateFragment(decisions, fragment, region));
 		} else if (
 			fragment.block?.type === 'paragraph' &&
-			(changesParagraph(
-				inline,
-				text,
-				paragraphStarts.get(fragment.block),
-				offsets.get(fragment.block),
-				paragraphs
-			) ||
+			((!paragraphs.has(inline.block) &&
+				isTaskParagraph(fragment.container.node, fragment.block) &&
+				!(fragment.container.node as { checked?: boolean }).checked &&
+				hasCheckedMarker(
+					decisions.document.source,
+					fragment.container.node
+				) !== hasCheckedMarker(text, inline.container.node)) ||
+				changesParagraph(
+					inline,
+					text,
+					paragraphStarts.get(fragment.block),
+					offsets.get(fragment.block),
+					paragraphs
+				) ||
 				countHardBreaks(inline.block, hardBreaks) >
 					countHardBreaks(fragment.block, hardBreaks))
 		) {
@@ -270,6 +277,16 @@ function changesParagraph(
 		/[^\t ]/.test(text.slice(printedEnd, end)) ||
 		hasUnsafeParagraphLine(text, inline, paragraphs)
 	);
+}
+
+/**
+ * Checks the first line for `[x]` or `[X]`. Even inside a tag, either marker
+ * can make GFM render an unchecked task as checked.
+ */
+function hasCheckedMarker(text: string, item: AST.Node): boolean {
+	const { end, start } = item.position!;
+
+	return /^[^\n]*\[x\]/i.test(text.slice(start.offset, end.offset));
 }
 
 /**

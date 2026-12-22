@@ -42,14 +42,14 @@ async function measure(
 		expect(result).toStrictEqual(expectedResult);
 	}
 
-	const [notice] = result.notices;
+	const notices = new Set(result.notices.map(([message]) => message));
 
-	if (notice) {
+	if (notices.size > 0) {
 		// Avoid printing or recording the expected warning on every iteration.
 		const { warn } = console;
 
 		console.warn = (...args: unknown[]) => {
-			if (args.length !== 1 || args[0] !== notice[0]) {
+			if (args.length !== 1 || !notices.has(args[0])) {
 				warn(...args);
 			}
 		};
@@ -114,11 +114,33 @@ test.for([
 	}
 );
 
+test('formats inline tags between rejected images', async ({ bench }) => {
+	const input =
+		"<img\n  src='foo'>\n\nfoo <b   title='bar'>baz</b>\n\n".repeat(20);
+	const options = { ...FORMAT_OPTIONS, plugins: [current] };
+	const result = await formatWithNotices(input, options);
+	const plain = await format(input, FORMAT_OPTIONS);
+
+	// The plugin summarizes all notices after the first five.
+	expect(result.notices).toHaveLength(6);
+	expect(result.output).toBe(
+		plain.replaceAll("<b   title='bar'>", '<b title="bar">')
+	);
+
+	await measure(bench, input, options, result);
+});
+
 /* oxlint-disable-next-line vitest/consistent-each-for */
 test.for([
 	{
 		name: 'a mix of Markdown and HTML',
 		input: TEST_MARKDOWN_MIXED,
+	},
+	{
+		name: 'several tags in unchecked task items',
+		input: "- [ ] Read <b  title='foo'>one</b> and <i  title='bar'>two</i> before <kbd  title='baz'>Enter</kbd>.\n".repeat(
+			12
+		),
 	},
 	{
 		name: 'independent HTML blocks',
@@ -137,7 +159,7 @@ test.for([
 	const options = { ...FORMAT_OPTIONS, plugins: [current], proseWrap };
 	const result = await formatWithNotices(input, options);
 
-	// Plain Prettier leaves at least one single-quoted attribute in each region.
+	// Plain Prettier keeps at least one attribute per region in single quotes.
 	const attributes = input.match(/[\w-]+='[^']+'/g);
 
 	expect(result.notices).toStrictEqual([]);

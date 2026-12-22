@@ -65,10 +65,6 @@ function nestInBlockQuotes(depth: number): string {
 	return `${'> '.repeat(depth - 3)}foo\n`;
 }
 
-// Use unformatted tags to tell whether rejection reaches the later HTML.
-const LATER_HTML =
-	'\n\nfoo <b   class="bar">baz</b>.\n\n<p   class=\'qux\'>quux</p>\n';
-
 // These characters can mark fragments in the trial print.
 const MARKER_CHARACTERS = [
 	...Array.from({ length: 31 }, (_, index) =>
@@ -1780,136 +1776,75 @@ test.each([
 
 test.each([
 	{
-		input: `<div><!-- prettier-ignore -->${LATER_HTML}`,
-		position: '1:1',
-		shape: 'HTML after an ignored unclosed `div`',
+		context: 'two scripts in one HTML block',
+		input: '<div>\n<script  >foo()</script>\n<script  >bar()</script>\n</div>\n',
+		output: '<div>\n    <script>\n        foo();\n    </script>\n    <script>\n        bar();\n    </script>\n</div>\n',
 	},
 	{
-		input: '<div>\n\n<section><!-- prettier-ignore -->\n\nPlain prose.\n',
-		position: '1:1',
-		shape: 'an unclosed `div` around an ignored `section`',
+		context: 'an image alone in a heading',
+		input: '# <img  />\n',
+		output: '# <img />\n',
 	},
 	{
-		input: `<div   class="corge">\n\n<section   class="grault"><!-- prettier-ignore -->${LATER_HTML}`,
-		position: '1:1',
-		shape: 'HTML after a `div` and an ignored `section`',
+		context: 'a link across blocks',
+		input: '<a >\n\nfoo\n\n</a>\n',
+		output: '<a>\n\nfoo\n\n</a>\n',
 	},
 	{
-		input: `<div><!-- prettier-ignore -->\n\n<section>${LATER_HTML}`,
-		position: '1:1',
-		shape: 'HTML after an ignored `div` and a `section`',
-	},
-	{
-		input: `<div><!-- prettier-ignore --></div><!-- open${LATER_HTML}`,
-		position: '1:1',
-		shape: 'HTML after an unfinished comment',
-	},
-	{
-		input: '> <div><!-- prettier-ignore -->\n>\n> foo <b   class="bar">baz</b>.\n\nAfter <i   class="qux">quux</i>.\n',
-		position: '1:3',
-		shape: 'an ignored unclosed `div` in a block quote',
-	},
-	{
-		input: '- <div><!-- prettier-ignore -->\n\n  foo <b   class="bar">baz</b>.\n\nAfter <i   class="qux">quux</i>.\n',
-		position: '1:3',
-		shape: 'an ignored unclosed `div` in a list item',
-	},
-	{
-		input: '<div>\n\nPlain prose.\n',
-		position: '1:1',
-		shape: 'prose after an unclosed `div`',
-	},
-	{
-		input: '<div>\n\n<p   class="foo"><!-- prettier-ignore -->bar</p>\n',
-		position: '1:1',
-		shape: 'ignored HTML after an unclosed `div`',
-	},
-	{
-		input: `<!-- prettier-ignore -->\n<div>${LATER_HTML}`,
-		position: '2:1',
-		shape: 'HTML after a directive-protected `div`',
-	},
-	{
-		input: `<div>\n\n<span><!-- prettier-ignore --></span>${LATER_HTML}`,
-		position: '1:1',
-		shape: 'HTML after a `div` and an ignored `span`',
-	},
-	{
-		input: `Para <!-- prettier-ignore --> with <pre>${LATER_HTML}`,
-		position: '1:36',
-		shape: 'HTML after an ignored paragraph opening `pre`',
-	},
-	{
-		input: 'Para with <pre>\n',
-		position: '1:11',
-		shape: 'a paragraph opening `pre`',
-	},
-	{
-		input: 'Para with <pre>foo</pre> and <b   class="bar">baz</b>.\n',
-		position: '1:11',
-		shape: 'a paragraph with a closed `pre`',
-	},
-	{
-		input: '<div   >\n\n<!-- prettier-ignore -->\n<p   >foo\n',
-		position: '1:1',
-		shape: 'a directive-protected `p` after a `div`',
-	},
-	{
-		input: '<span><!-- prettier-ignore -->\n\nPara with <pre>\n\n</span>\n',
-		position: '3:11',
-		shape: 'a paragraph opening `pre` in an ignored `span`',
-	},
-	{
-		input: '<div><!-- prettier-ignore -->\n\nPara with <pre>\n\n</div>\n\nAfter <b   class="foo">bar</b>.\n',
-		position: '1:1',
-		shape: 'HTML after an ignored `div` holding `pre`',
-	},
-	{
-		input: '<div>\n\nPara <!-- prettier-ignore --> with <pre>\n\n</div>\n',
-		position: '3:36',
-		shape: 'an ignored paragraph opening `pre` in a `div`',
-	},
-	{
-		input: '<!-- prettier-ignore-start -->\n<div>\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
-		position: '2:1',
-		shape: 'a range that ends inside an unclosed `div`',
-	},
-	{
-		input: 'Release <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
-		position: '1:9',
-		shape: 'HTML after a setext heading opening `pre`',
-	},
-	{
-		input: 'Release <!-- prettier-ignore --> <pre>notes</br>\n======================\n\nAfter <b   class="foo">bar</b>.\n',
-		position: '1:34',
-		shape: 'HTML after an ignored setext heading',
-	},
-	{
-		input: '<div><!-- prettier-ignore --></div><!-- incomplete\n\n<p   class="foo">bar</p>\n',
-		position: '1:1',
-		shape: 'HTML in a block that an unfinished comment reaches',
-	},
-	{
-		input: '<div><!-- prettier-ignore -->\n\n<svg>\n',
-		position: '1:1',
-		shape: 'an unclosed `svg` after an ignored `div`',
+		context: 'an empty inline element',
+		input: '<i  ></i>\n',
+		output: '<i></i>\n',
 	},
 ])(
-	'reports where the rejected region starts for $shape',
-	async ({ input, position }) => {
-		const { notices } = await formatWithNotices(input, {
+	'formats $context with prose wrapping enabled',
+	async ({ input, output: expectedOutput }) => {
+		const options: Options = {
 			parser: 'markdown',
 			plugins: [pluginMarkdownHTML],
+			proseWrap: 'always',
 			tabWidth: 4,
-		});
+		};
+		const output = await format(input, options);
 
-		expect(notices).toStrictEqual([
-			[
-				`[prettier-plugin-markdown-html] Skipped HTML formatting (${position}). The plugin can’t format this markup in its Markdown context`,
-			],
-		]);
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
 	}
 );
+
+test('formats a paragraph implicitly closed by a nested block', async () => {
+	const input = '<p   ><div  >foo</div>\n\n</p>\n';
+	const options: Options = {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+	};
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe('<p></p>\n<div>foo</div>\n\n</p>\n');
+	expect(notices).toHaveLength(1);
+	await expect(formatWithNotices(output, options)).resolves.toMatchObject({
+		output,
+	});
+});
+
+test('reports independent inline rejections and formats later prose', async () => {
+	const image = "<img\n  src='foo'>\n\n";
+	const input = `${image}${image}foo <i   >bar</i>\n`;
+	const options: Options = {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+		tabWidth: 4,
+	};
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(`${image}${image}foo <i>bar</i>\n`);
+	expect(notices).toHaveLength(2);
+	await expect(formatWithNotices(output, options)).resolves.toStrictEqual({
+		notices,
+		output,
+	});
+});
 
 test('leaves raw HTML in unrelated `mdast` parsers to plain Prettier', async () => {
 	const aliasPlugin: Plugin = {
@@ -3361,27 +3296,18 @@ test.each(['parser', 'printer'] as const)(
 	}
 );
 
-test.each(
-	(['parser', 'printer'] as const).flatMap((hook) => [
-		{
-			column: 55,
-			failingHTML: '<a></a>',
-			hook,
-			input: 'See <a  href="foo">first</a> and <a  href="bar">second</a>.\n',
-			occurrence: 2,
-			stage: 'formatting a repeated closing tag',
-		},
-	])
-)(
-	'reports a configured HTML $hook failure while $stage',
-	async ({ column, failingHTML, hook, input, occurrence }) => {
+test.each(['parser', 'printer'] as const)(
+	'reports an HTML %s failure while formatting a repeated closing tag',
+	async (hook) => {
+		const input =
+			'See <a  href="foo">first</a> and <a  href="bar">second</a>.\n';
 		const { html: parser } = pluginHTML.parsers;
 		const { html: printer } = pluginHTML.printers;
 		const error = new Error('Cannot format this HTML fragment');
 		let matchingCallCount = 0;
 
 		const failOnMatch = (text: string) => {
-			if (text === failingHTML && ++matchingCallCount === occurrence) {
+			if (text === '<a></a>' && ++matchingCallCount === 2) {
 				throw error;
 			}
 		};
@@ -3450,7 +3376,7 @@ test.each(
 		assert.instanceOf(result, Error);
 
 		expect(result.cause).toBe(error);
-		expect(result).toHaveProperty('loc.start', { column, line: 1 });
+		expect(result).toHaveProperty('loc.start', { column: 55, line: 1 });
 	}
 );
 

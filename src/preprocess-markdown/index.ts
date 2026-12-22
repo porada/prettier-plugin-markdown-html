@@ -189,6 +189,8 @@ async function layOutDocument(
 		}
 	}
 
+	const rejections: LayoutRejections = [];
+
 	for (const region of decisions.allRegions) {
 		if (region.kind !== 'inline' || decisions.rejectedRegions.has(region)) {
 			continue;
@@ -212,13 +214,29 @@ async function layOutDocument(
 		try {
 			await layOutInlineHTML(fragments, layout, options, formattedNodes);
 		} catch (error: unknown) {
-			return rejectLayout(error, container.node, decisions, region);
+			// Failures confined to individual inline regions can share a retry.
+			const failures = rejectLayout(
+				error,
+				container.node,
+				decisions,
+				region
+			);
+
+			if (!getLayoutNode(error)) {
+				return [...failures, ...rejections];
+			}
+
+			rejections.push(...failures);
 		}
 	}
 
 	// Without fragments, no role can change.
-	if (!print || decisions.document.fragments.length === 0) {
-		return [];
+	if (
+		rejections.length > 0 ||
+		!print ||
+		decisions.document.fragments.length === 0
+	) {
+		return rejections;
 	}
 	return checkPrintedRegions(
 		root,
