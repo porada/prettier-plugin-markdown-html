@@ -12,6 +12,10 @@ When Prettier moves a rejected tag or exposes a new tag in an HTML block, the pl
 
 Beyond the [Markdown depth limit](../SPEC.md#limits), the plugin leaves all HTML to plain Prettier and checks individual fragments for the depth notice. It skips region detection, so an unprotected fragment can trigger the notice even when its region contains an embedded `prettier-ignore` comment.
 
+### Option Definitions
+
+The plugin registers Prettier’s HTML and Markdown options for standalone formatting. When multiple plugins define the same option, Prettier uses the last plugin’s definition across languages unless Prettier core defines the option. Adding this plugin can therefore replace another plugin’s defaults or accepted values, even when formatting an HTML file.
+
 ### Void Closing Tags
 
 In Prettier’s HTML parser, a [void element](../SPEC.md#tag-matching) ends at its opening tag. A closing tag such as `</br>` therefore has no matching opener, so the plugin leaves the [rejected region](../SPEC.md#rejected-regions) to plain Prettier. Authors can remove the stray tag or use `<br>` for a line break.

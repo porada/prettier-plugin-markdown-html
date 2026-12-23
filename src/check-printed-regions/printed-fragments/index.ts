@@ -467,8 +467,8 @@ function isInLiteralText(
 
 /**
  * Finds accepted regions whose HTML blocks change in the trial print. Includes
- * enclosing regions where moved or newly exposed tags can change which tags
- * pair on the next pass.
+ * enclosing regions where moved or newly exposed tags can change tag pairing or
+ * whitespace on the next pass.
  */
 export function findChangedBlocks(
 	decisions: LayoutDecisions,
@@ -535,7 +535,7 @@ export function findChangedBlocks(
 
 				return (
 					container.node.position!.end.offset! > offset &&
-					hasUnpairedTags(node.value)
+					(hasUnpairedTags(node.value) || hasClosingTagBreak(region))
 				);
 			});
 
@@ -551,7 +551,9 @@ export function findChangedBlocks(
 			moved =
 				(/[^\t ]/.test(prefix) ||
 					!sameContainers(fragment.container, first.container)) &&
-				(hasUnpairedTags(prefix) || hasUnpairedTags(first.node.value));
+				(hasUnpairedTags(prefix) ||
+					hasUnpairedTags(first.node.value) ||
+					hasClosingTagBreak(region));
 		}
 
 		if (first) {
@@ -649,6 +651,30 @@ export function findChangedBlocks(
 	}
 
 	return describeChanges(changes);
+}
+
+/**
+ * Checks this region and its ancestors for closing tags split before `>`. A new
+ * HTML block can change the placeholder before those tags in the HTML skeleton.
+ * Prettier may then move the break to another tag on the next pass.
+ */
+function hasClosingTagBreak(region: Regions.Region): boolean {
+	for (
+		let current: Regions.Region | undefined = region;
+		current;
+		current = current.parent
+	) {
+		if (
+			current.fragments.some(
+				({ node, tokens }) =>
+					tokens[0]?.kind === 'closing-tag' &&
+					/<\/[^<>]*\n[\t ]*>/.test(node.value)
+			)
+		) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /**

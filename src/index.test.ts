@@ -542,7 +542,8 @@ test('respects `htmlWhitespaceSensitivity`', async () => {
 });
 
 test('respects `insertPragma`', async () => {
-	const input = '<div id = "foo" class = "bar">baz</div>\n';
+	const input =
+		'<div id = "foo" class = "bar">baz</div>\n\nfoo <b id = "qux">quux</b>\n';
 	const options = {
 		insertPragma: true,
 		parser: 'markdown' as const,
@@ -555,6 +556,8 @@ test('respects `insertPragma`', async () => {
 		"<!-- @format -->
 
 		<div id="foo" class="bar">baz</div>
+
+		foo <b id="qux">quux</b>
 		"
 	`);
 	await expect(format(output, options)).resolves.toBe(output);
@@ -614,8 +617,11 @@ test('respects `requirePragma`', async () => {
 	const input = `<!-- @format -->
 
 <div id = "foo" class = "bar">baz</div>
+
+foo <b id = "qux">quux</b>
 `;
-	const unformattedInput = '<div id = "foo" class = "bar">baz</div>\n';
+	const unformattedInput =
+		'<div id = "foo" class = "bar">baz</div>\n\nfoo <b id = "qux">quux</b>\n';
 	const options = {
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
@@ -628,6 +634,8 @@ test('respects `requirePragma`', async () => {
 		"<!-- @format -->
 
 		<div id="foo" class="bar">baz</div>
+
+		foo <b id="qux">quux</b>
 		"
 	`);
 	await expect(format(output, options)).resolves.toBe(output);

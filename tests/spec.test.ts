@@ -6858,6 +6858,113 @@ ${end}
 		}
 	);
 
+	test.each([
+		{
+			block: 'foo\n    <p>bar</p>',
+			context: 'with CSS whitespace rules',
+			end: '</div></a></div>',
+			options: { htmlWhitespaceSensitivity: 'css' },
+			start: "<div><a class='foo'><div>",
+		},
+		{
+			block: 'foo\n    <p>bar</p>',
+			context: 'with strict fragment whitespace rules',
+			end: '</section></div>',
+			options: {
+				htmlFragmentWhitespaceSensitivity: 'strict',
+				htmlWhitespaceSensitivity: 'ignore',
+			},
+			start: '<div><section>',
+		},
+		{
+			block: 'foo\n    <p>bar</p>',
+			context: 'with a `display` directive under `ignore`',
+			end: '</div></a></div>',
+			options: { htmlWhitespaceSensitivity: 'ignore' },
+			start: "<div><!-- display: inline --><a class='foo'><div>",
+		},
+		{
+			block: 'foo\n    <p>bar</p>\n<hr>',
+			context: 'after merging with the following block',
+			end: '</div></a></div>',
+			options: {},
+			start: "<div><a class='foo'><div>",
+		},
+		{
+			block: '- - foo\n\n  <p>bar</p>',
+			context: 'after leaving a nested list item',
+			end: '</div></a></div>',
+			options: {},
+			start: "<div><a class='foo'><div>",
+		},
+	] as const)(
+		'rejects enclosing HTML when a block shifts line breaks in closing tags $context',
+		async ({ block, end, options: overrides, start }) => {
+			const input = `${start}\n\n${block}\n\n${end}\n\n<aside id = 'baz'>qux</aside>\n`;
+			const options = { ...SPEC_EXAMPLE_OPTIONS, ...overrides };
+			const plain = await format(input, {
+				parser: 'markdown',
+				tabWidth: 4,
+			});
+			const { notices, output } = await formatWithNotices(input, options);
+
+			expect(output).toBe(plain.replace("id = 'baz'", 'id="baz"'));
+
+			// Only the accepted `<aside>` must keep its first-pass layout.
+			await expect(format(output, options)).resolves.toContain(
+				'<aside id="baz">qux</aside>'
+			);
+			expect(notices).toHaveLength(1);
+		}
+	);
+
+	test('rejects enclosing HTML when a new block implicitly closes a paragraph', async () => {
+		const input =
+			"<div><a class='foo'><div>\n\n<p>\n\nbar\n    <p>baz</p>\n\n</p>\n\n</div></a></div>\n";
+		const plain = await format(input, { parser: 'markdown', tabWidth: 4 });
+		const { output } = await formatWithNotices(input, SPEC_EXAMPLE_OPTIONS);
+
+		expect(output).toBe(plain);
+
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			htmlFragmentWhitespaceSensitivity: 'ignore' as const,
+			htmlWhitespaceSensitivity: 'strict' as const,
+		};
+		const formatted = await format(input, options);
+
+		expect(formatted).toContain('<a class="foo">');
+		await expect(format(formatted, options)).resolves.toBe(formatted);
+	});
+
+	test('formats the list when the line break before `>` is inside a comment', async () => {
+		const input =
+			"<ul class='foo'><li>\n\nfoo\n    <p>bar</p>\n\n</li></ul><!--\n > foo\n-->\n";
+		const { output } = await formatWithNotices(input, SPEC_EXAMPLE_OPTIONS);
+
+		expect(output).toBe(
+			'<ul class="foo">\n    <li>\n\nfoo\n<p>bar</p>\n\n</li>\n</ul>\n<!--\n > foo\n-->\n'
+		);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+	});
+
+	test('formats HTML when a block ends with a paragraph and a split closing tag', async () => {
+		const input =
+			"<div class='foo'>\n\nfoo\n    <p>bar</p>\n\n<p>baz</p></div>\n";
+		const options = {
+			...SPEC_EXAMPLE_OPTIONS,
+			htmlWhitespaceSensitivity: 'strict' as const,
+		};
+		const { output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(
+			'<div class="foo">\n\nfoo\n<p>bar</p>\n\n<p>baz</p></div\n>\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
 	test('formats enclosing HTML when an inline element moves intact into a block', async () => {
 		const input =
 			"<div   class='foo'>\n\nfoo\n    <section>bar<br /></section>\n\n</div>\n";
