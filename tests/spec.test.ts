@@ -843,6 +843,22 @@ Paste a snippet to compare the source with the formatted code.
 });
 
 describe('Fragment Indentation', () => {
+	test('formats HTML in a block quote indented by three spaces', async () => {
+		const input = "   > <p  align='center'>foo</p>\n";
+		const expectedOutput = '> <p align="center">foo</p>\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
 	// Check this section’s example from `SPEC.md`.
 	test('indents tags by their raw HTML nesting across Markdown', async () => {
 		const input = `<table>
@@ -929,6 +945,11 @@ describe('Fragment Indentation', () => {
 	});
 
 	test.each([
+		{
+			context: 'after a wide list marker',
+			input: "-   Foo\n      <div  class='foo'>bar</div>\n",
+			output: '- Foo\n  <div class="foo">bar</div>\n',
+		},
 		{
 			context: 'after a tab-indented continuation line',
 			input: '- Read the guide\n\t<details><summary>More</summary></details>\n',
@@ -1521,6 +1542,22 @@ describe('Inline HTML', () => {
 		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 			output
 		);
+	});
+
+	test('formats a link in the second paragraph of a task item', async () => {
+		const input = "- [ ] foo\n\n  <a\n  href='foo'>\n  bar</a>\n";
+		const expectedOutput = '- [ ] foo\n\n    <a href="foo"> bar</a>\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
 	});
 
 	test('lays out inline tags after task list checkboxes', async () => {
@@ -4816,7 +4853,7 @@ describe('Effective HTML Options', () => {
 
 	test('keeps inline tags whole past `htmlFragmentPrintWidth`', async () => {
 		const input =
-			'foo <span id="foo" class="bar" title="baz qux">grault</span> garply\n';
+			'foo <span  id=\'foo\' class="bar" title="baz qux">grault</span> garply\n';
 		const expectedOutput =
 			'foo <span id="foo" class="bar" title="baz qux">grault</span> garply\n';
 		const options = { ...SPEC_EXAMPLE_OPTIONS, htmlFragmentPrintWidth: 30 };
@@ -4824,6 +4861,7 @@ describe('Effective HTML Options', () => {
 		const output = await format(input, options);
 
 		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(output);
 	});
 
 	test('leaves fenced HTML code to the Markdown formatting options', async () => {
@@ -5428,7 +5466,7 @@ Release notes <textarea>
 
 	test('keeps ignored lists with HTML in block quotes unchanged', async () => {
 		const input =
-			'> <!-- prettier-ignore -->\n> - <div>foo</div>\n>\n> bar\n';
+			'> <!-- prettier-ignore -->\n> - <div   >foo</div>\n>\n> bar\n';
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -5486,7 +5524,7 @@ Release notes <textarea>
 
 	test('keeps links with inline HTML that ignore directives protect unchanged', async () => {
 		const input =
-			'<!-- prettier-ignore -->\n[<b>foo</b>](https://example.com)\n';
+			"<!-- prettier-ignore -->\n[<b class='mark'>foo</b>](https://example.com)\n";
 		const expectedOutput = await format(input, {
 			...SPEC_EXAMPLE_OPTIONS,
 			plugins: [],
@@ -5854,9 +5892,13 @@ Release notes <textarea>
 			plugins: [],
 		});
 
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
 		expect(output).toBe(expectedOutput);
+		expect(notices).toStrictEqual([]);
 	});
 
 	test('rejects fragments inside elements whose opening tags an ignore range protects', async () => {
@@ -5873,7 +5915,7 @@ Release notes <textarea>
 		expect(output).toBe(expectedOutput);
 	});
 
-	test('rejects invalid HTML that Markdown ignore directives protect', async () => {
+	test('skips invalid HTML that Markdown ignore directives protect', async () => {
 		const input = '<!-- prettier-ignore -->\n<div><p></div></p>\n';
 
 		const expectedOutput = await format(input, {
@@ -5881,12 +5923,16 @@ Release notes <textarea>
 			plugins: [],
 		});
 
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
 		expect(output).toBe(expectedOutput);
+		expect(notices).toStrictEqual([]);
 	});
 
-	test('rejects invalid HTML that range ignore directives protect', async () => {
+	test('skips invalid HTML that range ignore directives protect', async () => {
 		const input =
 			'<!-- prettier-ignore-start -->\n\n<div><span></div>\n\n<!-- prettier-ignore-end -->\n';
 
@@ -5895,9 +5941,13 @@ Release notes <textarea>
 			plugins: [],
 		});
 
-		const output = await format(input, SPEC_EXAMPLE_OPTIONS);
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
 
 		expect(output).toBe(expectedOutput);
+		expect(notices).toStrictEqual([]);
 	});
 
 	test('normalizes line endings in protected HTML', async () => {
@@ -6690,7 +6740,7 @@ describe('Stability', () => {
 		{ name: 'U+3000', space: '\u3000' },
 		{ name: 'U+FEFF', space: '\uFEFF' },
 	])(
-		'leaves the final HTML block to Prettier when it trims $name',
+		'leaves the final HTML block to Prettier when it trims `$name`',
 		async ({ space }) => {
 			const input = `<video src="foo.mp4">\n</video>${space}\n`;
 			const plain = await format(input, {
@@ -7201,6 +7251,24 @@ foo <br />
 		}
 	);
 
+	test('rejects a table when an unclosed tag moves into a nested list item', async () => {
+		const input =
+			'<table><tr><td>\n\n10.\n    *  -\n      <r>\n</td></tr></table>\n';
+		const options = { ...SPEC_EXAMPLE_OPTIONS, tabWidth: 2 };
+		const expectedOutput = await format(input, { ...options, plugins: [] });
+		const expectedNextOutput =
+			'<table>\n  <tr>\n    <td>\n\n10. - -\n      <r>\n\n</td>\n  </tr>\n</table>\n';
+
+		const { notices, output } = await formatWithNotices(input, options);
+		const next = await formatWithNotices(output, options);
+		const last = await formatWithNotices(next.output, options);
+
+		expect(output).toBe(expectedOutput);
+		expect(notices).toHaveLength(1);
+		expect(next.output).toBe(expectedNextOutput);
+		expect(last.output).toBe(expectedNextOutput);
+	});
+
 	test('formats HTML when the first marker needs no extra padding', async () => {
 		const input = '99. - foo\n1. <p   >bar baz</p>\n';
 		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 17 };
@@ -7362,6 +7430,24 @@ describe('Output', () => {
 		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 			output
 		);
+	});
+
+	test('keeps attributes that collide with successive marker prefixes', async () => {
+		const input =
+			'<div   >\n<div data-prettier-markdown-html--break></div>\n\nfoo\n\n</div>\n';
+		const expectedOutput =
+			'<div>\n    <div data-prettier-markdown-html--break></div>\n\nfoo\n\n</div>\n';
+
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+			output
+		);
+		expect(notices).toStrictEqual([]);
 	});
 
 	test('keeps text that looks like internal markers', async () => {

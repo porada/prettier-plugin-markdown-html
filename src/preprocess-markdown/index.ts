@@ -493,7 +493,6 @@ function restoreNodes(
 		for (const key of Object.keys(node)) {
 			// Formatting currently adds no properties. Remove any it might add
 			// before retrying layout.
-			/* v8 ignore next -- @preserve */
 			if (!Object.hasOwn(properties, key)) {
 				Reflect.deleteProperty(node, key);
 			}

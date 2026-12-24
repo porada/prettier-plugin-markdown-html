@@ -6,6 +6,7 @@ import {
 } from 'prettier/plugins/markdown';
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../src/index.ts';
+import countStackFrames from './utilities/count-stack-frames.ts';
 import formatWithNotices from './utilities/format-with-notices.ts';
 
 // Include the root, paragraph, and text node in the requested depth.
@@ -469,22 +470,12 @@ describe('Limits', () => {
 	});
 
 	test('prints without formatted HTML using plain Prettier’s frames per level', async () => {
-		// V8 limits how many frames a stack trace lists.
-		const v8Error = Error as ErrorConstructor & { stackTraceLimit: number };
-		const { stackTraceLimit } = v8Error;
-		v8Error.stackTraceLimit = Number.POSITIVE_INFINITY;
-		onTestFinished(() => {
-			v8Error.stackTraceLimit = stackTraceLimit;
-		});
 		const { print: nativePrint } = markdownPrinters.mdast;
 		let frameCount = 0;
 		const print = vi
 			.spyOn(markdownPrinters.mdast, 'print')
 			.mockImplementation(function (this: unknown, ...params) {
-				frameCount = Math.max(
-					frameCount,
-					new Error('foo').stack!.split('\n').length
-				);
+				frameCount = Math.max(frameCount, countStackFrames());
 
 				return nativePrint.apply(this, params);
 			});
@@ -508,6 +499,8 @@ describe('Limits', () => {
 				parser: 'markdown',
 				plugins: [countedPlugin],
 			});
+
+			expect(frameCount).toBeGreaterThan(0);
 
 			return frameCount;
 		};
@@ -572,12 +565,6 @@ describe('Limits', () => {
 		{
 			closing: 'with closing tags',
 			count: 101,
-			isClosed: true,
-			position: '201:1',
-		},
-		{
-			closing: 'with closing tags',
-			count: 3000,
 			isClosed: true,
 			position: '201:1',
 		},

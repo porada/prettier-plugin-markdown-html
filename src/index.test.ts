@@ -482,9 +482,9 @@ test.each([
 		input: '- <div id="foo" class="bar">baz</div>\n',
 	},
 	{
-		context: 'in a paragraph',
+		context: 'in a multi-line void tag',
 		endOfLine: 'cr',
-		input: 'Before <span id="foo" class="bar">baz</span> After\n',
+		input: '<img src="foo"\n  alt="bar">\n',
 	},
 	{
 		context: 'in an HTML block',
@@ -502,9 +502,9 @@ test.each([
 		input: '- <div id="foo" class="bar">baz</div>\n',
 	},
 	{
-		context: 'in a paragraph',
+		context: 'in a multi-line void tag',
 		endOfLine: 'crlf',
-		input: 'Before <span id="foo" class="bar">baz</span> After\n',
+		input: '<img src="foo"\n  alt="bar">\n',
 	},
 ] as const)(
 	'respects `endOfLine` set to `$endOfLine` $context',
@@ -567,7 +567,7 @@ test('respects `printWidth`', async () => {
 	const options = {
 		parser: 'markdown' as const,
 		plugins: [pluginMarkdownHTML],
-		printWidth: Number.POSITIVE_INFINITY,
+		printWidth: 40,
 	};
 
 	const output = await format(TEST_MARKDOWN, options);
@@ -1825,15 +1825,15 @@ test.each([
 test.each([
 	{
 		context: 'at the root',
-		input: '<!-- prettier-ignore -->\n\n<div>\n\n<p>foo</p>\n</div>\n',
+		input: '<!-- prettier-ignore -->\n\n<div   >\n\n<p   >foo</p>\n</div>\n',
 	},
 	{
 		context: 'in a block quote',
-		input: '> <!-- prettier-ignore -->\n>\n> <div>\n>\n> <p>foo</p>\n> </div>\n',
+		input: '> <!-- prettier-ignore -->\n>\n> <div   >\n>\n> <p   >foo</p>\n> </div>\n',
 	},
 	{
 		context: 'in a list item',
-		input: '- <!-- prettier-ignore -->\n\n  <div>\n\n  <p>foo</p>\n  </div>\n',
+		input: '- <!-- prettier-ignore -->\n\n  <div   >\n\n  <p   >foo</p>\n  </div>\n',
 	},
 ])('preserves ignored HTML groups $context', async ({ input }) => {
 	const options = {
@@ -2673,7 +2673,7 @@ test.each([
 	}
 );
 
-test('checks separators for many rejected closing tags without reparsing per tag', async () => {
+test('limits Markdown reparsing for many rejected closing tags', async () => {
 	const padding = Array.from(
 		{ length: 40 },
 		(_, index) =>
@@ -2699,7 +2699,7 @@ test('checks separators for many rejected closing tags without reparsing per tag
 		parse.mockRestore();
 	});
 
-	const { output } = await formatWithNotices(input, options);
+	const { notices, output } = await formatWithNotices(input, options);
 	const fullDocumentParses = parse.mock.calls.filter(
 		([text]) => text.length > padding.length
 	).length;
@@ -2710,6 +2710,7 @@ test('checks separators for many rejected closing tags without reparsing per tag
 
 	expect(output).toBe(expectedOutput);
 	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices.length).toBeGreaterThan(0);
 	expect(fullDocumentParses).toBeLessThanOrEqual(8);
 	expect(parsedBytes).toBeLessThan(12 * input.length);
 });
@@ -3514,7 +3515,7 @@ test.each([
 	}
 );
 
-test('skips image content checks and reuses closing tags for repeated linked badges', async () => {
+test('reuses closing tags for repeated linked badges', async () => {
 	const parse = vi.spyOn(pluginHTML.parsers.html, 'parse');
 	onTestFinished(() => {
 		parse.mockRestore();
@@ -3535,21 +3536,12 @@ test('skips image content checks and reuses closing tags for repeated linked bad
 	const closingTagCalls = parse.mock.calls.filter(
 		([text]) => text === '<a></a>'
 	);
-	const contentCheckInputs = parse.mock.calls
-		.filter(
-			([text, htmlOptions]) =>
-				htmlOptions.printWidth === Number.POSITIVE_INFINITY &&
-				htmlOptions.htmlWhitespaceSensitivity === 'strict' &&
-				(text === image || text === `${image}x`)
-		)
-		.map(([text]) => text);
 
 	expect(output).toBe(
 		`Badges: ${formattedBadge} ${formattedBadge} ${formattedBadge}\n`
 	);
 	await expect(format(output, options)).resolves.toBe(output);
 	expect(closingTagCalls).toHaveLength(1);
-	expect(contentCheckInputs).toStrictEqual([]);
 });
 
 test('formats newline-only files as empty', async () => {

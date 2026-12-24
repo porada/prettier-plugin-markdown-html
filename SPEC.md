@@ -731,7 +731,7 @@ The entire contract requires Prettier’s own Markdown and HTML parsers and prin
 
 #### Reading Tags
 
-Tag matching and rejection spans use tags in source order. Tag-like text in [opaque content](#comments-scripts-preformatted-text) is literal. Names end at whitespace, NUL, `/`, `<`, `=`, `>`, `'`, or `"` and match when their lowercase forms agree. Whitespace here means Prettier’s HTML whitespace, U+0009 through U+0020 and U+00A0.
+Tag matching and rejection spans use tags in source order. Tag-like text in [opaque content](#comments-scripts-preformatted-text) is literal. Names end at whitespace, NUL, `/`, `<`, `=`, `>`, `'`, or `"` and match when their lowercase forms agree. Whitespace here means Prettier’s HTML whitespace, `U+0009` through `U+0020` and `U+00A0`.
 
 - An opening tag starts with `<` followed by an ASCII letter. It runs to the first `>` outside a quoted value, or is unfinished if the fragment ends first. Either `'` or `"` opens a value that runs to the next identical quote.
 - A closing tag has `</`, a possibly empty name with optional whitespace on either side, and `>`. With no `>` anywhere after `</` in the fragment, the tag is unfinished. Any other `</` is text, so a later `<` can start a tag.
@@ -767,7 +767,7 @@ For [ignore directives](#ignore-directives) and [notices](#notices), all affecte
 
 **Supported shapes and layout checks.** [Rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot verify the printed layout. Outside the supported shapes, rendering and stability are unspecified.
 
-**Marker characters.** If the source or a trial print leaves no distinct pair of marker characters to distinguish fragments from paragraph starts, the plugin rejects every accepted region containing an unprotected HTML fragment. It chooses markers from U+0000–U+001F (except tab, line feed, and carriage return), U+0080–U+009F, and U+0300–U+036F because Prettier counts each as zero columns wide.
+**Marker characters.** If the source or a trial print leaves no distinct pair of marker characters to distinguish fragments from paragraph starts, the plugin rejects every accepted region containing an unprotected HTML fragment. It chooses markers from `U+0000`–`U+001F` (except tab, line feed, and carriage return), `U+0080`–`U+009F`, and `U+0300`–`U+036F` because Prettier counts each as zero columns wide.
 
 ### Formatting Decisions
 

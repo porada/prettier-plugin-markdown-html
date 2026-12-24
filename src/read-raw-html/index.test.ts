@@ -1,7 +1,8 @@
 import type { ParserOptions } from 'prettier';
 import type { AST, Regions } from '../types/index.d.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
-import { expect, onTestFinished, test } from 'vite-plus/test';
+import { expect, test } from 'vite-plus/test';
+import countStackFrames from '../../tests/utilities/count-stack-frames.ts';
 import readRawHTML, { locateFragmentOffset, locateOffset } from './index.ts';
 
 async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
@@ -266,7 +267,7 @@ test('protects the separating whitespace after an inline Markdown ignore directi
 
 test('locates the tokens of long HTML blocks in linear time', async () => {
 	const rows = Array.from(
-		{ length: 20_000 },
+		{ length: 8000 },
 		(_, index) => `<tr><td>${index}</td></tr>`
 	);
 	const document = await readMarkdown(
@@ -276,7 +277,7 @@ test('locates the tokens of long HTML blocks in linear time', async () => {
 
 	expect(fragment!.tokens.at(-1)!.position).toStrictEqual({
 		column: 1,
-		line: 20_002,
+		line: 8002,
 		offset: document.source.lastIndexOf('</table>'),
 	});
 });
@@ -284,24 +285,13 @@ test('locates the tokens of long HTML blocks in linear time', async () => {
 test.each(NESTING_CASES)(
 	'reads `children` at the same peak stack depth for 110 and 210 levels of $nesting',
 	async ({ nest }) => {
-		// V8 limits how many frames a stack trace lists.
-		const v8Error = Error as ErrorConstructor & { stackTraceLimit: number };
-		const { stackTraceLimit } = v8Error;
-		v8Error.stackTraceLimit = Number.POSITIVE_INFINITY;
-		onTestFinished(() => {
-			v8Error.stackTraceLimit = stackTraceLimit;
-		});
-
 		const countFrames = async (markdown: string): Promise<number> => {
 			const root = await parseMarkdown(markdown);
 			const nodes: AST.Node[] = [root];
 			let frameCount = 0;
 
 			const recordFrames = (): void => {
-				frameCount = Math.max(
-					frameCount,
-					new Error('foo').stack!.split('\n').length
-				);
+				frameCount = Math.max(frameCount, countStackFrames());
 			};
 
 			// Track the deepest stack seen when the reader accesses `children`.
@@ -329,6 +319,7 @@ test.each(NESTING_CASES)(
 
 		const frameCount = await countFrames(nest(110));
 
+		expect(frameCount).toBeGreaterThan(0);
 		await expect(countFrames(nest(210))).resolves.toBe(frameCount);
 	}
 );

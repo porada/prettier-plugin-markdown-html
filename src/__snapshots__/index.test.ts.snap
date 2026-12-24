@@ -108,18 +108,29 @@ exports[`respects \`printWidth\` 1`] = `
 "<p align="center">
   <a href="#">
     <picture>
-      <source srcset="#" media="(prefers-color-scheme: dark)" />
-      <source srcset="#" media="(prefers-color-scheme: light)" />
+      <source
+        srcset="#"
+        media="(prefers-color-scheme: dark)"
+      />
+      <source
+        srcset="#"
+        media="(prefers-color-scheme: light)"
+      />
       <img src="#" width="520" alt="" />
     </picture>
   </a>
 </p>
 
-<h1 align="center">prettier-plugin-markdown-html</h1>
+<h1 align="center">
+  prettier-plugin-markdown-html
+</h1>
 
 ## Description
 
-<p align="center">Format raw HTML in&nbsp;Markdown with&nbsp;Prettier.</p>
+<p align="center">
+  Format raw HTML in&nbsp;Markdown
+  with&nbsp;Prettier.
+</p>
 
 Comes without any additional dependencies.
 
@@ -146,7 +157,11 @@ Comes without any additional dependencies.
 \`\`\`html
 <p align="center">
   <a href="#">
-    <img src="#" alt="" title="Format raw HTML in Markdown with Prettier" />
+    <img
+      src="#"
+      alt=""
+      title="Format raw HTML in Markdown with Prettier"
+    />
   </a>
 </p>
 \`\`\`
