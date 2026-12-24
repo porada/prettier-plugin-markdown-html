@@ -1,4 +1,5 @@
 import type {
+	ChoiceSupportOption,
 	Parser,
 	ParserOptions,
 	Plugin,
@@ -173,7 +174,13 @@ function reportAfterPrinting(
 	};
 }
 
-export const options: PluginMap<keyof PluginOptions, SupportOption> = {
+export const options: Record<string, SupportOption> & {
+	[Key in keyof PluginOptions]-?: NonNullable<
+		PluginOptions[Key]
+	> extends string
+		? ChoiceSupportOption<NonNullable<PluginOptions[Key]>>
+		: SupportOption;
+} = {
 	// Standalone Prettier needs these options when this is the only plugin.
 	...htmlOptions,
 	...markdownOptions,

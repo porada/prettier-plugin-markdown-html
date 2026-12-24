@@ -51,6 +51,22 @@ test('exposes correct public API', () => {
 		(key: keyof PluginOptions) => pluginMarkdownHTML.options[key]
 	).returns.toExtend<SupportOption>();
 
+	expectTypeOf(
+		pluginMarkdownHTML.options.htmlFragmentEmbeddedLanguageFormatting
+			.choices
+	)
+		.items.toHaveProperty('value')
+		.toEqualTypeOf<
+			NonNullable<PluginOptions['htmlFragmentEmbeddedLanguageFormatting']>
+		>();
+	expectTypeOf(
+		pluginMarkdownHTML.options.htmlFragmentWhitespaceSensitivity.choices
+	)
+		.items.toHaveProperty('value')
+		.toEqualTypeOf<
+			NonNullable<PluginOptions['htmlFragmentWhitespaceSensitivity']>
+		>();
+
 	expectTypeOf<PluginOptions>().toEqualTypeOf<{
 		htmlFragmentBracketSameLine?: Options['bracketSameLine'];
 		htmlFragmentEmbeddedLanguageFormatting?: Options['embeddedLanguageFormatting'];
