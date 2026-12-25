@@ -4,9 +4,8 @@ import { HTML_WHITESPACE } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import createHTMLFormatter, {
 	checkFormattedHTML,
-	parseNativeHTML,
+	isVerbatimComment,
 	trimHTMLWhitespace,
-	visitHTML,
 } from '../format-html/index.ts';
 import { isPreformattedOrRawTextTag } from '../html-tags/index.ts';
 import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
@@ -20,16 +19,9 @@ type MarkupToken = {
 
 // An `undefined` slot represents a marker whose ID is the slot index.
 type Skeleton = {
-	blocks: Map<number, AST.Node>;
 	pieces: Array<AST.HTMLNode | undefined>;
 	text: string;
 };
-
-// Match the start of an opening `p` tag in raw HTML.
-const RAW_P_PATTERN = new RegExp(
-	String.raw`<p(?=[${HTML_WHITESPACE}/>]|$)`,
-	'i'
-);
 
 /**
  * Reuses the same marker names for both layouts of a scope.
@@ -40,7 +32,9 @@ export default function createSkeletonFormatter(
 ): (broken: ReadonlySet<AST.HTMLNode>) => Promise<Map<AST.HTMLNode, string>> {
 	const formatHTML = createHTMLFormatter(options);
 	const marker = createMarker(scope);
-	// Use `div` for an enclosing `p` so a Markdown block can’t close it early.
+
+	// Use `div` for an enclosing `p` so an HTML block in a nested Markdown
+	// container can’t close it early.
 	const ancestors = scope.ancestors.map((name) =>
 		name === 'p' ? 'div' : name
 	);
@@ -51,26 +45,7 @@ export default function createSkeletonFormatter(
 		.join('');
 
 	return async (broken) => {
-		let paragraphs: Set<AST.Node> | undefined;
-
-		if (
-			scope.children.some(
-				(node) =>
-					isFragment(scope, node) && RAW_P_PATTERN.test(node.value)
-			)
-		) {
-			paragraphs = await findParagraphContent(
-				buildSkeleton(scope, marker, broken, prefix)
-			);
-		}
-
-		const { pieces, text } = buildSkeleton(
-			scope,
-			marker,
-			broken,
-			prefix,
-			paragraphs ?? new Set()
-		);
+		const { pieces, text } = buildSkeleton(scope, marker, broken, prefix);
 		return splitFragments(
 			marker,
 			pieces,
@@ -103,7 +78,7 @@ async function splitFragments(
 		const match = markers[markerIndex];
 
 		if (node) {
-			// Complete comments can directly precede another fragment.
+			// Only verbatim comments can precede a fragment without a marker.
 			const adjacent = pieces[index + 1] !== undefined;
 			const end = adjacent
 				? findCommentEnd(formatted, offset, node.value)
@@ -132,8 +107,7 @@ async function splitFragments(
 }
 
 /**
- * Finds where a fragment that consists of one complete comment ends in
- * Prettier’s output, which keeps comments unchanged.
+ * Finds the end of a verbatim comment in Prettier’s output.
  */
 function findCommentEnd(
 	formatted: string,
@@ -150,58 +124,24 @@ function findCommentEnd(
 }
 
 /**
- * Finds Markdown blocks inside raw `p` elements. The initial parse uses comment
- * markers because element markers could close a paragraph early.
- */
-async function findParagraphContent({
-	blocks,
-	text,
-}: Skeleton): Promise<Set<AST.Node>> {
-	const content = new Set<AST.Node>();
-	visitHTML(await parseNativeHTML(text), false, (node, isInParagraph) => {
-		if (isInParagraph && node.kind === 'comment') {
-			const block = blocks.get(node.sourceSpan.start.offset);
-
-			if (block) {
-				content.add(block);
-			}
-		}
-		return isInParagraph || (node.kind === 'element' && node.name === 'p');
-	});
-	return content;
-}
-
-/**
- * Combines HTML fragments and records marker offsets for the initial parse.
- * Complete comments can delimit their own fragments.
+ * Combines HTML fragments and marks Markdown blocks with placeholder comments.
+ * Comments that Prettier leaves intact can serve as their own delimiters.
  */
 function buildSkeleton(
 	scope: AST.BlockScope,
 	marker: Marker,
 	broken: ReadonlySet<AST.HTMLNode>,
-	prefix: string,
-	paragraphs?: ReadonlySet<AST.Node>
+	prefix: string
 ): Skeleton {
 	const pieces: Skeleton['pieces'] = [];
-	const blocks = new Map<number, AST.Node>();
 	let text = prefix;
 
-	function addMarker(node?: AST.Node): void {
+	function addMarker(): void {
 		if (text) {
 			text += '\n';
 		}
 
-		if (node && !paragraphs) {
-			blocks.set(text.length, node);
-		}
-
-		const paragraph =
-			node &&
-			paragraphs &&
-			!paragraphs.has(node) &&
-			node.type !== 'definition' &&
-			node.type !== 'frontMatter';
-		text += marker.create(pieces.length, paragraph ? 'p' : 'comment');
+		text += marker.create(pieces.length);
 		pieces.push(undefined);
 	}
 
@@ -215,7 +155,7 @@ function buildSkeleton(
 		if (isFragment(scope, child)) {
 			if (
 				previous &&
-				(!isComment(previous.value) ||
+				(!isVerbatimComment(previous.value) ||
 					IGNORE_COMMENT_PATTERN.test(previous.value.trim()) ||
 					isHTMLAttributeIgnoreDirective(previous.value.trim()))
 			) {
@@ -236,7 +176,7 @@ function buildSkeleton(
 				addMarker();
 			}
 
-			addMarker(child);
+			addMarker();
 			previous = undefined;
 		}
 	}
@@ -246,34 +186,18 @@ function buildSkeleton(
 	}
 
 	addMarker();
-	return { blocks, pieces, text };
+	return { pieces, text };
 }
-
-/**
- * Checks whether HTML consists of one complete comment that Prettier prints as
- * written. Prettier formats the contents and conditions of conditional
- * comments, which start with `<!--[if` or `<!--<!`.
- */
-function isComment(html: string): boolean {
-	const comment = trimHTMLWhitespace(html);
-	return (
-		comment.startsWith('<!--') &&
-		!/^<!--(?:\[if|<!)/.test(comment) &&
-		comment.indexOf('-->', 4) === comment.length - 3
-	);
-}
-
-type MarkerForm = 'comment' | 'p';
 
 type Marker = {
-	create: (id: number, form: MarkerForm) => string;
+	create: (id: number) => string;
 	find: (text: string) => Array<{ end: number; id: number; start: number }>;
 	insertBreak: (html: string) => string;
 	removeBreaks: (text: string) => string;
 };
 
 /**
- * Creates markers with an attribute name that doesn’t occur in the scope.
+ * Creates markers with a name that doesn’t occur in the scope.
  */
 function createMarker(scope: AST.BlockScope): Marker {
 	const sourceText = scope.children
@@ -287,29 +211,21 @@ function createMarker(scope: AST.BlockScope): Marker {
 	}
 
 	// Markers contain no quotes, so they can stand inside a quoted attribute
-	// value that spans several fragments. Prettier may break a marker’s tags
-	// across lines when the print width is narrow.
-	const markerPattern = new RegExp(
-		String.raw`<([a-z][a-z0-9]*)\s+${name}-(\d+)\s*>(?:\s*<\/\1\s*>)?|<!--${name}-(\d+)-->`,
-		'g'
-	);
+	// value that spans several fragments.
+	const markerPattern = new RegExp(String.raw`<!--${name}-(\d+)-->`, 'g');
 	const breakPattern = new RegExp(
 		String.raw`\n[\t ]*<div\s+${name}-break\s*>\s*<\/div\s*>(?=\n)|<div\s+${name}-break\s*>\s*<\/div\s*>`,
 		'g'
 	);
 
 	return {
-		create(id, form) {
-			if (form === 'comment') {
-				return `<!--${name}-${id}-->`;
-			}
-
-			return `<${form} ${name}-${id}></${form}>`;
+		create(id) {
+			return `<!--${name}-${id}-->`;
 		},
 		find(text) {
 			return [...text.matchAll(markerPattern)].map((match) => ({
 				end: match.index + match[0].length,
-				id: Number(match[2] ?? match[3]),
+				id: Number(match[1]),
 				start: match.index,
 			}));
 		},

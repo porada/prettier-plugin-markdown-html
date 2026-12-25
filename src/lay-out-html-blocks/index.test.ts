@@ -398,18 +398,20 @@ test('rejects a region whose Markdown markers the configured HTML printer reorde
 			html: {
 				...printer,
 				print(path, options, print, args) {
-					const { name } = path.node as { name?: string };
+					const { value } = path.node as { value?: string };
 
-					if (!/^data-prettier-markdown-html-\d+$/.test(name ?? '')) {
+					if (
+						!/^data-prettier-markdown-html-\d+$/.test(value ?? '')
+					) {
 						return printer.print(path, options, print, args);
 					}
 
-					// Each marker takes the id of its mirror in the skeleton.
+					// Each marker takes the ID of its mirror in the skeleton.
 					const names = options.originalText.match(
 						/data-prettier-markdown-html-\d+/g
 					)!;
 
-					return names.at(-1 - names.indexOf(name!))!;
+					return `<!--${names.at(-1 - names.indexOf(value!))!}-->`;
 				},
 			},
 		},

@@ -763,7 +763,7 @@ For [ignore directives](#ignore-directives) and [notices](#notices), all affecte
 
 <a id="rejected-regions-on-later-passes"></a>**Later passes.** The plugin may accept a previously rejected region when it reads the text plain Prettier supplied. Plain Prettier can move a rejected tag into another Markdown container or turn a rejected inline tag into a block. It can also expose a tag in a new HTML block, for example when it removes indentation from a setext heading or a link title. If no region enclosing the moved or exposed tag remains accepted, a change in which tags pair on the next pass may alter the layout of previously accepted HTML.
 
-**HTML interpretation.** Prettier and browsers can interpret tags differently. Defects in successful HTML formatting pass through. An [HTML formatter failure during layout](#errors) affects the whole Markdown container.
+<a id="html-interpretation"></a>**HTML interpretation.** Prettier and browsers can interpret tags differently. Defects in successful HTML formatting pass through. An [HTML formatter failure during layout](#errors) affects the whole Markdown container.
 
 **Supported shapes and layout checks.** [Rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot verify the printed layout. Outside the supported shapes, rendering and stability are unspecified.
 
@@ -788,7 +788,7 @@ For each [supported region](#supported-shapes), accepted or rejected, the plugin
 
 ### Stability
 
-Accepted HTML in a supported shape reaches its final layout on the first pass. With the same Prettier version, options, and plugin configuration, later passes must reproduce that HTML exactly, even if they reject it. This guarantee is subject to the [limits on later passes](#rejected-regions-on-later-passes).
+Accepted HTML in a supported shape reaches its final layout on the first pass. With the same Prettier version, options, and plugin configuration, later passes must reproduce that HTML exactly, even if they reject it. This guarantee is subject to the limits on [later passes](#rejected-regions-on-later-passes) and [HTML interpretation](#html-interpretation).
 
 ### Output
 

@@ -4,6 +4,7 @@ import type {
 } from '../../decide-regions/index.ts';
 import type { HTMLLocation } from '../../read-raw-html/index.ts';
 import type { AST, Regions } from '../../types/index.d.ts';
+import { isVerbatimComment } from '../../format-html/index.ts';
 import { isVoidTag } from '../../html-tags/index.ts';
 import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';
 import { walkMarkdown } from '../../markdown-depth/index.ts';
@@ -467,8 +468,8 @@ function isInLiteralText(
 
 /**
  * Finds accepted regions whose HTML blocks change in the trial print. Includes
- * enclosing regions where moved or newly exposed tags can change tag pairing or
- * whitespace on the next pass.
+ * enclosing regions where moved or newly exposed tags can change which tags
+ * pair on the next pass.
  */
 export function findChangedBlocks(
 	decisions: LayoutDecisions,
@@ -535,7 +536,7 @@ export function findChangedBlocks(
 
 				return (
 					container.node.position!.end.offset! > offset &&
-					(hasUnpairedTags(node.value) || hasClosingTagBreak(region))
+					hasUnpairedTags(node.value)
 				);
 			});
 
@@ -551,9 +552,7 @@ export function findChangedBlocks(
 			moved =
 				(/[^\t ]/.test(prefix) ||
 					!sameContainers(fragment.container, first.container)) &&
-				(hasUnpairedTags(prefix) ||
-					hasUnpairedTags(first.node.value) ||
-					hasClosingTagBreak(region));
+				(hasUnpairedTags(prefix) || hasUnpairedTags(first.node.value));
 		}
 
 		if (first) {
@@ -654,30 +653,6 @@ export function findChangedBlocks(
 }
 
 /**
- * Checks this region and its ancestors for closing tags split before `>`. A new
- * HTML block can change the placeholder before those tags in the HTML skeleton.
- * Prettier may then move the break to another tag on the next pass.
- */
-function hasClosingTagBreak(region: Regions.Region): boolean {
-	for (
-		let current: Regions.Region | undefined = region;
-		current;
-		current = current.parent
-	) {
-		if (
-			current.fragments.some(
-				({ node, tokens }) =>
-					tokens[0]?.kind === 'closing-tag' &&
-					/<\/[^<>]*\n[\t ]*>/.test(node.value)
-			)
-		) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/**
  * Checks whether tags in a printed block might pair with tags outside it.
  */
 function hasUnpairedTags(html: string): boolean {
@@ -697,16 +672,23 @@ function hasUnpairedTags(html: string): boolean {
 
 /**
  * Checks that the fragment starts on the block’s first line and keeps its
- * container and text. An open block needs a blank line before the next sibling.
+ * container and text. The `display` directive must also match unless the
+ * fragment starts with a closing tag or is a verbatim comment. An open block
+ * needs a blank line before the next sibling.
  */
 function matchesBlock(
-	{ container, index, node }: HTMLLocation,
+	block: HTMLLocation,
 	fragment: Regions.Fragment,
 	lines: string[],
 	prefix: string
 ): boolean {
+	const { container, index, node } = block;
+
 	if (
 		!sameContainers(fragment.container, container) ||
+		(fragment.tokens[0]?.kind !== 'closing-tag' &&
+			getDisplayDirective(fragment) !== getDisplayDirective(block) &&
+			!isVerbatimComment(fragment.source)) ||
 		prefix.includes('\n')
 	) {
 		return false;
@@ -721,6 +703,21 @@ function matchesBlock(
 			next?.position?.start.line === node.position!.end.line + 1
 		)
 	);
+}
+
+/**
+ * Returns the preceding comment’s `display` value, if any. A directive that
+ * leaves a paragraph or list item can affect the next block.
+ */
+function getDisplayDirective({
+	container,
+	index,
+}: HTMLLocation): string | undefined {
+	const previous = container.node.children[index - 1];
+
+	return previous?.type === 'html'
+		? /^\s*<!--\s*display:\s*([a-z]+)\s*-->\s*$/.exec(previous.value!)?.[1]
+		: undefined;
 }
 
 /**

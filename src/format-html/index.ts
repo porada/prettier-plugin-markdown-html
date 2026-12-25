@@ -71,6 +71,19 @@ export default function createHTMLFormatter(
 }
 
 /**
+ * Checks whether the HTML is a single comment that Prettier prints as written.
+ * Prettier can reformat conditional comments (`<!--[if` or `<!--<!`).
+ */
+export function isVerbatimComment(html: string): boolean {
+	const comment = trimHTMLWhitespace(html);
+	return (
+		comment.startsWith('<!--') &&
+		!/^<!--(?:\[if|<!)/.test(comment) &&
+		comment.indexOf('-->', 4) === comment.length - 3
+	);
+}
+
+/**
  * Trims the HTML printer’s five whitespace characters from both ends. All other
  * whitespace stays as text.
  */
