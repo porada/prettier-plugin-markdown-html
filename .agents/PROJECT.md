@@ -4,9 +4,11 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 
 ## Accepted Limitations
 
-### Changes in Tag Pairing
+### Changes in HTML Blocks and Tag Pairing
 
-When Prettier moves a rejected tag or exposes a new tag in an HTML block, the plugin can leave the enclosing region to plain Prettier. [Without an accepted enclosing region](../SPEC.md#rejected-regions-on-later-passes), the current tag pairs don’t identify which later regions the change will affect. Falling back for the whole document would also skip unrelated HTML.
+When Prettier moves a rejected tag or exposes a new tag in an HTML block, the plugin can leave the enclosing region to plain Prettier. [Without an accepted enclosing region](../SPEC.md#rejected-regions-on-later-passes), the current tag pairs don’t identify which other regions the change will affect. Falling back for the whole document would also skip unrelated HTML.
+
+For example, when Prettier moves a rejected image out of a list item, the resulting HTML block can absorb an image from the next item and change its layout. Moving a rejected image out of a nested task can also make the outer list loose, causing a link in an earlier item to wrap differently on a later pass.
 
 ### CLI Debug Check
 
@@ -19,6 +21,18 @@ Beyond the [Markdown depth limit](../SPEC.md#limits), the plugin leaves all HTML
 ### Embedded Formatting
 
 If Prettier [never returns from formatting embedded code](../SPEC.md#conformance), the plugin cannot fall back to plain Markdown. This can happen with `<style>a| b{c:d}</style>`. Setting `htmlFragmentEmbeddedLanguageFormatting` to `'off'` skips embedded formatting and still lets Prettier lay out the HTML.
+
+### Hidden Link Definitions in Tasks
+
+Prettier can read a [hidden link definition after a checkbox](../SPEC.md#hidden-task-definitions) as a paragraph. A blank line after it can then make the list look loose to the plugin even when GFM renders it as tight. Guessing from the brackets and colon also misclassifies visible task text such as `[WIP]: update the guide`.
+
+### HTML Blocks in Task Lists
+
+When plain Prettier leaves a rejected tag on its own line in a task list item, it can read the tag and following text as an HTML block on the next pass. It can then indent the block’s continuation lines further on each pass. The plugin preserves [plain Prettier’s text for rejected regions](../SPEC.md#conformance).
+
+### Inline HTML in List Items With Footnotes
+
+When a footnote definition makes Prettier separate blocks in the same list item, the plugin can leave a paragraph’s leading tag to plain Prettier. Keeping the tag inline can add a paragraph wrapper or cause a later pass to rewrite accepted HTML. Plain Prettier can put the tag on its own line, making a following heading or code fence render as literal text.
 
 ### List Marker Width
 

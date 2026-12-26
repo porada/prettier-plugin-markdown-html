@@ -6,7 +6,10 @@ import type { HTMLLocation } from '../../read-raw-html/index.ts';
 import type { AST, Regions } from '../../types/index.ts';
 import { isVerbatimComment } from '../../format-html/index.ts';
 import { isVoidTag } from '../../html-tags/index.ts';
-import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';
+import {
+	getLeadingTagSeparator,
+	isTaskParagraph,
+} from '../../lay-out-inline-html/index.ts';
 import { walkMarkdown } from '../../markdown-depth/index.ts';
 import {
 	canInterruptParagraph,
@@ -26,6 +29,7 @@ import { readLinesFromContentEdge } from '../../slice-markdown-source/index.ts';
 type InlineHTML = {
 	block: AST.Node;
 	container: Regions.Container;
+	index: number;
 	isInReferenceLabel: boolean;
 	tag: AST.Node;
 };
@@ -205,7 +209,39 @@ export function findChangedRoles(
 	// Reuse each paragraph’s layout details and hard break count across tags.
 	const paragraphs = new Map<AST.Node, PrintedParagraph>();
 	const hardBreaks = new Map<AST.Node, number>();
+	const looseLists = new Map<AST.Node, boolean>();
+	const footnotes = decisions.document.source.includes('[^')
+		? new Map<AST.Node, boolean>()
+		: undefined;
+	const itemFootnotes = footnotes && new Map<AST.Node, boolean>();
 	const labelTags = findLabelTags(text, decisions.document.source);
+
+	function changesListParagraph(
+		fragment: Regions.Fragment,
+		inline: InlineHTML
+	): boolean {
+		const { block, container, node } = fragment;
+
+		// A text node in place of whitespace keeps the tag with the next word.
+		if (
+			container.kind !== 'listItem' ||
+			inline.container.kind !== 'listItem' ||
+			block!.children?.[0] !== node ||
+			getLeadingTagSeparator(block!)?.type !== 'text' ||
+			hasFollowingMarkdown(inline, itemFootnotes)
+		) {
+			return false;
+		}
+
+		// Keeping the tag inline can add a paragraph wrapper when Prettier
+		// makes a tight list loose. Footnotes can also change list spacing.
+		return (
+			(footnotes !== undefined &&
+				containsFootnote(container, footnotes)) ||
+			(!isLooseList(container, looseLists) &&
+				isLooseList(inline.container, looseLists))
+		);
+	}
 
 	for (const fragment of decisions.checkedFragments) {
 		const region = decisions.owners.get(fragment.node)!;
@@ -244,6 +280,7 @@ export function findChangedRoles(
 					decisions.document.source,
 					fragment.container.node
 				) !== getTaskState(text, inline.container.node)) ||
+				changesListParagraph(fragment, inline) ||
 				changesParagraph(
 					inline,
 					text,
@@ -259,6 +296,177 @@ export function findChangedRoles(
 	}
 
 	return describeChanges(changes);
+}
+
+/**
+ * Checks whether to keep the tag inline so GFM still parses the following
+ * Markdown. If a footnote could separate the blocks, the plugin may defer to
+ * plain Prettier.
+ */
+function hasFollowingMarkdown(
+	{ block, container, index }: InlineHTML,
+	itemFootnotes: Map<AST.Node, boolean> | undefined
+): boolean {
+	// Markdown in the same paragraph would become literal text.
+	if (
+		block.children?.some(
+			({ type }) =>
+				INLINE_CONTAINER_TYPES.has(type) ||
+				type === 'break' ||
+				type === 'image' ||
+				type === 'imageReference' ||
+				type === 'inlineCode' ||
+				type === 'linkReference'
+		)
+	) {
+		return true;
+	}
+
+	const item = container.node;
+	const { children } = item;
+	let end = block.position!.end.line;
+
+	for (let i = index + 1; i < children.length; i++) {
+		const next = children[i]!;
+
+		if (next.position!.start.line > end + 1) {
+			break;
+		}
+
+		if (
+			next.type !== 'definition' &&
+			next.type !== 'footnoteDefinition' &&
+			next.type !== 'html'
+		) {
+			// Prettier keeps an adjacent nested list with the paragraph. For
+			// other blocks, fall back if a footnote could separate them and
+			// turn accepted inline HTML into a block on the next pass.
+			return (
+				(i === index + 1 && next.type === 'list') ||
+				!itemFootnotes ||
+				!footnoteCanSeparateBlocks(item, itemFootnotes)
+			);
+		}
+
+		end = next.position!.end.line;
+	}
+
+	return false;
+}
+
+function footnoteCanSeparateBlocks(
+	item: AST.ParentNode,
+	cache: Map<AST.Node, boolean>
+): boolean {
+	let found = cache.get(item);
+
+	if (found === undefined) {
+		// A blank line inside the footnote can leave the item marked tight
+		// until Prettier prints the definition again.
+		found = item.children.some(
+			(child) =>
+				child.type === 'footnoteDefinition' &&
+				(item.spread === true ||
+					child.position!.start.line < child.position!.end.line)
+		);
+		cache.set(item, found);
+	}
+
+	return found;
+}
+
+/**
+ * Checks the outermost list for footnote definitions. GFM can read them as link
+ * definitions or prose, which can change list spacing. A footnote read as prose
+ * can also become part of a nested paragraph.
+ */
+function containsFootnote(
+	item: Regions.Container,
+	cache: Map<AST.Node, boolean>
+): boolean {
+	let outer = item;
+
+	for (let ancestor = item.parent; ancestor; ancestor = ancestor.parent) {
+		if (ancestor.kind === 'listItem') {
+			outer = ancestor;
+		}
+	}
+
+	const list = outer.parent!.node.children[outer.index!]!;
+	let found = cache.get(list);
+
+	if (found === undefined) {
+		found = walkMarkdown(list).some(
+			({ node }) => node.type === 'footnoteDefinition'
+		);
+		cache.set(list, found);
+	}
+
+	return found;
+}
+
+function isVisible(block: AST.Node): boolean {
+	return block.type !== 'definition';
+}
+
+/**
+ * Checks whether blank lines between blocks or items make the list loose. In
+ * loose lists, GFM wraps paragraphs in `<p>` tags.
+ */
+function isLooseList(
+	container: Regions.Container,
+	cache: Map<AST.Node, boolean>
+): boolean {
+	const list = container.parent!.node.children[container.index!]!;
+	const cached = cache.get(list);
+
+	if (cached !== undefined) {
+		return cached;
+	}
+
+	const loose = list.children!.some((item, index, items) => {
+		const sibling = items[index + 1];
+		const blocks = item.children!;
+		// Trailing definitions alone don’t separate visible blocks.
+		const end = sibling ? blocks.length : blocks.findLastIndex(isVisible);
+
+		for (let i = 0; i < end; i++) {
+			let block = blocks[i]!;
+			let next = blocks[i + 1] ?? sibling!;
+
+			if (next !== sibling && !isVisible(block)) {
+				continue;
+			}
+
+			// Prettier can include a trailing blank line in a nested list’s
+			// span. GFM looks at its last visible block instead.
+			while (block.type === 'list') {
+				const last = block.children!.at(-1)!;
+				const children = last.children!;
+				const visible = children.findLastIndex(isVisible);
+
+				if (visible === -1) {
+					block = children.at(-1) ?? last;
+					break;
+				}
+
+				block = children[visible]!;
+				next = children[visible + 1] ?? next;
+			}
+
+			// A thematic break consumes a following blank line.
+			if (
+				block.type !== 'thematicBreak' &&
+				block.position!.end.line + 1 < next.position!.start.line
+			) {
+				return true;
+			}
+		}
+
+		return false;
+	});
+	cache.set(list, loose);
+	return loose;
 }
 
 /**
@@ -407,6 +615,7 @@ export function indexTrial(root: AST.RootNode): TrialIndex {
 			inlineStarts.set(node.position?.start.offset, {
 				block: inline.node,
 				container,
+				index: inline.index,
 				isInReferenceLabel,
 				tag: node,
 			});

@@ -110,6 +110,16 @@ function createTagFormatter(options: ParserOptions) {
 }
 
 /**
+ * Returns the node after the leading tag, skipping any sentence wrapper.
+ */
+export function getLeadingTagSeparator(
+	paragraph: AST.Node
+): AST.Node | undefined {
+	const [, next] = paragraph.children!;
+	return next?.type === 'sentence' ? next.children?.[0] : next;
+}
+
+/**
  * Keeps a leading tag with the following content or splits a standalone void
  * tag across lines. Reports a layout error if neither keeps the tag inline.
  */
@@ -118,8 +128,7 @@ async function keepLeadingTagInParagraph(
 	{ paragraph, snapshots }: AST.InlineLayout,
 	options: ParserOptions
 ): Promise<void> {
-	const [, next] = paragraph.children!;
-	const separator = next?.type === 'sentence' ? next.children?.[0] : next;
+	const separator = getLeadingTagSeparator(paragraph);
 
 	if (!isAloneOnLine(node.value, separator, options)) {
 		return;

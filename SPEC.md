@@ -759,9 +759,13 @@ For [ignore directives](#ignore-directives) and [notices](#notices), all affecte
 
 **Parser agreement.** The rendering comparison requires Prettier and the reference renderer to read the same input text in the region as raw HTML, in the same inline or block role and Markdown container. If they place earlier raw HTML in different Markdown constructs, as when only Prettier recognizes a footnote definition, the comparison excludes regions starting while an element opened by that HTML remains open. Stability requires no such agreement.
 
+<a id="hidden-task-definitions"></a>**Hidden link definitions in tasks.** A task can start with a link definition that the [reference renderer](#gfm-profile) hides, as in `- [ ] [guide]: /guide`. This includes footnote syntax only when the renderer hides it as a link definition. If the definition affects spacing in the task’s list or an enclosing list, paragraphs in the affected list may gain or lose `<p>` wrappers and accepted HTML there may change layout on later passes.
+
 **Printed layout.** Prettier measures HTML as printed when wrapping prose and padding columns. Formatted blocks must keep their [boundaries and container](#block-html). [Inline tags](#line-breaks) in formatted paragraphs must stay inline after wrapping.
 
 <a id="rejected-regions-on-later-passes"></a>**Later passes.** The plugin may accept a previously rejected region when it reads the text plain Prettier supplied. Plain Prettier can move a rejected tag into another Markdown container or turn a rejected inline tag into a block. It can also expose a tag in a new HTML block, for example when it removes indentation from a setext heading or a link title. If no region enclosing the moved or exposed tag remains accepted, a change in which tags pair on the next pass may alter the layout of previously accepted HTML.
+
+When plain Prettier moves a rejected tag and no region enclosing it remains accepted, previously accepted HTML may change layout on a later pass even if the same tags still pair. This exception applies only to HTML that the new block absorbs or to HTML in a list that becomes loose because of the move.
 
 In list items, Prettier’s Markdown printer can add indentation to the continuation lines of a multi-line inline HTML comment on each pass. The stability guarantee excludes this added indentation.
 
@@ -786,11 +790,11 @@ The plugin may reject any number of [regions](#document-regions) even when no li
 
 The examples must format exactly as shown. When several layouts satisfy the [block](#block-html) or [inline](#inline-html) rules, the choice is unspecified. If none works, the plugin rejects the region.
 
-For each [supported region](#supported-shapes), accepted or rejected, the plugin must preserve [GFM rendering](#gfm-profile) whenever [the parsers agree on the input](#limits) and plain Prettier preserves that rendering. This covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization. Changes elsewhere, even in unsupported regions, leave this guarantee intact.
+For each [supported region](#supported-shapes), accepted or rejected, the plugin must preserve [GFM rendering](#gfm-profile) whenever [the parsers agree on the input](#limits) and plain Prettier preserves that rendering. This covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization and the [limit on paragraph wrappers in task lists](#hidden-task-definitions). Changes elsewhere, even in unsupported regions, leave this guarantee intact.
 
 ### Stability
 
-Accepted HTML in a supported shape reaches its final layout on the first pass. With the same Prettier version, options, and plugin configuration, later passes must reproduce that HTML exactly, even if they reject it. This guarantee is subject to the limits on [later passes](#rejected-regions-on-later-passes) and [HTML interpretation](#html-interpretation).
+Accepted HTML in a supported shape reaches its final layout on the first pass. With the same Prettier version, options, and plugin configuration, later passes must reproduce that HTML exactly, even if they reject it. This guarantee is subject to the limits on [hidden link definitions in tasks](#hidden-task-definitions), [later passes](#rejected-regions-on-later-passes), and [HTML interpretation](#html-interpretation).
 
 ### Output
 

@@ -96,6 +96,7 @@ export declare namespace AST {
 	export type Node = {
 		children?: Node[];
 		position?: Position | undefined;
+		spread?: boolean;
 		type?: string;
 		value?: string;
 	};

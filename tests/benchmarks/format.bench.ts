@@ -24,6 +24,15 @@ const FORMAT_OPTIONS = {
 	tabWidth: 4,
 };
 
+function listWithFootnote(imageCount: number): string {
+	const images = Array.from(
+		{ length: imageCount },
+		() => "<img src='install.png'> Read the guide."
+	).join('\n\n    ');
+
+	return `- ${images}\n\n    # Install\n\n    [^1]: Run the installer from an empty directory and follow the instructions for your operating system.\n`;
+}
+
 async function measure(
 	bench: Bench,
 	input: string,
@@ -106,14 +115,27 @@ test.for([
 		input: TEST_MARKDOWN_REJECTED,
 		notices: 1,
 	},
+	{
+		name: 'a leading image before a heading and a footnote that wraps',
+		input: listWithFootnote(1),
+		notices: 1,
+		proseWrap: 'always' as const,
+	},
+	{
+		name: 'repeated image paragraphs before a heading and a footnote that wraps',
+		input: listWithFootnote(48),
+		notices: 6,
+		proseWrap: 'always' as const,
+	},
 ])(
 	'matches plain Prettier for $name',
-	async ({ input, notices }, { bench }) => {
-		const options = { ...FORMAT_OPTIONS, plugins: [current] };
+	async ({ input, notices, proseWrap }, { bench }) => {
+		const plainOptions = { ...FORMAT_OPTIONS, proseWrap };
+		const options = { ...plainOptions, plugins: [current] };
 		const result = await formatWithNotices(input, options);
 
 		expect(result.notices).toHaveLength(notices);
-		expect(result.output).toBe(await format(input, FORMAT_OPTIONS));
+		expect(result.output).toBe(await format(input, plainOptions));
 
 		await measure(bench, input, options, result);
 	}
@@ -190,6 +212,11 @@ test.for([
 		input: "- [ ] Read <b  title='foo'>one</b> and <i  title='bar'>two</i> before <kbd  title='baz'>Enter</kbd>.\n".repeat(
 			12
 		),
+	},
+	{
+		name: 'leading images in a tight list with a link definition',
+		input: "- <img src='guide.png'> Read the guide.\n- <img src='demo.png'> Try the demo.\n\n    [demo]: /demo\n",
+		proseWrap: 'always' as const,
 	},
 	{
 		name: 'a list paragraph followed by tab-indented HTML',
