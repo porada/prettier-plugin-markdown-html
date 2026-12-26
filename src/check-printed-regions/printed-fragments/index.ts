@@ -207,7 +207,7 @@ export function findChangedRoles(
 	const hardBreaks = new Map<AST.Node, number>();
 
 	for (const fragment of decisions.checkedFragments) {
-		const region = decisions.owners.get(fragment)!;
+		const region = decisions.owners.get(fragment.node)!;
 		const offset = offsets.get(fragment.node);
 
 		if (fragment.isBlock || changes.has(region)) {
@@ -494,7 +494,7 @@ export function findChangedBlocks(
 			continue;
 		}
 
-		const region = decisions.owners.get(fragment)!;
+		const region = decisions.owners.get(fragment.node)!;
 		const rejected = decisions.rejectedRegions.has(region);
 
 		if (rejected && !region.parent) {
@@ -759,7 +759,7 @@ export function listUnmarkableRegions(
 	const changes = new Map<Regions.Region, AST.Point>();
 
 	for (const fragment of decisions.checkedFragments) {
-		const region = decisions.owners.get(fragment)!;
+		const region = decisions.owners.get(fragment.node)!;
 
 		if (!changes.has(region)) {
 			changes.set(region, locateFragment(decisions, fragment, region));

@@ -72,22 +72,21 @@ export default async function decideRegions(
  * outermost region it covers to qualify separately.
  */
 function isSilenced(region: Regions.Region): boolean {
-	const pending = [region];
+	const pending: Array<Regions.JoinedRegion | Regions.Region> = [region];
 
 	for (const current of pending) {
 		if (current.isProtected) {
 			continue;
 		}
 
-		if (current.kind === 'block' && current.joinedRegions) {
-			if (!areJoinedRegionsSilenced(current.joinedRegions)) {
-				return false;
+		if ('joinedRegions' in current && current.joinedRegions) {
+			for (const joined of current.joinedRegions) {
+				pending.push(joined);
 			}
 
 			for (const later of current.laterRegions!) {
 				pending.push(later);
 			}
-
 			continue;
 		}
 
@@ -95,46 +94,21 @@ function isSilenced(region: Regions.Region): boolean {
 			continue;
 		}
 
-		if (hasFormattableHTML(current)) {
-			return false;
+		const regions =
+			'regions' in current ? walkRegions([current]) : [current];
+
+		for (const { fragments } of regions) {
+			if (
+				fragments.some(
+					({ node }) => getIgnoreCommentKind(node) === undefined
+				)
+			) {
+				return false;
+			}
 		}
 	}
 
 	return true;
-}
-
-/**
- * Checks whether each joined region is fully protected, has an embedded
- * `prettier-ignore` comment, or contains only ignore directives.
- */
-function areJoinedRegionsSilenced(
-	joinedRegions: ReadonlyArray<Regions.JoinedRegion>
-): boolean {
-	return joinedRegions.every(
-		(joined) =>
-			joined.isProtected ||
-			findEmbeddedIgnore(joined) !== undefined ||
-			joined.fragments.every(
-				({ node }) => getIgnoreCommentKind(node) !== undefined
-			)
-	);
-}
-
-/**
- * Checks this region and its descendants for HTML beyond ignore directives.
- */
-function hasFormattableHTML(region: Regions.Region): boolean {
-	for (const current of walkRegions([region])) {
-		if (
-			current.fragments.some(
-				({ node }) => getIgnoreCommentKind(node) === undefined
-			)
-		) {
-			return true;
-		}
-	}
-
-	return false;
 }
 
 /**
@@ -155,7 +129,7 @@ export function prepareLayout(decisions: RegionDecisions): LayoutDecisions {
 	const checkedFragments: Regions.Fragment[] = [];
 
 	for (const fragment of decisions.document.fragments) {
-		if (rejectedRegions.has(decisions.owners.get(fragment)!)) {
+		if (rejectedRegions.has(decisions.owners.get(fragment.node)!)) {
 			rejectedNodes.add(fragment.node);
 			continue;
 		}

@@ -65,7 +65,7 @@ export function reportFormatterFailure(
 	const error = createError(
 		cause instanceof SyntaxError ? SyntaxError : Error,
 		'Failed to format HTML with Prettier',
-		{ ...details, vendorMessage: describeFormatterError(cause) }
+		details
 	);
 
 	formatterFailures.add(error);

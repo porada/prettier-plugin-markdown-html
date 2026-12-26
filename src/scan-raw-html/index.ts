@@ -1,7 +1,11 @@
-import type { Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.d.ts';
 import { HTML_WHITESPACE } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
-import { isRawTextTag } from '../html-tags/index.ts';
+import {
+	isPreformattedOrRawTextTag,
+	isRawTextTag,
+} from '../html-tags/index.ts';
+import { reportUnsafeLayout } from '../report-error/index.ts';
 
 type ScannedToken =
 	Regions.ClosingTagToken | Regions.OpaqueToken | Regions.OpeningTagToken;
@@ -36,11 +40,13 @@ const TAG_START_PATTERN = new RegExp(
 
 /**
  * Scans raw tags and opaque constructs in source order. Passes open raw text
- * and unfinished opaque constructs to the next fragment.
+ * and unfinished opaque constructs to the next fragment. When checking a
+ * formatted block, keep preformatted content intact as well.
  */
 export default function scanRawHTML(
 	html: string,
-	state?: ScanState
+	state?: ScanState,
+	formattedBlock?: AST.HTMLNode
 ): { state: ScanState | undefined; tokens: ScannedToken[] } {
 	const tokens: ScannedToken[] = [];
 
@@ -54,9 +60,9 @@ export default function scanRawHTML(
 
 	for (;;) {
 		if (rawText) {
-			const end = findRawTextEnd(html, offset, rawText);
+			const end = findRawTextEnd(html, offset, rawText, formattedBlock);
 
-			if ((end ?? html.length) > offset) {
+			if (formattedBlock !== undefined || (end ?? html.length) > offset) {
 				tokens.push({
 					kind: 'opaque',
 					construct: 'raw-text',
@@ -143,7 +149,12 @@ export default function scanRawHTML(
 			});
 
 			// Self-closing tags leave no raw text to scan.
-			if (!isSelfClosing && isRawTextTag(name)) {
+			if (
+				!isSelfClosing &&
+				(formattedBlock
+					? isPreformattedOrRawTextTag(name)
+					: isRawTextTag(name))
+			) {
 				rawText = name;
 			}
 		}
@@ -158,12 +169,23 @@ export default function scanRawHTML(
 function findRawTextEnd(
 	html: string,
 	start: number,
-	name: string
+	name: string,
+	formattedBlock?: AST.HTMLNode
 ): number | undefined {
-	const pattern = new RegExp(
-		String.raw`<\/[${HTML_WHITESPACE}]*${name}[${HTML_WHITESPACE}]*>`,
-		'gi'
-	);
-	pattern.lastIndex = start;
-	return pattern.exec(html)?.index;
+	const space = `[${HTML_WHITESPACE}]`;
+	const end = formattedBlock
+		? `(?=[${HTML_WHITESPACE}/>])${space}*`
+		: `${space}*>`;
+	const closing = new RegExp(`</${space}*${name}${end}`, 'gi');
+	closing.lastIndex = start;
+	const match = closing.exec(html);
+
+	// A closing tag with a slash or attributes may belong to a script.
+	// Treating it as a boundary could split embedded code.
+	if (formattedBlock && match && html[closing.lastIndex] !== '>') {
+		reportUnsafeLayout(formattedBlock);
+	}
+
+	// Only source scans continue into the next fragment.
+	return match?.index ?? (formattedBlock ? html.length : undefined);
 }

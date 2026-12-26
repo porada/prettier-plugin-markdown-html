@@ -29,7 +29,7 @@ async function parseParagraph(source: string): Promise<{
 
 	return {
 		fragment: createFragment(node.value, { node }),
-		layout: { container: root, paragraph },
+		layout: { container: root, paragraph, snapshots: new Map() },
 	};
 }
 
@@ -510,7 +510,11 @@ test.each([
 				(child): child is AST.HTMLNode => child.type === 'html'
 			)
 			.map((child) => createFragment(child.value, { node: child }));
-		const layout = { container: root, paragraph };
+		const layout = {
+			container: root,
+			paragraph,
+			snapshots: new Map<AST.Node, AST.Node>(),
+		};
 
 		delete node.position;
 

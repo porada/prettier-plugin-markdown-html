@@ -1,21 +1,14 @@
 import type { ParserOptions } from 'prettier';
 import type { AST } from '../types/index.d.ts';
-import { HTML_WHITESPACE } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import createHTMLFormatter, {
 	checkFormattedHTML,
 	isVerbatimComment,
 	trimHTMLWhitespace,
 } from '../format-html/index.ts';
-import { isPreformattedOrRawTextTag } from '../html-tags/index.ts';
 import { IGNORE_COMMENT_PATTERN } from '../markdown-ignore/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
-
-type MarkupToken = {
-	end: number;
-	kind: 'markup' | 'preserved' | 'tag';
-	start: number;
-};
+import scanRawHTML from '../scan-raw-html/index.ts';
 
 // An `undefined` slot represents a marker whose ID is the slot index.
 type Skeleton = {
@@ -68,21 +61,19 @@ async function splitFragments(
 
 	const formatted = marker.removeBreaks(printed);
 
-	const markers = marker.find(formatted);
+	const markers = formatted.matchAll(marker.pattern);
 	const values = new Map<AST.HTMLNode, string>();
 
 	let offset = 0;
-	let markerIndex = 0;
+	let match = markers.next().value;
 
 	for (const [index, node] of pieces.entries()) {
-		const match = markers[markerIndex];
-
 		if (node) {
 			// Only verbatim comments can precede a fragment without a marker.
 			const adjacent = pieces[index + 1] !== undefined;
 			const end = adjacent
 				? findCommentEnd(formatted, offset, node.value)
-				: match?.start;
+				: match?.index;
 
 			if (end === undefined) {
 				reportUnsafeLayout(adjacent ? node : undefined);
@@ -95,12 +86,12 @@ async function splitFragments(
 			continue;
 		}
 
-		if (match?.id !== index) {
+		if (!match || Number(match[1]) !== index) {
 			reportUnsafeLayout();
 		}
 
-		offset = match.end;
-		markerIndex += 1;
+		offset = match.index + match[0].length;
+		match = markers.next().value;
 	}
 
 	return values;
@@ -134,14 +125,10 @@ function buildSkeleton(
 	prefix: string
 ): Skeleton {
 	const pieces: Skeleton['pieces'] = [];
-	let text = prefix;
+	const lines = prefix ? [prefix] : [];
 
 	function addMarker(): void {
-		if (text) {
-			text += '\n';
-		}
-
-		text += marker.create(pieces.length);
+		lines.push(marker.create(pieces.length));
 		pieces.push(undefined);
 	}
 
@@ -162,12 +149,8 @@ function buildSkeleton(
 				addMarker();
 			}
 
-			if (text) {
-				text += '\n';
-			}
-
 			const source = child.value.replace(/\r?\n$/, '');
-			text += broken.has(child) ? marker.insertBreak(source) : source;
+			lines.push(broken.has(child) ? marker.insertBreak(source) : source);
 			pieces.push(child);
 			previous = child;
 		} else {
@@ -186,12 +169,12 @@ function buildSkeleton(
 	}
 
 	addMarker();
-	return { pieces, text };
+	return { pieces, text: lines.join('\n') };
 }
 
 type Marker = {
+	pattern: RegExp;
 	create: (id: number) => string;
-	find: (text: string) => Array<{ end: number; id: number; start: number }>;
 	insertBreak: (html: string) => string;
 	removeBreaks: (text: string) => string;
 };
@@ -222,13 +205,6 @@ function createMarker(scope: AST.BlockScope): Marker {
 		create(id) {
 			return `<!--${name}-${id}-->`;
 		},
-		find(text) {
-			return [...text.matchAll(markerPattern)].map((match) => ({
-				end: match.index + match[0].length,
-				id: Number(match[1]),
-				start: match.index,
-			}));
-		},
 		insertBreak(html) {
 			const tagEnd = findTagEnd(html, html.search(/\S/));
 
@@ -242,6 +218,7 @@ function createMarker(scope: AST.BlockScope): Marker {
 			const rest = html.slice(tagEnd);
 			return `${html.slice(0, tagEnd)}\n<div ${name}-break></div>${/^[\t ]*\n/.test(rest) ? '' : '\n'}${rest}`;
 		},
+		pattern: markerPattern,
 		removeBreaks(text) {
 			return text.replaceAll(breakPattern, '');
 		},
@@ -258,7 +235,7 @@ function checkAddedBlankLines(value: string, node: AST.HTMLNode): void {
 		return;
 	}
 
-	const tokens = scanMarkup(value, node);
+	const { tokens } = scanRawHTML(value, undefined, node);
 
 	if (/\n[\t ]*\n/.test(node.value)) {
 		return;
@@ -267,8 +244,12 @@ function checkAddedBlankLines(value: string, node: AST.HTMLNode): void {
 	for (const { index } of value.matchAll(/\n(?:[\t ]*\n)+/g)) {
 		if (
 			!tokens.some(
-				({ end, kind, start }) =>
-					kind !== 'markup' && start <= index && index < end
+				(token) =>
+					(token.kind === 'opening-tag' ||
+						(token.kind === 'opaque' &&
+							token.construct === 'raw-text')) &&
+					token.start <= index &&
+					index < token.end!
 			)
 		) {
 			reportUnsafeLayout(node);
@@ -287,79 +268,18 @@ export function hasSplitPreservedElement(
 ): boolean {
 	return (
 		starts.length > 1 &&
-		scanMarkup(html, node).some(
-			({ end, kind, start }) =>
-				kind === 'preserved' &&
+		scanRawHTML(html, undefined, node).tokens.some(
+			(token) =>
+				token.kind === 'opaque' &&
+				token.construct === 'raw-text' &&
 				starts.some(
 					(offset, index) =>
-						index > 0 && start <= offset && offset <= end
+						index > 0 &&
+						token.start <= offset &&
+						offset <= token.end!
 				)
 		)
 	);
-}
-
-/**
- * Scans HTML for comments, opening tags, other markup, and preserved raw text
- * and preformatted content, in source order. Quoted attribute values stay
- * within their tags. Skips ordinary text and rejects ambiguous closing tags.
- */
-function scanMarkup(html: string, node: AST.HTMLNode): MarkupToken[] {
-	const tokens: MarkupToken[] = [];
-	const markup = /<(?:([a-z][^\s/>]*)|[!/?])/gi;
-
-	for (let match = markup.exec(html); match; match = markup.exec(html)) {
-		const { index } = match;
-		const [, name] = match;
-		let next: number;
-
-		if (name) {
-			/* v8 ignore start -- @preserve */
-			next = findTagEnd(html, index) ?? html.length;
-			/* v8 ignore stop -- @preserve */
-			tokens.push({ end: next, kind: 'tag', start: index });
-		} else {
-			// Except in comments, the first `>` ends this markup.
-			const comment = html.startsWith('<!--', index);
-			const delimiter = comment ? '-->' : '>';
-			const close = html.indexOf(delimiter, comment ? index + 4 : index);
-			next =
-				close === -1
-					? /* v8 ignore next -- @preserve */ html.length
-					: close + delimiter.length;
-			tokens.push({ end: next, kind: 'markup', start: index });
-		}
-
-		// Prettier’s parser closes self-closing tags of any element.
-		if (
-			name &&
-			isPreformattedOrRawTextTag(name) &&
-			!html.slice(index, next).endsWith('/>')
-		) {
-			// A slash or attribute after the name in a closing tag makes the
-			// end of the element ambiguous. Prettier can read `</script/>` as
-			// embedded code, so splitting there could break the script.
-			const closingTagPattern = new RegExp(
-				String.raw`<\/[${HTML_WHITESPACE}]*${name}(?=[${HTML_WHITESPACE}/>])[${HTML_WHITESPACE}]*`,
-				'gi'
-			);
-			closingTagPattern.lastIndex = next;
-			const closing = closingTagPattern.exec(html);
-
-			if (closing && html[closingTagPattern.lastIndex] !== '>') {
-				reportUnsafeLayout(node);
-			}
-
-			/* v8 ignore next -- @preserve */
-			const end = closing?.index ?? html.length;
-
-			tokens.push({ end, kind: 'preserved', start: next });
-			next = end;
-		}
-
-		markup.lastIndex = next;
-	}
-
-	return tokens;
 }
 
 /**

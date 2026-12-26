@@ -44,11 +44,7 @@ export default async function layOutInlineHTML(
 			layout.paragraph.children?.[0] === node &&
 			!isTaskParagraph(layout.container, layout.paragraph)
 		) {
-			await keepLeadingTagInParagraph(
-				node,
-				layout.paragraph.children[1],
-				options
-			);
+			await keepLeadingTagInParagraph(node, layout, options);
 		}
 	}
 }
@@ -119,9 +115,10 @@ function createTagFormatter(options: ParserOptions) {
  */
 async function keepLeadingTagInParagraph(
 	node: AST.HTMLNode,
-	next: AST.Node | undefined,
+	{ paragraph, snapshots }: AST.InlineLayout,
 	options: ParserOptions
 ): Promise<void> {
+	const [, next] = paragraph.children!;
 	const separator = next?.type === 'sentence' ? next.children?.[0] : next;
 
 	if (!isAloneOnLine(node.value, separator, options)) {
@@ -129,7 +126,10 @@ async function keepLeadingTagInParagraph(
 	}
 
 	if (separator?.type === 'whitespace') {
-		lockSeparator(separator);
+		// Literal text keeps the tag and the next word on the same line.
+		snapshots.set(separator, { ...separator });
+		separator.type = 'text';
+		separator.value = ' ';
 
 		return;
 	}
@@ -191,12 +191,4 @@ function isAloneOnLine(
 					separator.value?.includes('\n') === true)));
 
 	return isLineEnd && !value.includes('\n') && startsHTMLBlock(value);
-}
-
-/**
- * Prevents a line break at the separator by printing it as literal text.
- */
-function lockSeparator(separator: AST.Node): void {
-	separator.type = 'text';
-	separator.value = ' ';
 }

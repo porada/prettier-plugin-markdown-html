@@ -132,7 +132,9 @@ test('lists the HTML of rejected regions nested 10,000 deep', () => {
 	const fragments = regions.flatMap((region) => region.fragments);
 	const decisions = {
 		document: { fragments },
-		owners: new Map(regions.map((region) => [region.fragments[0], region])),
+		owners: new Map(
+			regions.map((region) => [region.fragments[0]!.node, region])
+		),
 		problems: new Map([
 			[regions[0], { kind: 'input', position: regions[0]!.position }],
 		]),
@@ -156,7 +158,7 @@ test('lists the HTML of a rejected region with 200,000 fragments', () => {
 	} as unknown as Regions.Region;
 	const decisions = {
 		document: { fragments },
-		owners: new Map(fragments.map((fragment) => [fragment, region])),
+		owners: new Map(fragments.map((fragment) => [fragment.node, region])),
 		problems: new Map([
 			[region, { kind: 'open-elements', position: region.position }],
 		]),

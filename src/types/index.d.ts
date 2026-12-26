@@ -66,15 +66,13 @@ export namespace AST {
 		endsOpenBlocks: boolean;
 		formattedNodes: WeakSet<Node>;
 		ignoredNodes: ReadonlySet<Node>;
-		// In a tight list item, Prettier prints each child on the line after
-		// the previous one, with no blank lines between or after the children.
-		isPrintedTight: boolean;
 		prefixWidth: number;
 	};
 
 	export type InlineLayout = {
 		container: ParentNode;
 		paragraph: Node;
+		snapshots: Map<Node, Node>;
 	};
 
 	export type Fragment = {
@@ -173,7 +171,7 @@ export namespace Regions {
 		// The enclosing HTML elements determine each container’s layout.
 		containerAncestors: Map<AST.Node, string[]>;
 		document: Document;
-		owners: Map<Fragment, Region>;
+		owners: Map<AST.HTMLNode, Region>;
 		// The outermost regions appear in source order.
 		regions: Region[];
 	};

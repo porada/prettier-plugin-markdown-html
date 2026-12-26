@@ -77,9 +77,7 @@ export default async function layOutHTMLBlocks(
 
 		if (
 			reading.blockStarts.length > 1 ||
-			(reading.isInBlock &&
-				isHTMLNode(next) &&
-				isPrintedOnNextLine(scope, node, next))
+			(reading.isInBlock && isHTMLNode(next) && isAdjacent(node, next))
 		) {
 			boundary ??= node;
 		}
@@ -201,7 +199,8 @@ function isAdjacent(node: AST.Node, next: AST.Node): boolean {
 }
 
 /**
- * Checks whether an open HTML block would change how later siblings are read.
+ * Checks whether opening a block would absorb adjacent HTML. The trial print
+ * catches Markdown that Prettier puts on the next line, including in lists.
  */
 function wouldAbsorbSiblings(
 	scope: AST.BlockScope,
@@ -211,7 +210,7 @@ function wouldAbsorbSiblings(
 	let previous = node;
 
 	for (const next of scope.children.slice(scope.children.indexOf(node) + 1)) {
-		if (!isPrintedOnNextLine(scope, previous, next)) {
+		if (next.type !== 'html' || !isAdjacent(previous, next)) {
 			return false;
 		}
 
@@ -235,21 +234,6 @@ function wouldAbsorbSiblings(
 	}
 
 	return false;
-}
-
-/**
- * Checks whether Prettier’s Markdown printer always puts a sibling on the line
- * right after an HTML node: in an item it prints tight, or as an HTML block on
- * the next line. The role check finds other Markdown printed there.
- */
-function isPrintedOnNextLine(
-	scope: AST.BlockScope,
-	node: AST.HTMLNode,
-	next: AST.Node
-): boolean {
-	return (
-		scope.isPrintedTight || (next.type === 'html' && isAdjacent(node, next))
-	);
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { NativeHTMLNode } from '../format-html/index.ts';
-import type { AST, Regions } from '../types/index.d.ts';
+import type { Regions } from '../types/index.d.ts';
 import { parseNativeHTML, visitHTML } from '../format-html/index.ts';
 import { isPreformattedOrRawTextTag, isVoidTag } from '../html-tags/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
@@ -367,7 +367,7 @@ async function findContainerRegions(
 
 	function register<T extends Regions.Region>(region: T): T {
 		for (const fragment of region.fragments) {
-			owners.set(fragment, region);
+			owners.set(fragment.node, region);
 		}
 		return region;
 	}
@@ -397,7 +397,24 @@ async function findContainerRegions(
 	}
 
 	if (matching.overflow) {
-		const fragments = collectFragments(container);
+		const pending = [container];
+		const parts: Regions.Fragment[][] = [];
+
+		for (const current of pending) {
+			parts.push(current.blocks);
+
+			for (const inline of current.inlines) {
+				if (!inline.isSetext) {
+					parts.push(inline.fragments);
+				}
+			}
+
+			for (const nested of current.containers) {
+				pending.push(nested);
+			}
+		}
+
+		const fragments = parts.flat();
 		const isProtected = fragments.every(
 			({ node, protection }) =>
 				protection !== undefined ||
@@ -416,7 +433,7 @@ async function findContainerRegions(
 		return [region];
 	}
 
-	const spans = findSpans(container, matching, children.length);
+	const { spans, unclosed } = findSpans(container, matching);
 	const contextAt = (index: number) => [
 		...ancestors,
 		...(matching.openElementsAfter.findLast(
@@ -438,7 +455,7 @@ async function findContainerRegions(
 		for (const element of elements) {
 			if (leavesInlineTextOpen(element)) {
 				openText.push(element);
-				spans.push([index, children.length]);
+				unclosed.add(index);
 			}
 		}
 
@@ -462,7 +479,41 @@ async function findContainerRegions(
 		}
 	}
 
-	const runs = groupBlocks(blocks, spans, container, protections);
+	const bounds = findRuns(spans);
+	const startOf = ({ index }: Regions.Fragment) =>
+		bounds.get(index)?.[0] ?? index;
+	const groups = Map.groupBy(blocks, startOf);
+
+	// When an opening tag has no end, all runs enclosing it extend to
+	// the container’s end. Keep their original bounds for ignore directives.
+	let extendedStart = children.length;
+	const joined: Regions.JoinedRegion[] = [];
+	let coveredUntil = -1;
+
+	if (unclosed.size > 0) {
+		for (let index = children.length - 1; index >= 0; index--) {
+			if (
+				unclosed.has(index) ||
+				(bounds.get(index)?.[1] ?? index) >= extendedStart
+			) {
+				extendedStart = index;
+				unclosed.add(index);
+			}
+		}
+	}
+
+	function blockRun(
+		firstIndex: number,
+		fragments: Regions.Fragment[],
+		lastIndex = bounds.get(firstIndex)?.[1] ?? firstIndex
+	): Regions.JoinedRegion {
+		const isProtected = children
+			.slice(firstIndex, lastIndex + 1)
+			.every((node) => protections.has(node));
+
+		return { firstIndex, fragments, isProtected, lastIndex };
+	}
+
 	const inlineAt = Map.groupBy(inlines, (inline) => inline.index);
 	const nestedAt = Map.groupBy(
 		container.containers,
@@ -470,7 +521,6 @@ async function findContainerRegions(
 	);
 
 	const firstOpen = openText[0]?.opening.fragment;
-	const joined = new Set<number>();
 
 	function attach(
 		region: Regions.Region,
@@ -480,7 +530,7 @@ async function findContainerRegions(
 		region.parent = parent;
 		(parent?.regions ?? outer).push(region);
 
-		if (parent?.laterRegions && !joined.has(index)) {
+		if (parent?.laterRegions && index > coveredUntil) {
 			parent.laterRegions.push(region);
 		}
 	}
@@ -493,45 +543,42 @@ async function findContainerRegions(
 		}
 
 		const previous = stack.at(-1);
-		const run = runs.get(index);
+		const fragments = groups.get(index);
+		const extended = index === extendedStart;
+
+		// Record only the outermost original runs for notice suppression.
+		if (fragments && unclosed.has(index) && index > coveredUntil) {
+			const run = blockRun(index, fragments);
+			joined.push(run);
+			coveredUntil = run.lastIndex;
+		}
+
+		let run: Regions.JoinedRegion | undefined;
+
+		if (extended) {
+			run = blockRun(
+				index,
+				blocks.filter((block) => unclosed.has(startOf(block))),
+				children.length - 1
+			);
+		} else if (fragments && !unclosed.has(index)) {
+			run = blockRun(index, fragments);
+		}
 
 		if (run) {
 			const region = createBlock(run, contextAt(index));
 			attach(region, previous, index);
 			stack.push(region);
 
-			if (run.lastIndex === children.length) {
-				// All open-ended spans share one endpoint. Recover the runs
-				// they joined so directives silence only the HTML they cover.
-				region.lastIndex--;
-				region.elements = [...openText];
-				region.joinedRegions = [];
+			if (extended) {
+				region.elements = openText;
+				region.joinedRegions = joined;
 				region.laterRegions = [];
-				const closed = spans.filter(
-					([start, end]) => start >= index && end < children.length
-				);
-
-				for (const part of groupBlocks(
-					run.fragments,
-					closed,
-					container,
-					protections
-				).values()) {
-					if (joined.has(part.firstIndex)) {
-						continue;
-					}
-
-					region.joinedRegions.push(part);
-
-					for (let i = part.firstIndex; i <= part.lastIndex; i++) {
-						joined.add(i);
-					}
-				}
 			}
 		}
 
 		// If a table cell opens the run, earlier cells stay outside it.
-		let before = run && firstOpen?.index === index;
+		let before = extended && firstOpen?.index === index;
 
 		for (const inline of inlineAt.get(index) ?? []) {
 			if (inline.node === firstOpen?.block) {
@@ -555,79 +602,13 @@ async function findContainerRegions(
 	}
 
 	for (const element of matching.elements) {
-		owners.get(element.opening.fragment)!.elements.push(element);
+		owners.get(element.opening.fragment.node)!.elements.push(element);
 	}
 
 	for (const tag of matching.unpairedClosingTags) {
-		owners.get(tag.fragment)!.unpairedClosingTags.push(tag);
+		owners.get(tag.fragment.node)!.unpairedClosingTags.push(tag);
 	}
 	return outer;
-}
-
-/**
- * Collects all eligible fragments below a container that exceeds the limit.
- */
-function collectFragments(container: Regions.Container): Regions.Fragment[] {
-	const pending = [container];
-	const fragments: Regions.Fragment[] = [];
-
-	for (const current of pending) {
-		for (const fragment of current.blocks) {
-			fragments.push(fragment);
-		}
-
-		for (const inline of current.inlines) {
-			if (!inline.isSetext) {
-				for (const fragment of inline.fragments) {
-					fragments.push(fragment);
-				}
-			}
-		}
-
-		for (const nested of current.containers) {
-			pending.push(nested);
-		}
-	}
-	return fragments;
-}
-
-/**
- * Groups each run’s own fragments under its first block. The extra endpoint
- * past the last child distinguishes an open run from a closed one.
- */
-function groupBlocks(
-	blocks: Regions.Fragment[],
-	spans: Span[],
-	container: Regions.Container,
-	protections: ReadonlyMap<AST.Node, Regions.Protection>
-): Map<number, Regions.JoinedRegion> {
-	const { children } = container.node;
-	const runs = findRuns(spans);
-	const fragmentsByStart = Map.groupBy(
-		blocks,
-		({ index }) => runs.get(index)?.[0] ?? index
-	);
-	const extended = runs.get(children.length);
-
-	if (extended && !fragmentsByStart.has(extended[0])) {
-		fragmentsByStart.set(extended[0], []);
-	}
-
-	const groups = new Map<number, Regions.JoinedRegion>();
-
-	for (const [firstIndex, fragments] of fragmentsByStart) {
-		const lastIndex = runs.get(firstIndex)?.[1] ?? firstIndex;
-		const isProtected = children
-			.slice(firstIndex, lastIndex + 1)
-			.every((node) => protections.has(node));
-		groups.set(firstIndex, {
-			firstIndex,
-			fragments,
-			isProtected,
-			lastIndex,
-		});
-	}
-	return groups;
 }
 
 /**
@@ -695,40 +676,36 @@ function leavesInlineTextOpen(element: Regions.Element): boolean {
 }
 
 /**
- * Finds the spans of container children covered by raw elements or unclosed
- * opaque constructs. Open-ended spans extend past the last child so a final
- * HTML block can still form its own region.
+ * Keeps closed spans separate from openings that reject the rest of the container.
  */
-function findSpans(
-	container: Regions.Container,
-	matching: Matching,
-	containerEnd: number
-): Span[] {
+function findSpans(container: Regions.Container, matching: Matching) {
 	const spans: Span[] = [];
+	const unclosed = new Set<number>();
 
 	for (const element of matching.elements) {
-		const { end, opening } = element;
+		const start = element.opening.fragment.index;
+		const end = findEndFragment(element)?.index;
 
-		if (end !== 'implicit' && end !== 'opening-tag') {
-			spans.push([
-				opening.fragment.index,
-				findEndFragment(element)?.index ?? containerEnd,
-			]);
+		if (end === undefined) {
+			unclosed.add(start);
+		} else if (start !== end) {
+			spans.push([start, end]);
 		}
 	}
 
 	// Raw text that continues past its fragment belongs to its element.
 	for (const fragment of container.blocks) {
-		for (const token of fragment.tokens) {
-			if (
-				token.kind === 'opaque' &&
-				token.end === undefined &&
-				token.construct !== 'raw-text'
-			) {
-				spans.push([fragment.index, containerEnd]);
-			}
+		if (
+			fragment.tokens.some(
+				(token) =>
+					token.kind === 'opaque' &&
+					token.end === undefined &&
+					token.construct !== 'raw-text'
+			)
+		) {
+			unclosed.add(fragment.index);
 		}
 	}
 
-	return spans;
+	return { spans, unclosed };
 }

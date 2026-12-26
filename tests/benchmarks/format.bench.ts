@@ -119,6 +119,23 @@ test.for([
 	}
 );
 
+test('formats a preformatted block beside rejected list HTML', async ({
+	bench,
+}) => {
+	const input =
+		"1. <!-- Comment --><span>\n   text\n   <pre>bar</pre></span>\n   more\n2. next\n\n<pre   id='example'>foo\n\nbar</pre>\n";
+	const options = { ...FORMAT_OPTIONS, plugins: [current] };
+	const result = await formatWithNotices(input, options);
+	const plain = await format(input, FORMAT_OPTIONS);
+
+	expect(result.notices).toHaveLength(1);
+	expect(result.output).toBe(
+		plain.replace("<pre   id='example'>foo", '<pre id="example">\nfoo')
+	);
+
+	await measure(bench, input, options, result);
+});
+
 test('formats inline tags between rejected images', async ({ bench }) => {
 	const input =
 		"<img\n  src='foo'>\n\nfoo <b   title='bar'>baz</b>\n\n".repeat(20);

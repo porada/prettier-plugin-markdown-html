@@ -36,6 +36,19 @@ test('keeps quoted brackets inside their tags', () => {
 	]);
 });
 
+test('keeps preformatted text through the end of a formatted block', () => {
+	const value = '<pre>foo\n\n<div>';
+	const node = { type: 'html', value } as const;
+
+	expect(scanRawHTML(value, undefined, node).tokens.slice(1)).toStrictEqual([
+		{ construct: 'raw-text', end: value.length, kind: 'opaque', start: 5 },
+	]);
+	expect(scanRawHTML(value).tokens[1]).toMatchObject({
+		kind: 'opening-tag',
+		name: 'div',
+	});
+});
+
 test('recognizes self-closing tags of any element', () => {
 	expect(scanRawHTML('<div /><script/>').tokens).toStrictEqual([
 		{

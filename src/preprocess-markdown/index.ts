@@ -20,10 +20,10 @@ import { walkMarkdown } from '../markdown-depth/index.ts';
 import { getLayoutNode, reportUnsafeLayout } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
-type ScopeLayout = Pick<
-	AST.BlockScope,
-	'endsOpenBlocks' | 'isPrintedTight' | 'prefixWidth'
-> & { inOrderedList: boolean; markerWidth: number };
+type ScopeLayout = Pick<AST.BlockScope, 'endsOpenBlocks' | 'prefixWidth'> & {
+	inOrderedList: boolean;
+	markerWidth: number;
+};
 
 type ListScope = { container: AST.ParentNode; scope: AST.BlockScope };
 
@@ -32,12 +32,7 @@ type ScopeState = {
 	formattedNodes: WeakSet<AST.Node>;
 	ignoredNodes: ReadonlySet<AST.Node>;
 	options: ParserOptions;
-};
-
-// A snapshot holds the node’s own properties so a failed layout can be undone.
-type NodeSnapshot = {
-	node: AST.Node;
-	properties: Record<string, unknown>;
+	snapshots: Map<AST.Node, AST.Node>;
 };
 
 // Trial and final prints share the HTML nodes formatted in each prepared tree.
@@ -56,7 +51,6 @@ const MAX_LIST_NUMBER = 999_999_999;
 const ROOT_LAYOUT: ScopeLayout = {
 	endsOpenBlocks: true,
 	inOrderedList: false,
-	isPrintedTight: false,
 	markerWidth: 0,
 	prefixWidth: 0,
 };
@@ -81,10 +75,12 @@ export default async function preprocessMarkdown(
 
 	const formattedNodes = new WeakSet<AST.Node>();
 	const { fragments, ignoredNodes } = decisions.document;
-	const snapshots = Array.from(walkMarkdown(root), ({ node }) => ({
-		node,
-		properties: { ...node },
-	}));
+
+	// Keep the original HTML across retries, even after a region falls back.
+	// Inline layout also saves each whitespace node it changes.
+	const snapshots = new Map<AST.Node, AST.Node>(
+		fragments.map(({ node }) => [node, { ...node }])
+	);
 	formattedHTMLNodesByRoot.set(root, formattedNodes);
 
 	// Each failed attempt rejects at least one more region.
@@ -96,6 +92,7 @@ export default async function preprocessMarkdown(
 				formattedNodes,
 				ignoredNodes,
 				options,
+				snapshots,
 			},
 			print
 		);
@@ -147,7 +144,8 @@ async function layOutDocument(
 	state: ScopeState,
 	print: TrialPrinter
 ): Promise<LayoutRejections> {
-	const { decisions, formattedNodes, ignoredNodes, options } = state;
+	const { decisions, formattedNodes, ignoredNodes, options, snapshots } =
+		state;
 	const { blockFragments, containerAncestors, rejectedNodes } = decisions;
 	const listScopes: ListScope[] = [];
 
@@ -204,7 +202,7 @@ async function layOutDocument(
 		const layout =
 			node.type === 'paragraph' &&
 			container.node.children[region.index] === node
-				? { container: container.node, paragraph: node }
+				? { container: container.node, paragraph: node, snapshots }
 				: undefined;
 
 		try {
@@ -258,22 +256,27 @@ function* listBlockScopes(
 		if (child.type === 'blockquote') {
 			yield* listBlockScopes(child, options, {
 				...layout,
-				isPrintedTight: false,
 				markerWidth: 0,
 				prefixWidth:
 					(index === 0 ? layout.prefixWidth : nestedWidth) + 2,
 			});
 		} else if (child.type === 'list') {
-			const inOrderedList =
-				layout.inOrderedList ||
-				(child as { ordered?: boolean }).ordered === true;
+			const ordered = (child as { ordered?: boolean }).ordered === true;
+			const repeat = ordered && isNumberedAsOne(child, options);
 
 			for (const [itemIndex, item] of child.children.entries()) {
 				if (!isParentNode(item)) {
 					continue;
 				}
 
-				const width = getListMarkerWidth(child, itemIndex, options);
+				const width = ordered
+					? getOrderedMarkerWidth(
+							child,
+							itemIndex,
+							repeat,
+							options.tabWidth
+						)
+					: 2;
 
 				// Prettier indents nested lists by up to three extra spaces. It
 				// does the same for block quotes after the first child.
@@ -282,11 +285,7 @@ function* listBlockScopes(
 					options,
 					{
 						endsOpenBlocks: false,
-						inOrderedList,
-						isPrintedTight: !isPrintedLooseItem(
-							item,
-							child.children[itemIndex + 1]
-						),
+						inOrderedList: ordered || layout.inOrderedList,
 						markerWidth: width,
 						prefixWidth: nestedWidth + width,
 					},
@@ -385,10 +384,7 @@ function rejectLayout(
 	const node = getLayoutNode(error);
 
 	if (node) {
-		const fragment = decisions.document.fragments.find(
-			(candidate) => candidate.node === node
-		)!;
-		const region = decisions.owners.get(fragment)!;
+		const region = decisions.owners.get(node)!;
 		const position = node.position?.start ?? region.position;
 		return [{ region, problem: describeLayoutFailure(error, position) }];
 	}
@@ -486,10 +482,10 @@ function containsNode(node: AST.Node, nodes: ReadonlySet<AST.Node>): boolean {
  * what the failed layout recorded for them.
  */
 function restoreNodes(
-	snapshots: ReadonlyArray<NodeSnapshot>,
+	snapshots: ReadonlyMap<AST.Node, AST.Node>,
 	formattedNodes: WeakSet<AST.Node>
 ): void {
-	for (const { node, properties } of snapshots) {
+	for (const [node, properties] of snapshots) {
 		for (const key of Object.keys(node)) {
 			// Formatting currently adds no properties. Remove any it might add
 			// before retrying layout.
@@ -505,55 +501,29 @@ function restoreNodes(
 }
 
 /**
- * Checks whether Prettier’s Markdown printer prints a list item loose, with
- * blank lines between its children and after it.
+ * Includes the spaces Prettier adds after an ordered list marker to align
+ * the item with a tab stop.
  */
-function isPrintedLooseItem(
-	item: AST.Node,
-	next: AST.Node | undefined
-): boolean {
-	const end = item.position?.end.line;
-	const nextStart = next?.position?.start.line;
-
-	return (
-		(item as { spread?: boolean }).spread === true ||
-		(end !== undefined && nextStart !== undefined && end + 1 < nextStart)
-	);
-}
-
-/**
- * Returns the width of the marker that Prettier prints for a list item,
- * including the spaces after it. Accounts for Prettier’s repeated `1.`
- * numbering and alignment of ordered markers to tab stops.
- */
-function getListMarkerWidth(
+function getOrderedMarkerWidth(
 	list: AST.ParentNode,
 	index: number,
-	options: ParserOptions
+	repeat: boolean,
+	tabWidth: number
 ): number {
-	const { isAligned, ordered, start } = list as {
+	const { isAligned, start } = list as {
 		isAligned?: boolean;
-		ordered?: boolean;
 		start?: unknown;
 	};
-
-	if (!ordered) {
-		return 2;
-	}
-
 	const first = typeof start === 'number' ? start : 1;
-	let number = Math.min(first + index, MAX_LIST_NUMBER);
+	let number = first;
 
-	if (index === 0) {
-		number = first;
-	} else if (isNumberedAsOne(list, options)) {
-		number = 1;
+	if (index > 0) {
+		number = repeat ? 1 : Math.min(first + index, MAX_LIST_NUMBER);
 	}
 
 	const width = `${number}. `.length;
-	const remainder = width % options.tabWidth;
-	const alignment = remainder === 0 ? 0 : options.tabWidth - remainder;
-
+	const remainder = width % tabWidth;
+	const alignment = remainder === 0 ? 0 : tabWidth - remainder;
 	return isAligned && alignment < 4 ? width + alignment : width;
 }
 
@@ -575,11 +545,7 @@ function isNumberedAsOne(
 			)
 		);
 
-	if (second !== 1) {
-		return false;
-	}
-
-	return first !== 0 || third === 1;
+	return second === 1 && (first !== 0 || third === 1);
 }
 
 /**
