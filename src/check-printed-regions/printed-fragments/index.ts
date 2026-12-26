@@ -205,6 +205,7 @@ export function findChangedRoles(
 	// Reuse each paragraph’s layout details and hard break count across tags.
 	const paragraphs = new Map<AST.Node, PrintedParagraph>();
 	const hardBreaks = new Map<AST.Node, number>();
+	const labelTags = findLabelTags(text, decisions.document.source);
 
 	for (const fragment of decisions.checkedFragments) {
 		const region = decisions.owners.get(fragment.node)!;
@@ -224,6 +225,8 @@ export function findChangedRoles(
 		if (
 			!inline ||
 			inline.isInReferenceLabel !== fragment.isInReferenceLabel ||
+			(inline.tag.value !== fragment.source &&
+				labelTags.has(inline.tag.position!.start.offset!)) ||
 			(fragment.isInReferenceLabel && inline.tag.value!.includes('\n')) ||
 			(fragment.block?.type === 'heading' &&
 				(inline.block.type !== 'heading' ||
@@ -235,12 +238,12 @@ export function findChangedRoles(
 		} else if (
 			fragment.block?.type === 'paragraph' &&
 			((!paragraphs.has(inline.block) &&
-				isTaskParagraph(fragment.container.node, fragment.block) &&
-				!(fragment.container.node as { checked?: boolean }).checked &&
-				hasCheckedMarker(
+				fragment.container.kind === 'listItem' &&
+				fragment.container.node.children[0] === fragment.block &&
+				getTaskState(
 					decisions.document.source,
 					fragment.container.node
-				) !== hasCheckedMarker(text, inline.container.node)) ||
+				) !== getTaskState(text, inline.container.node)) ||
 				changesParagraph(
 					inline,
 					text,
@@ -283,13 +286,60 @@ function changesParagraph(
 }
 
 /**
- * Checks the first line for `[x]` or `[X]`. Even inside a tag, either marker
- * can make GFM render an unchecked task as checked.
+ * Finds possible tag starts in the trial print’s reference labels. GFM can
+ * recognize definitions inside math and read labels across Prettier blocks.
  */
-function hasCheckedMarker(text: string, item: AST.Node): boolean {
-	const { end, start } = item.position!;
+function findLabelTags(text: string, source: string): Set<number> {
+	const tags = new Set<number>();
+	const hasDefinition = [text, source].some(
+		(input) =>
+			input.includes(']:') &&
+			labels(input).some(
+				({ end, label }) => input[end] === ':' && label.includes('<')
+			)
+	);
 
-	return /^[^\n]*\[x\]/i.test(text.slice(start.offset, end.offset));
+	if (hasDefinition) {
+		for (const { label, start } of labels(text)) {
+			for (const tag of label.matchAll(/</g)) {
+				tags.add(start + tag.index);
+			}
+		}
+	}
+
+	return tags;
+}
+
+/**
+ * Yields possible reference labels and their offsets. Scans the raw text to
+ * distinguish escaped brackets from label delimiters.
+ */
+function* labels(text: string) {
+	let start = -1;
+
+	// Matching an unclosed label all at once can exhaust the regex stack.
+	for (const { 0: token, index } of text.matchAll(/\\[^]|[[\]]/g)) {
+		if (token === '[') {
+			start = index;
+		} else if (token === ']' && start !== -1) {
+			yield { end: index + 1, label: text.slice(start, index), start };
+			start = -1;
+		}
+	}
+}
+
+/**
+ * Returns the task’s checked state or `undefined` for an ordinary list item.
+ * GFM can recognize a checkbox that Prettier treats as prose. A later `[x]` or
+ * `[X]` on the first line can mark the task as checked, even inside HTML.
+ */
+function getTaskState(text: string, item: AST.Node): boolean | undefined {
+	const { end, start } = item.position!;
+	const line = text.slice(start.offset, end.offset).split('\n', 1)[0]!;
+
+	return /^\S+[ \t\v\f]+\[[ x]\][ \t\v\f]/i.test(line)
+		? /\[x\]/i.test(line)
+		: undefined;
 }
 
 /**

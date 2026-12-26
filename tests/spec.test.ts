@@ -326,6 +326,11 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 			output: '[<b>Prettier</b>][home]\n\n[home]: https://prettier.io\n',
 		},
 		{
+			context: 'an inline link near a URL in angle brackets',
+			input: "[<img src='foo.png'>](foo)\n\n[foo]: <https://example.com>\n[bar]: /bar\n",
+			output: '[<img src="foo.png" />](foo)\n\n[foo]: https://example.com\n[bar]: /bar\n',
+		},
+		{
 			context: 'brackets without a link reference definition',
 			input: '[<b   >Prettier</b>]\n',
 			output: '[<b>Prettier</b>]\n',
@@ -382,6 +387,57 @@ Press <kbd class='key'>⌘</kbd>+<kbd class='key'>S</kbd> to save the file.
 			expect(secondPass.notices).toHaveLength(1);
 		}
 	);
+
+	test.each([
+		{ effect: 'create', tag: '<br />' },
+		{ effect: 'remove', tag: '<br>' },
+	])(
+		'rejects edits that would $effect a link defined inside math',
+		async ({ tag }) => {
+			const input = `See [a<br>b].\n\n$$\n\n[a${tag}b]: /link\n\n$$\n`;
+			const plain = await format(input, {
+				...SPEC_EXAMPLE_OPTIONS,
+				plugins: [],
+			});
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(plain);
+			expect(notices).toHaveLength(1);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+		}
+	);
+
+	test.each([
+		{
+			context: 'with an escaped bracket',
+			input: 'Use [items\\[0\\]<br>value].\n\n$$\n\n[items\\[0\\]<br />value]: /link\n\n$$\n',
+		},
+		{
+			context: 'in the text of an inline link',
+			input: 'See [guide][a<br>b](u).\n\n$$\n\n[a<br />b]: /link\n\n$$\n',
+		},
+		{
+			context: 'spanning a Liquid block',
+			input: 'See [a\n{% x %}\n<br> b].\n\n[a {% x %} <br /> b]: /link\n',
+		},
+		{
+			context: 'that starts inside a Liquid expression',
+			input: 'Use {{ [a }} <br> b].\n\n$$\n\n[a }} <br /> b]: /link\n\n$$\n',
+		},
+	])('preserves a potential reference label $context', async ({ input }) => {
+		const { notices, output } = await formatWithNotices(
+			input,
+			SPEC_EXAMPLE_OPTIONS
+		);
+
+		expect(output).toBe(input);
+		expect(notices).toHaveLength(1);
+	});
 
 	test('rejects formatting that would link bracketed text wrapped onto its own line', async () => {
 		const input =
@@ -1531,6 +1587,82 @@ describe('Inline HTML', () => {
 		expect(output).toBe(plain);
 		expect(notices).toHaveLength(1);
 	});
+
+	test.each([
+		['form feed', '\f'],
+		['vertical tab', '\v'],
+	])('keeps a task checked when a %s follows `[ ]`', async (_, space) => {
+		const input = `- [ ]${space}<img src=x> [x]\n`;
+		const options = { ...WRAPPING_OPTIONS, printWidth: 21 };
+		const plain = await format(input, { ...options, plugins: [] });
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(plain);
+		expect(notices).toHaveLength(1);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test.each([
+		{
+			effect: 'put a split checkbox on one line',
+			input: '- [\n  ]\f<kbd   id="x"   >k</kbd>\n',
+			printWidth: 24,
+		},
+		{
+			effect: 'move the text below a checkbox',
+			input: '- \v[ ] <img   src=x>\n',
+			printWidth: 20,
+		},
+		{
+			effect: 'split a checkbox across lines',
+			input: '- [ ]\v<img src=x>\n',
+			printWidth: 18,
+		},
+	])('rejects edits that would $effect', async ({ input, printWidth }) => {
+		const options = { ...WRAPPING_OPTIONS, printWidth };
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(input);
+		expect(notices).toHaveLength(1);
+	});
+
+	test('formats later paragraphs when it preserves a checkbox in the first', async () => {
+		const input = '- [ ]\f<img src=x> [x]\n\n    bar <b   >x</b>\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 21 };
+		const plain = await format(input, { ...options, plugins: [] });
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(plain.replace('<b   >', '<b>'));
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(1);
+	});
+
+	test.each([
+		{
+			context: 'a block quote',
+			input: "> [ ] Press <kbd\n> title='T'>[x]</kbd> foo\n",
+			output: '> [ ] Press <kbd title="T">[x]</kbd> foo\n',
+		},
+		{
+			context: 'an ordinary list item',
+			input: "- Press <kbd\n  title='T'>[x]</kbd> to close\n",
+			output: '- Press <kbd title="T">[x]</kbd> to close\n',
+		},
+	])(
+		'joins a split tag before a checked marker in $context',
+		async ({ input, output: expectedOutput }) => {
+			const { notices, output } = await formatWithNotices(
+				input,
+				SPEC_EXAMPLE_OPTIONS
+			);
+
+			expect(output).toBe(expectedOutput);
+			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
+				output
+			);
+			expect(notices).toStrictEqual([]);
+		}
+	);
 
 	test('joins split tags in unchecked items without a checked marker', async () => {
 		const input = "- [ ] Press <kbd\n  title='Toggle'>foo</kbd> to close\n";
