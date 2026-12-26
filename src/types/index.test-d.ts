@@ -4,7 +4,6 @@ import { expectTypeOf, test } from 'vite-plus/test';
 
 test('exposes valid types', () => {
 	expectTypeOf<AST.BlockScope>().toBeObject();
-	expectTypeOf<AST.Fragment>().toBeObject();
 	expectTypeOf<AST.HTMLNode>().toBeObject();
 	expectTypeOf<AST.InlineLayout>().toBeObject();
 	expectTypeOf<AST.Node>().toBeObject();

@@ -31,7 +31,7 @@ type InlineHTML = {
 	container: Regions.Container;
 	index: number;
 	isInReferenceLabel: boolean;
-	tag: AST.Node;
+	tag: AST.HTMLNode;
 };
 
 // Only the first line’s check depends on the inline tag’s position.
@@ -263,7 +263,7 @@ export function findChangedRoles(
 			inline.isInReferenceLabel !== fragment.isInReferenceLabel ||
 			(inline.tag.value !== fragment.source &&
 				labelTags.has(inline.tag.position!.start.offset!)) ||
-			(fragment.isInReferenceLabel && inline.tag.value!.includes('\n')) ||
+			(fragment.isInReferenceLabel && inline.tag.value.includes('\n')) ||
 			(fragment.block?.type === 'heading' &&
 				(inline.block.type !== 'heading' ||
 					inline.block.position!.start.line !==

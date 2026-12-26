@@ -749,33 +749,6 @@ test('rejects the regions of a container whose HTML fails to format only togethe
 	expect(notices).toHaveLength(2);
 });
 
-test('removes properties that a failed layout added before trying again', async () => {
-	const layOutInlineHTML = spyOnInlineLayout().mockImplementation(
-		async (fragments) => {
-			for (const { node } of fragments) {
-				Object.assign(node, { foo: true });
-			}
-
-			await Promise.resolve();
-
-			throw Object.assign(new Error('Bar'), {
-				loc: { start: { column: 5, line: 1 } },
-			});
-		}
-	);
-	const input = 'foo <b   >bar</b>\n';
-	const root = (await markdownParsers.markdown.parse(input, {
-		originalText: input,
-	} as unknown as ParserOptions)) as AST.RootNode;
-
-	await layOutWithoutPrinting(root, { ...OPTIONS, originalText: input });
-
-	expect(layOutInlineHTML).toHaveBeenCalledTimes(1);
-	expect(
-		root.children[0]!.children!.filter((node) => 'foo' in node)
-	).toStrictEqual([]);
-});
-
 test('reports the enclosing region when embedded code fails to format in debug mode', async () => {
 	vi.stubEnv('PRETTIER_DEBUG', '1');
 	onTestFinished(() => {

@@ -328,7 +328,6 @@ export function* walkHTML(
 				(!inline && children.some((child) => child.type === 'html')))
 		) {
 			inline = {
-				container,
 				fragments: [],
 				index,
 				isSetext:

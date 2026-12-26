@@ -77,11 +77,6 @@ export declare namespace AST {
 		snapshots: Map<Node, Node>;
 	};
 
-	export type Fragment = {
-		blockType: Node['type'];
-		node: HTMLNode;
-	};
-
 	export type Point = {
 		column: number;
 		line: number;
@@ -219,7 +214,6 @@ export declare namespace Regions {
 	// An inline block holds the HTML fragments of a paragraph, heading, table
 	// cell, or another Markdown block with HTML children.
 	export type InlineBlock = {
-		container: Container;
 		fragments: Fragment[];
 		index: number;
 		// A source setext heading participates only in finding open text spans.

@@ -484,8 +484,8 @@ async function findContainerRegions(
 		bounds.get(index)?.[0] ?? index;
 	const groups = Map.groupBy(blocks, startOf);
 
-	// When an opening tag has no end, all runs enclosing it extend to
-	// the container’s end. Keep their original bounds for ignore directives.
+	// An unclosed element or opaque construct extends every enclosing run to
+	// the end of the container. Ignore directives use the original bounds.
 	let extendedStart = children.length;
 	const joined: Regions.JoinedRegion[] = [];
 	let coveredUntil = -1;
@@ -676,7 +676,8 @@ function leavesInlineTextOpen(element: Regions.Element): boolean {
 }
 
 /**
- * Keeps closed spans separate from openings that reject the rest of the container.
+ * Finds elements that span multiple children. Tracks each unclosed element’s
+ * start and every block an unfinished opaque construct reaches.
  */
 function findSpans(container: Regions.Container, matching: Matching) {
 	const spans: Span[] = [];

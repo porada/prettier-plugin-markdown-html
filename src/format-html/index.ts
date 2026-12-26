@@ -14,7 +14,6 @@ export type NativeHTMLNode = {
 	// The parser omits this span for elements without a closing tag.
 	endSourceSpan?: { start: { offset: number } };
 	kind: string;
-	name?: string;
 	sourceSpan: { end: { offset: number }; start: { offset: number } };
 };
 

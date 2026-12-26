@@ -15,7 +15,7 @@ const OPTIONS = {
 } as unknown as ParserOptions;
 
 async function parseParagraph(source: string): Promise<{
-	fragment: AST.Fragment;
+	fragment: AST.HTMLNode;
 	layout: AST.InlineLayout;
 }> {
 	const root = (await pluginMarkdown.parsers.markdown.parse(
@@ -28,37 +28,28 @@ async function parseParagraph(source: string): Promise<{
 	) as AST.HTMLNode;
 
 	return {
-		fragment: createFragment(node.value, { node }),
+		fragment: node,
 		layout: { container: root, paragraph, snapshots: new Map() },
 	};
 }
 
-function createFragment(
-	value: string,
-	overrides: Partial<AST.Fragment> = {}
-): AST.Fragment {
-	const node: AST.HTMLNode = { type: 'html', value };
-
-	return {
-		blockType: 'paragraph',
-		node,
-		...overrides,
-	};
+function createHTMLNode(value: string): AST.HTMLNode {
+	return { type: 'html', value };
 }
 
 test('formats opening tags without their closing tags', async () => {
-	const fragment = createFragment('<span   id = "foo">');
+	const fragment = createHTMLNode('<span   id = "foo">');
 	const formattedNodes = new WeakSet<AST.Node>();
 
 	await layOutInlineHTML([fragment], undefined, OPTIONS, formattedNodes);
 
-	expect(fragment.node.value).toBe('<span id="foo">');
-	expect(formattedNodes.has(fragment.node)).toBe(true);
+	expect(fragment.value).toBe('<span id="foo">');
+	expect(formattedNodes.has(fragment)).toBe(true);
 });
 
 test('formats void and closing tags', async () => {
-	const voidFragment = createFragment('<img   src="foo.png">');
-	const closingFragment = createFragment('</span   >');
+	const voidFragment = createHTMLNode('<img   src="foo.png">');
+	const closingFragment = createHTMLNode('</span   >');
 
 	await layOutInlineHTML([voidFragment], undefined, OPTIONS, new WeakSet());
 	await layOutInlineHTML(
@@ -68,8 +59,8 @@ test('formats void and closing tags', async () => {
 		new WeakSet()
 	);
 
-	expect(voidFragment.node.value).toBe('<img src="foo.png" />');
-	expect(closingFragment.node.value).toBe('</span>');
+	expect(voidFragment.value).toBe('<img src="foo.png" />');
+	expect(closingFragment.value).toBe('</span>');
 });
 
 test('reuses closing tags with the same case in each inline formatting call', async () => {
@@ -79,8 +70,8 @@ test('reuses closing tags with the same case in each inline formatting call', as
 	});
 	const values = ['</X-foo>', '</x-foo>', '</X-foo >', '</x-foo>'];
 	const expectedResult = ['</X-foo>', '</x-foo>', '</X-foo>', '</x-foo>'];
-	const first = values.map((value) => createFragment(value));
-	const second = values.map((value) => createFragment(value));
+	const first = values.map(createHTMLNode);
+	const second = values.map(createHTMLNode);
 
 	await layOutInlineHTML(first, undefined, OPTIONS, new WeakSet());
 	await layOutInlineHTML(
@@ -90,8 +81,8 @@ test('reuses closing tags with the same case in each inline formatting call', as
 		new WeakSet()
 	);
 
-	expect(first.map(({ node }) => node.value)).toStrictEqual(expectedResult);
-	expect(second.map(({ node }) => node.value)).toStrictEqual(expectedResult);
+	expect(first.map((node) => node.value)).toStrictEqual(expectedResult);
+	expect(second.map((node) => node.value)).toStrictEqual(expectedResult);
 	expect(
 		parse.mock.calls.map(([text, options]) => [
 			text,
@@ -106,13 +97,13 @@ test('reuses closing tags with the same case in each inline formatting call', as
 });
 
 test('keeps other HTML tokens unchanged', async () => {
-	const fragment = createFragment('<!--   foo   -->');
+	const fragment = createHTMLNode('<!--   foo   -->');
 	const formattedNodes = new WeakSet<AST.Node>();
 
 	await layOutInlineHTML([fragment], undefined, OPTIONS, formattedNodes);
 
-	expect(fragment.node.value).toBe('<!--   foo   -->');
-	expect(formattedNodes.has(fragment.node)).toBe(false);
+	expect(fragment.value).toBe('<!--   foo   -->');
+	expect(formattedNodes.has(fragment)).toBe(false);
 });
 
 test.each([
@@ -505,11 +496,9 @@ test.each([
 		)) as AST.RootNode;
 		const paragraph = root.children[0]!;
 		const node = paragraph.children!.find((child) => child.type === type)!;
-		const fragments = paragraph
-			.children!.filter(
-				(child): child is AST.HTMLNode => child.type === 'html'
-			)
-			.map((child) => createFragment(child.value, { node: child }));
+		const fragments = paragraph.children!.filter(
+			(child): child is AST.HTMLNode => child.type === 'html'
+		);
 		const layout = {
 			container: root,
 			paragraph,
@@ -520,7 +509,7 @@ test.each([
 
 		await layOutInlineHTML(fragments, layout, options, new WeakSet());
 
-		expect(fragments.map(({ node }) => node.value)).toStrictEqual([
+		expect(fragments.map((node) => node.value)).toStrictEqual([
 			output,
 			'</span>',
 		]);
@@ -539,7 +528,7 @@ test('lays out leading tags before hard line breaks without positions', async ()
 		new WeakSet()
 	);
 
-	expect(fragment.node.value).toBe('<img src="foo.png" alt="bar" />');
+	expect(fragment.value).toBe('<img src="foo.png" alt="bar" />');
 });
 
 test('prints a standalone void tag across lines', async () => {
@@ -553,9 +542,7 @@ test('prints a standalone void tag across lines', async () => {
 		new WeakSet()
 	);
 
-	expect(fragment.node.value).toBe(
-		'<img\n    src="foo.png"\n    alt="bar"\n/>'
-	);
+	expect(fragment.value).toBe('<img\n    src="foo.png"\n    alt="bar"\n/>');
 });
 
 test('splits a single-attribute void tag wider than the print width', async () => {
@@ -569,7 +556,7 @@ test('splits a single-attribute void tag wider than the print width', async () =
 		new WeakSet()
 	);
 
-	expect(fragment.node.value).toBe('<img\n    src="foo/bar/baz/qux.png"\n/>');
+	expect(fragment.value).toBe('<img\n    src="foo/bar/baz/qux.png"\n/>');
 });
 
 test.each([
@@ -602,25 +589,24 @@ test.each([
 		result = error;
 	}
 
-	expect(getLayoutNode(result)).toBe(fragment.node);
+	expect(getLayoutNode(result)).toBe(fragment);
 });
 
 test('keeps tags on one line without a paragraph layout', async () => {
-	const fragment = createFragment(
+	const fragment = createHTMLNode(
 		'<span title="foo" data-bar="baz" data-qux="quux">'
 	);
 
 	await layOutInlineHTML([fragment], undefined, OPTIONS, new WeakSet());
 
-	expect(fragment.node.value).toBe(
+	expect(fragment.value).toBe(
 		'<span title="foo" data-bar="baz" data-qux="quux">'
 	);
 });
 
-test('keeps tags on one line in table cells', async () => {
-	const fragment = createFragment(
-		'<span   title="foo"   data-bar="baz" data-qux="quux">',
-		{ blockType: 'tableCell' }
+test('keeps tags on one line with `singleAttributePerLine` and no paragraph layout', async () => {
+	const fragment = createHTMLNode(
+		'<span   title="foo"   data-bar="baz" data-qux="quux">'
 	);
 
 	await layOutInlineHTML(
@@ -630,7 +616,7 @@ test('keeps tags on one line in table cells', async () => {
 		new WeakSet()
 	);
 
-	expect(fragment.node.value).toBe(
+	expect(fragment.value).toBe(
 		'<span title="foo" data-bar="baz" data-qux="quux">'
 	);
 });

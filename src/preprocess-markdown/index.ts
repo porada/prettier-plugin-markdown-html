@@ -172,8 +172,8 @@ async function layOutDocument(
 			const failures = await layOutHTMLBlocks(scope, options);
 
 			if (failures.length > 0) {
-				// The last rejection recorded for a region wins. Record its
-				// first failing block last to keep that block’s diagnostic.
+				// Each rejection replaces the region’s diagnostic. Work
+				// backward so the first failing block supplies the message.
 				return failures
 					.toReversed()
 					.flatMap((error) =>
@@ -202,12 +202,12 @@ async function layOutDocument(
 
 		// Leave HTML in shortcut and collapsed reference labels to Prettier so
 		// each label still matches its definition.
-		const fragments = region.fragments
+		const nodes = region.fragments
 			.filter(
 				({ isInReferenceLabel, node }) =>
 					!isInReferenceLabel && !ignoredNodes.has(node)
 			)
-			.map(({ node }) => ({ blockType: region.node.type, node }));
+			.map(({ node }) => node);
 		const { container, node } = region;
 		const layout =
 			node.type === 'paragraph' &&
@@ -216,7 +216,7 @@ async function layOutDocument(
 				: undefined;
 
 		try {
-			await layOutInlineHTML(fragments, layout, options, formattedNodes);
+			await layOutInlineHTML(nodes, layout, options, formattedNodes);
 		} catch (error: unknown) {
 			// Failures confined to individual inline regions can share a retry.
 			const failures = rejectLayout(
@@ -530,14 +530,6 @@ function restoreNodes(
 	formattedNodes: WeakSet<AST.Node>
 ): void {
 	for (const [node, properties] of snapshots) {
-		for (const key of Object.keys(node)) {
-			// Formatting currently adds no properties. Remove any it might add
-			// before retrying layout.
-			if (!Object.hasOwn(properties, key)) {
-				Reflect.deleteProperty(node, key);
-			}
-		}
-
 		Object.assign(node, properties);
 		formattedNodes.delete(node);
 		listItemHTMLIndentation.delete(node);
@@ -545,8 +537,8 @@ function restoreNodes(
 }
 
 /**
- * Includes the spaces Prettier adds after an ordered list marker to align
- * the item with a tab stop.
+ * Returns the width of an ordered list marker, including any spaces Prettier
+ * adds to align the item with a tab stop.
  */
 function getOrderedMarkerWidth(
 	list: AST.ParentNode,

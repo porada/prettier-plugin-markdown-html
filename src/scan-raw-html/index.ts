@@ -39,9 +39,9 @@ const TAG_START_PATTERN = new RegExp(
 );
 
 /**
- * Scans raw tags and opaque constructs in source order. Passes open raw text
- * and unfinished opaque constructs to the next fragment. When checking a
- * formatted block, keep preformatted content intact as well.
+ * Scans raw tags and opaque constructs in source order. Source scans carry open
+ * raw text and unfinished opaque constructs into the next fragment. In
+ * formatted blocks, the scanner also treats preformatted text as opaque.
  */
 export default function scanRawHTML(
 	html: string,
@@ -180,7 +180,7 @@ function findRawTextEnd(
 	closing.lastIndex = start;
 	const match = closing.exec(html);
 
-	// A closing tag with a slash or attributes may belong to a script.
+	// A closing tag with an extra slash or attributes can be part of a script.
 	// Treating it as a boundary could split embedded code.
 	if (formattedBlock && match && html[closing.lastIndex] !== '>') {
 		reportUnsafeLayout(formattedBlock);

@@ -21,9 +21,9 @@ type FormattedBlock = { reading: BlockReading; value: string };
 
 /**
  * Formats a container’s HTML blocks together so their layout reflects the
- * elements they share. Checks all blocks before changing the tree. Source and
- * layout errors take precedence over errors at sibling boundaries. Returns
- * the failures that can share a retry.
+ * elements they share. Checks all blocks before changing the tree and returns
+ * the failures that can share a retry. Source and layout errors take precedence
+ * over errors at sibling boundaries.
  */
 export default async function layOutHTMLBlocks(
 	scope: AST.BlockScope,
@@ -61,8 +61,8 @@ export default async function layOutHTMLBlocks(
 				!canInterruptParagraph(source.split('\n', 1)[0]!, 'gfm')) ||
 			!formsHTMLBlocks(reading, canStayOpen ? reading : original)
 		) {
-			// Block-local failures can share a retry. Recheck sibling
-			// boundaries after removing the affected regions.
+			// Reject the affected regions together so one retry can recheck the
+			// boundaries between siblings.
 			failures.push(createLayoutError(node));
 		}
 

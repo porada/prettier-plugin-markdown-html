@@ -14,24 +14,18 @@ const OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
  * turning paragraphs into HTML blocks.
  */
 export default async function layOutInlineHTML(
-	fragments: ReadonlyArray<AST.Fragment>,
+	nodes: ReadonlyArray<AST.HTMLNode>,
 	layout: AST.InlineLayout | undefined,
 	options: ParserOptions,
 	formattedNodes: WeakSet<AST.Node>
 ): Promise<void> {
 	const formatTag = createTagFormatter(options);
 
-	for (const fragment of fragments) {
-		const { blockType, node } = fragment;
+	for (const node of nodes) {
 		const formatted = await formatTag(node);
 
 		if (formatted !== undefined) {
-			if (
-				(blockType === 'heading' ||
-					blockType === 'paragraph' ||
-					blockType === 'tableCell') &&
-				formatted.includes('\n')
-			) {
+			if (formatted.includes('\n')) {
 				reportUnsafeLayout(node);
 			}
 
@@ -95,7 +89,7 @@ function createTagFormatter(options: ParserOptions) {
 			return undefined;
 		}
 
-		if (isVoidTag(name) || value.endsWith('/>')) {
+		if (isVoidTag(name)) {
 			return formatHTML(value, position?.start);
 		}
 

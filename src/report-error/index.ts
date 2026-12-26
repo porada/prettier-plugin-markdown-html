@@ -23,7 +23,8 @@ export function reportUnsafeLayout(node?: AST.HTMLNode): never {
 }
 
 /**
- * Keeps each failure’s location when several blocks share a layout retry.
+ * Creates a layout error for the given node so each failure keeps its location
+ * when several blocks share a retry.
  */
 export function createLayoutError(node?: AST.HTMLNode): Error {
 	const error = createError(Error, 'Unsafe Markdown layout', {
