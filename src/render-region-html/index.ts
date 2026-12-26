@@ -1,4 +1,4 @@
-import type { AST, Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.ts';
 import { locateFragmentOffset } from '../read-raw-html/index.ts';
 
 // Segments map the copied parts of a region’s HTML back to their fragments.

@@ -1,6 +1,6 @@
 import type { ParserOptions, Plugin, Printer } from 'prettier';
 import type { RoleSentinels } from '../check-printed-regions/printed-fragments/index.ts';
-import type { AST, ParserName, PrettierWithDebug } from '../types/index.d.ts';
+import type { AST, ParserName, PrettierWithDebug } from '../types/index.ts';
 import * as prettier from 'prettier';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { omitParserOptions } from '../format-html/index.ts';

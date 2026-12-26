@@ -1,5 +1,5 @@
 import type { ParserOptions, Plugin } from 'prettier';
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import { format } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginHTML from 'prettier/plugins/html';

@@ -4,7 +4,7 @@ import type {
 	LayoutDecisions,
 	LayoutRejections,
 } from '../decide-regions/index.ts';
-import type { AST, Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.ts';
 import { printers as markdownPrinters } from 'prettier/plugins/markdown';
 import checkPrintedRegions from '../check-printed-regions/index.ts';
 import decideRegions, {

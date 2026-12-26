@@ -1,4 +1,4 @@
-import type { PrettierWithDebug } from '../types/index.d.ts';
+import type { PrettierWithDebug } from '../types/index.ts';
 import * as prettier from 'prettier';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import * as pluginMarkdownHTML from '../index.ts';

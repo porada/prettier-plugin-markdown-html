@@ -1,4 +1,4 @@
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import { expect, test } from 'vite-plus/test';
 import {
 	readHTMLBlockText,

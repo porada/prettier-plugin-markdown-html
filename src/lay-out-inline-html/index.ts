@@ -1,5 +1,5 @@
 import type { ParserOptions } from 'prettier';
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import createHTMLFormatter, { usesNativeHTML } from '../format-html/index.ts';
 import { isVoidTag } from '../html-tags/index.ts';
 import { startsHTMLBlock } from '../markdown-html-blocks/index.ts';

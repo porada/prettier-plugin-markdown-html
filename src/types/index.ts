@@ -2,6 +2,7 @@ import type { Options as PrettierOptions } from 'prettier';
 
 export type ParserName = 'markdown' | 'remark';
 
+/* oxlint-disable-next-line typescript/consistent-type-definitions */
 export interface PluginOptions {
 	/**
 	 * Keep the closing bracket on the last attribute line when formatting raw
@@ -41,6 +42,7 @@ export interface PluginOptions {
 }
 
 declare module 'prettier' {
+	/* oxlint-disable-next-line typescript/consistent-type-definitions, typescript/no-empty-object-type */
 	interface Options extends PluginOptions {}
 }
 
@@ -55,7 +57,7 @@ export type PrettierWithDebug = {
 	};
 };
 
-export namespace AST {
+export declare namespace AST {
 	export type BlockScope = {
 		ancestors: string[];
 		// Only HTML blocks in accepted regions belong to this set.
@@ -113,7 +115,7 @@ export namespace AST {
 	};
 }
 
-export namespace Regions {
+export declare namespace Regions {
 	export type BlockRegion = RegionBase & {
 		// When an unclosed element or construct extends a run to the end of its
 		// container, this list identifies the outermost regions its own blocks

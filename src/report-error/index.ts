@@ -1,4 +1,4 @@
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 
 type ErrorDetails = {
 	cause?: unknown;

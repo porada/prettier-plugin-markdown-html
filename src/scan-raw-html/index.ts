@@ -1,4 +1,4 @@
-import type { AST, Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.ts';
 import { HTML_WHITESPACE } from '../constants/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import {

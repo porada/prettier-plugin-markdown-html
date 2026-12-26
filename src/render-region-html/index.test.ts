@@ -1,5 +1,5 @@
 import type { ParserOptions } from 'prettier';
-import type { AST, Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, test } from 'vite-plus/test';
 import findDocumentRegions from '../find-document-regions/index.ts';

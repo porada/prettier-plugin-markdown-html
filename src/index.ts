@@ -7,7 +7,7 @@ import type {
 	SupportOption,
 } from 'prettier';
 import type { NestingProblem } from './decide-regions/index.ts';
-import type { AST, ParserName, PluginOptions } from './types/index.d.ts';
+import type { AST, ParserName, PluginOptions } from './types/index.ts';
 import { doc } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';

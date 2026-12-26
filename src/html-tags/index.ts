@@ -1,4 +1,4 @@
-import type { AST, Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.ts';
 
 const HTML_PREFORMATTED_TAG_NAMES = new Set([
 	'listing',

@@ -1,5 +1,5 @@
 import type { Options, ParserOptions } from 'prettier';
-import type { AST, PrettierWithDebug } from '../types/index.d.ts';
+import type { AST, PrettierWithDebug } from '../types/index.ts';
 import * as prettier from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { reportFormatterFailure } from '../report-error/index.ts';

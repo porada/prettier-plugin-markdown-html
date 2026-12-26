@@ -1,5 +1,5 @@
 import type { NativeHTMLNode } from '../format-html/index.ts';
-import type { Regions } from '../types/index.d.ts';
+import type { Regions } from '../types/index.ts';
 import {
 	findEndFragment,
 	walkRegions,

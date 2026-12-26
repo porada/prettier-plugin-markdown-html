@@ -1,6 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import type { BlockReading } from '../markdown-html-blocks/index.ts';
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import createHTMLFormatter from '../format-html/index.ts';
 import {

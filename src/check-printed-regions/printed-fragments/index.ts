@@ -3,7 +3,7 @@ import type {
 	LayoutProblem,
 } from '../../decide-regions/index.ts';
 import type { HTMLLocation } from '../../read-raw-html/index.ts';
-import type { AST, Regions } from '../../types/index.d.ts';
+import type { AST, Regions } from '../../types/index.ts';
 import { isVerbatimComment } from '../../format-html/index.ts';
 import { isVoidTag } from '../../html-tags/index.ts';
 import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';

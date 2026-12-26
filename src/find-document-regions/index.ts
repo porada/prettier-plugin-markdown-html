@@ -1,5 +1,5 @@
 import type { NativeHTMLNode } from '../format-html/index.ts';
-import type { Regions } from '../types/index.d.ts';
+import type { Regions } from '../types/index.ts';
 import { parseNativeHTML, visitHTML } from '../format-html/index.ts';
 import { isPreformattedOrRawTextTag, isVoidTag } from '../html-tags/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';

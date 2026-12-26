@@ -3,7 +3,7 @@ import type {
 	LayoutDecisions,
 	LayoutRejections,
 } from '../decide-regions/index.ts';
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import type { RoleSentinels } from './printed-fragments/index.ts';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import {

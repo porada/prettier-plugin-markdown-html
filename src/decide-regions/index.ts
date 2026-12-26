@@ -1,5 +1,5 @@
 import type { ParserOptions } from 'prettier';
-import type { AST, Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.ts';
 import checkRegionAcceptance from '../check-region-acceptance/index.ts';
 import findDocumentRegions, {
 	walkRegions,

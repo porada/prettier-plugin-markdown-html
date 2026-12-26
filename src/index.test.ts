@@ -6,7 +6,7 @@ import type {
 	SupportOption,
 } from 'prettier';
 import type { PluginOptions } from './index.ts';
-import type { AST } from './types/index.d.ts';
+import type { AST } from './types/index.ts';
 import { format, formatWithCursor } from 'prettier';
 import { parsers as babelParsers } from 'prettier/plugins/babel';
 import * as pluginHTML from 'prettier/plugins/html';

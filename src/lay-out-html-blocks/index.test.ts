@@ -1,5 +1,5 @@
 import type { Options, ParserOptions, Plugin } from 'prettier';
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';

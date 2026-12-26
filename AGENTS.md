@@ -9,7 +9,7 @@
 ## General
 
 - **Disclosure:** The repository is public and open source.
-- **Option documentation:** The `PluginOptions` block in the [README](README.md#options) mirrors the JSDoc on [`PluginOptions`](src/types/index.d.ts). Update both in the same change.
+- **Option documentation:** The `PluginOptions` block in the [README](README.md#options) mirrors the JSDoc on [`PluginOptions`](src/types/index.ts). Update both in the same change.
 - **Case matching:** Match case as the parser or tool that defines the syntax does. HTML tag names match without regard to case, GFM block starts match as the reference renderer reads them, and Prettier’s ignore directives match exactly as Prettier writes them. A case variant that Prettier doesn’t recognize as a directive is an ordinary comment.
 - **Project references:** Keep third-party project names and links out of tracked files, including documentation, comments, test titles, and fixtures. When you need an example from one of those projects, paste the relevant fragment. Replace identifying project names, account names, and URLs while preserving the markup that illustrates the behavior. The exceptions are the maintainer’s own projects and the tools and references that define the plugin’s behavior, including Prettier, GFM, and the reference renderer. When a real document or user report justifies a formatting decision, cite it in an audit report or proposal outside tracked files.
 

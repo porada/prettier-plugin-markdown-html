@@ -1,4 +1,4 @@
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import { assert, expect, test } from 'vite-plus/test';
 import {
 	describeFormatterError,

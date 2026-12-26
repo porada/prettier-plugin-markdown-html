@@ -1,4 +1,4 @@
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 
 // The plugin formats HTML only in Markdown trees at or below this depth.
 export const MAX_MARKDOWN_DEPTH = 100;

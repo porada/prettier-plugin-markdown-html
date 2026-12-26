@@ -1,4 +1,4 @@
-import type { AST, Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.ts';
 
 // Match ignore directives honored by Prettier’s Markdown printer.
 export const IGNORE_COMMENT_PATTERN =

@@ -1,4 +1,4 @@
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 
 // Record where indentation ends. A list item or block quote can use only some
 // of the columns occupied by a tab.

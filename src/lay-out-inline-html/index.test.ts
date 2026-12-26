@@ -1,5 +1,5 @@
 import type { ParserOptions } from 'prettier';
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import { format } from 'prettier';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';

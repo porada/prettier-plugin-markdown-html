@@ -1,5 +1,5 @@
 import type { ParserOptions } from 'prettier';
-import type { AST } from '../types/index.d.ts';
+import type { AST } from '../types/index.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, test } from 'vite-plus/test';
 import findNodeBeyondDepth from './index.ts';

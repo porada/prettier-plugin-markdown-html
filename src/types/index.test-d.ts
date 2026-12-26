@@ -1,5 +1,5 @@
 import type { Options as PrettierOptions } from 'prettier';
-import type { AST, ParserName, PrettierWithDebug, Regions } from './index.d.ts';
+import type { AST, ParserName, PrettierWithDebug, Regions } from './index.ts';
 import { expectTypeOf, test } from 'vite-plus/test';
 
 test('exposes valid types', () => {

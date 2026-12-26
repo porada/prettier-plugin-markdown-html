@@ -1,5 +1,5 @@
 import type { ScanState } from '../scan-raw-html/index.ts';
-import type { AST, Regions } from '../types/index.d.ts';
+import type { AST, Regions } from '../types/index.ts';
 import { walkMarkdown } from '../markdown-depth/index.ts';
 import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import scanRawHTML from '../scan-raw-html/index.ts';
