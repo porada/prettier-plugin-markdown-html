@@ -19,6 +19,13 @@ const layoutNodes = new WeakMap<Error, AST.HTMLNode>();
  * Reports a layout error when formatting would change how the Markdown reads.
  */
 export function reportUnsafeLayout(node?: AST.HTMLNode): never {
+	throw createLayoutError(node);
+}
+
+/**
+ * Keeps each failure’s location when several blocks share a layout retry.
+ */
+export function createLayoutError(node?: AST.HTMLNode): Error {
 	const error = createError(Error, 'Unsafe Markdown layout', {
 		position: node?.position?.start,
 	});
@@ -27,7 +34,7 @@ export function reportUnsafeLayout(node?: AST.HTMLNode): never {
 		layoutNodes.set(error, node);
 	}
 
-	throw error;
+	return error;
 }
 
 /**
@@ -73,12 +80,14 @@ export function reportFormatterFailure(
 }
 
 /**
- * Checks whether an error reports a failure of Prettier’s HTML formatter.
+ * Returns the error if it reports a failure of Prettier’s HTML formatter.
  */
-export function isFormatterFailure(
+export function getFormatterFailure(
 	error: unknown
-): error is Error & { loc?: { start: AST.Point } } {
-	return error instanceof Error && formatterFailures.has(error);
+): (Error & { loc?: { start: AST.Point } }) | undefined {
+	return error instanceof Error && formatterFailures.has(error)
+		? error
+		: undefined;
 }
 
 /**

@@ -8,33 +8,30 @@ import {
 	formsHTMLBlocks,
 	needsCompleteTagLine,
 	readHTMLBlocks,
-	readTakenInHTML,
 } from '../markdown-html-blocks/index.ts';
+import { getIgnoreCommentKind } from '../markdown-ignore/index.ts';
 import {
-	getIgnoreCommentKind,
-	IGNORE_COMMENT_PATTERN,
-} from '../markdown-ignore/index.ts';
-import { reportUnsafeLayout } from '../report-error/index.ts';
+	createLayoutError,
+	reportUnsafeLayout,
+} from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
-import createSkeletonFormatter, {
-	hasSplitPreservedElement,
-	isFragment,
-	isHTMLNode,
-} from './format-skeleton.ts';
+import createSkeletonFormatter, { isHTMLNode } from './format-skeleton.ts';
 
 type FormattedBlock = { reading: BlockReading; value: string };
 
 /**
  * Formats a container’s HTML blocks together so their layout reflects the
  * elements they share. Checks all blocks before changing the tree. Source and
- * layout errors take precedence over errors at sibling boundaries.
+ * layout errors take precedence over errors at sibling boundaries. Returns
+ * the failures that can share a retry.
  */
 export default async function layOutHTMLBlocks(
 	scope: AST.BlockScope,
 	options: ParserOptions
-): Promise<void> {
+): Promise<Error[]> {
 	const values = await formatFragments(scope, options);
 	const { children } = scope;
+	const failures: Error[] = [];
 	let boundary: AST.HTMLNode | undefined;
 
 	for (const [index, node] of children.entries()) {
@@ -54,14 +51,6 @@ export default async function layOutHTMLBlocks(
 		const previous = children[index - 1];
 		const next = children[index + 1];
 
-		if (
-			reading.isInBlock &&
-			!original.isInBlock &&
-			wouldAbsorbSiblings(scope, node, values)
-		) {
-			reportUnsafeLayout(node);
-		}
-
 		// A document or block quote can end an open block. A list item can’t.
 		const canStayOpen = scope.endsOpenBlocks && !next;
 
@@ -72,15 +61,21 @@ export default async function layOutHTMLBlocks(
 				!canInterruptParagraph(source.split('\n', 1)[0]!, 'gfm')) ||
 			!formsHTMLBlocks(reading, canStayOpen ? reading : original)
 		) {
-			reportUnsafeLayout(node);
+			// Block-local failures can share a retry. Recheck sibling
+			// boundaries after removing the affected regions.
+			failures.push(createLayoutError(node));
 		}
 
 		if (
-			reading.blockStarts.length > 1 ||
+			reading.blockCount > 1 ||
 			(reading.isInBlock && isHTMLNode(next) && isAdjacent(node, next))
 		) {
 			boundary ??= node;
 		}
+	}
+
+	if (failures.length > 0) {
+		return failures;
 	}
 
 	if (boundary) {
@@ -91,6 +86,8 @@ export default async function layOutHTMLBlocks(
 		node.value = value;
 		scope.formattedNodes.add(node);
 	}
+
+	return failures;
 }
 
 /**
@@ -128,17 +125,7 @@ export async function formatFragments(
 		}
 
 		const value = await joinFirstTag(text, formattingOptions);
-		const reading = readHTMLBlocks(value);
-
-		// Report a split in preserved text before checking adjacent blocks.
-		if (
-			reading.nonBlockLine === undefined &&
-			hasSplitPreservedElement(value, reading.blockStarts, node)
-		) {
-			reportUnsafeLayout(node);
-		}
-
-		values.set(node, { reading, value });
+		values.set(node, { reading: readHTMLBlocks(value), value });
 	}
 
 	return values;
@@ -196,44 +183,6 @@ function isAdjacent(node: AST.Node, next: AST.Node): boolean {
 	const start = next.position?.start.line;
 
 	return end !== undefined && start !== undefined && start <= end + 1;
-}
-
-/**
- * Checks whether opening a block would absorb adjacent HTML. The trial print
- * catches Markdown that Prettier puts on the next line, including in lists.
- */
-function wouldAbsorbSiblings(
-	scope: AST.BlockScope,
-	node: AST.HTMLNode,
-	values: ReadonlyMap<AST.HTMLNode, FormattedBlock>
-): boolean {
-	let previous = node;
-
-	for (const next of scope.children.slice(scope.children.indexOf(node) + 1)) {
-		if (next.type !== 'html' || !isAdjacent(previous, next)) {
-			return false;
-		}
-
-		if (
-			!isFragment(scope, next) ||
-			IGNORE_COMMENT_PATTERN.test(next.value)
-		) {
-			return true;
-		}
-
-		const reading = readTakenInHTML(
-			/* v8 ignore next -- @preserve */
-			values.get(next)?.value ?? readHTMLBlockText(next)
-		);
-
-		if (reading !== 'continues') {
-			return reading === 'splits';
-		}
-
-		previous = next;
-	}
-
-	return false;
 }
 
 /**

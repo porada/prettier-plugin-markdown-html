@@ -206,7 +206,7 @@ test('decides the regions of the Normalization example', async () => {
 
 test('decides the regions of the Rejected Regions example', async () => {
 	await expect(
-		decideRegions(`Copyright © <year> <copyright-holder>. <a href='LICENSE'>MIT License</a>.
+		decideRegions(`Copyright © <year> <copyright-holder>.  <a href='LICENSE'>MIT License</a>.
 
 Read the <a href='CONTRIBUTING.md'>contributing guide</a> before opening a pull request.
 `)

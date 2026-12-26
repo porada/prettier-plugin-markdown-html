@@ -210,27 +210,8 @@ export function endsAtEndCondition(html: string): boolean {
 	return readHTMLBlockStart(html, 'both')?.end !== undefined;
 }
 
-/**
- * Checks how far an open HTML block extends into the HTML that follows. Returns
- * `continues` if there is no blank line, `splits` if the first blank line
- * interrupts another HTML block, or `ends` otherwise.
- */
-export function readTakenInHTML(html: string): 'continues' | 'ends' | 'splits' {
-	const lines = html.split('\n');
-	const blankLine = lines.findIndex((line) => /^[\t ]*$/.test(line));
-
-	if (blankLine === -1) {
-		return 'continues';
-	}
-
-	return readHTMLBlocks(lines.slice(0, blankLine).join('\n')).openEnd
-		? 'splits'
-		: 'ends';
-}
-
 export type BlockReading = {
-	// Character offsets let the layout check compare boundaries to HTML tokens.
-	blockStarts: number[];
+	blockCount: number;
 	isInBlock: boolean;
 	nonBlockLine: number | undefined;
 	openEnd: RegExp | undefined;
@@ -240,15 +221,11 @@ export type BlockReading = {
  * Reads HTML blocks and blank lines until it encounters other Markdown.
  */
 export function readHTMLBlocks(text: string): BlockReading {
-	const blockStarts: number[] = [];
-	let offset = 0;
+	let blockCount = 0;
 	let isInBlock = false;
 	let openEnd: RegExp | undefined;
 
 	for (const [index, line] of text.split('\n').entries()) {
-		const startOffset = offset;
-		offset += line.length + 1;
-
 		if (openEnd) {
 			if (openEnd.test(line)) {
 				openEnd = undefined;
@@ -268,10 +245,10 @@ export function readHTMLBlocks(text: string): BlockReading {
 		const start = readHTMLBlockStart(line, 'both');
 
 		if (!start) {
-			return { blockStarts, isInBlock, nonBlockLine: index, openEnd };
+			return { blockCount, isInBlock, nonBlockLine: index, openEnd };
 		}
 
-		blockStarts.push(startOffset);
+		blockCount++;
 
 		if (start.end && !start.end.test(line)) {
 			openEnd = start.end;
@@ -281,7 +258,7 @@ export function readHTMLBlocks(text: string): BlockReading {
 		isInBlock = !start.end;
 	}
 
-	return { blockStarts, isInBlock, nonBlockLine: undefined, openEnd };
+	return { blockCount, isInBlock, nonBlockLine: undefined, openEnd };
 }
 
 /**

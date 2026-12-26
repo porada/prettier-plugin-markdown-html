@@ -169,7 +169,17 @@ async function layOutDocument(
 		};
 
 		try {
-			await layOutHTMLBlocks(scope, options);
+			const failures = await layOutHTMLBlocks(scope, options);
+
+			if (failures.length > 0) {
+				// The last rejection recorded for a region wins. Record its
+				// first failing block last to keep that block’s diagnostic.
+				return failures
+					.toReversed()
+					.flatMap((error) =>
+						rejectLayout(error, container, decisions)
+					);
+			}
 		} catch (error: unknown) {
 			return rejectLayout(error, container, decisions);
 		}

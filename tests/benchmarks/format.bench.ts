@@ -119,6 +119,33 @@ test.for([
 	}
 );
 
+test('formats a block after independent block failures', async ({ bench }) => {
+	const failures = '<!-- Comment --> <b  >foo</b>\n\n'.repeat(40);
+	const input = `${failures}<div class='bar'>baz</div>\n`;
+	const options = { ...FORMAT_OPTIONS, plugins: [current] };
+	const result = await formatWithNotices(input, options);
+
+	expect(result.notices).toHaveLength(6);
+	expect(result.output).toBe(input.replace("'bar'", '"bar"'));
+
+	await measure(bench, input, options, result);
+});
+
+test('formats an independent block beside two rejected block boundaries', async ({
+	bench,
+}) => {
+	const input =
+		"<p class='foo'>bar</p>\n\n<script>const baz = \"</pre>\";</script>\n\n<!-- Comment --><div class='qux'>quux</div>\n<!-- prettier-ignore -->\n";
+	const options = { ...FORMAT_OPTIONS, plugins: [current] };
+	const result = await formatWithNotices(input, options);
+	const plain = await format(input, FORMAT_OPTIONS);
+
+	expect(result.notices).toHaveLength(2);
+	expect(result.output).toBe(plain.replace("'foo'", '"foo"'));
+
+	await measure(bench, input, options, result);
+});
+
 test('formats a preformatted block beside rejected list HTML', async ({
 	bench,
 }) => {

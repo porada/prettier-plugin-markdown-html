@@ -3,9 +3,14 @@ import type { AST, Regions } from '../types/index.ts';
 import type { RegionDecisions } from './index.ts';
 import * as pluginHTML from 'prettier/plugins/html';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
-import { expect, onTestFinished, test, vi } from 'vite-plus/test';
+import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import { walkRegions } from '../find-document-regions/index.ts';
-import decideRegions, { listNotices, prepareLayout } from './index.ts';
+import { reportFormatterFailure } from '../report-error/index.ts';
+import decideRegions, {
+	describeLayoutFailure,
+	listNotices,
+	prepareLayout,
+} from './index.ts';
 
 async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 	return (await pluginMarkdown.parsers.markdown.parse(markdown, {
@@ -49,6 +54,36 @@ async function decideMarkdown(
 		originalText: markdown,
 	} as unknown as ParserOptions);
 }
+
+test.each([
+	['belongs to another region', { column: 17, line: 3 }, false],
+	['has no position', undefined, true],
+])(
+	'uses the region position when the formatter failure %s',
+	(_, formatterPosition, useFormatterPosition) => {
+		const cause = new SyntaxError('Foo');
+		const position = { column: 1, line: 1 };
+		let result: unknown;
+
+		try {
+			reportFormatterFailure({ cause, position: formatterPosition });
+		} catch (error: unknown) {
+			result = error;
+		}
+
+		assert.instanceOf(result, SyntaxError);
+
+		const problem = describeLayoutFailure(
+			result,
+			position,
+			useFormatterPosition
+		);
+
+		expect(problem.cause).toBe(cause);
+		expect(problem.kind).toBe('unformattable');
+		expect(problem.position).toStrictEqual(position);
+	}
+);
 
 test('lists the HTML of rejected regions, including nested regions', async () => {
 	const decisions = await decideMarkdown(

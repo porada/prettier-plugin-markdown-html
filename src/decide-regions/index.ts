@@ -9,7 +9,7 @@ import {
 	getIgnoreCommentKind,
 } from '../markdown-ignore/index.ts';
 import readRawHTML from '../read-raw-html/index.ts';
-import { isFormatterFailure } from '../report-error/index.ts';
+import { getFormatterFailure } from '../report-error/index.ts';
 
 export type LayoutProblem = {
 	cause?: unknown;
@@ -161,15 +161,19 @@ export function describeLayoutFailure(
 	position: AST.Point,
 	useFormatterPosition = false
 ): LayoutRejection {
-	return isFormatterFailure(error)
-		? {
-				cause: error.cause,
-				kind: 'unformattable',
-				position:
-					(useFormatterPosition ? error.loc?.start : undefined) ??
-					position,
-			}
-		: { cause: error, kind: 'unsafe-layout', position };
+	const failure = getFormatterFailure(error);
+
+	if (!failure) {
+		return { cause: error, kind: 'unsafe-layout', position };
+	}
+
+	return {
+		cause: failure.cause,
+		kind: 'unformattable',
+		position: useFormatterPosition
+			? (failure.loc?.start ?? position)
+			: position,
+	};
 }
 
 /**

@@ -2,8 +2,8 @@ import type { AST } from '../types/index.ts';
 import { assert, expect, test } from 'vite-plus/test';
 import {
 	describeFormatterError,
+	getFormatterFailure,
 	getLayoutNode,
-	isFormatterFailure,
 	reportFormatterFailure,
 	reportUnsafeLayout,
 } from './index.ts';
@@ -28,6 +28,7 @@ test('identifies the node of an attributed layout failure', () => {
 	assert.instanceOf(result, Error);
 
 	expect(getLayoutNode(result)).toBe(node);
+	expect(getFormatterFailure(result)).toBeUndefined();
 	expect(result).toHaveProperty('loc.start', { column: 2, line: 3 });
 });
 
@@ -43,8 +44,8 @@ test('keeps the formatter’s error as the cause', () => {
 
 	assert.instanceOf(result, SyntaxError);
 
-	expect(isFormatterFailure(result)).toBe(true);
-	expect(isFormatterFailure(new Error('Bar'))).toBe(false);
+	expect(getFormatterFailure(result)).toBe(result);
+	expect(getFormatterFailure(new Error('Bar'))).toBeUndefined();
 	expect(result.cause).toBe(cause);
 });
 
@@ -59,7 +60,7 @@ test('keeps a formatter failure thrown as a string', () => {
 
 	assert.instanceOf(result, Error);
 
-	expect(isFormatterFailure(result)).toBe(true);
+	expect(getFormatterFailure(result)).toBe(result);
 	expect(result.cause).toBe('Foo (1:2)\nBar');
 });
 

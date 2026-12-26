@@ -1,11 +1,12 @@
 import type { Options, ParserOptions, Plugin } from 'prettier';
 import type { AST } from '../types/index.ts';
 import { format } from 'prettier';
+import { printers as estreePrinters } from 'prettier/plugins/estree';
 import * as pluginHTML from 'prettier/plugins/html';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
 import * as pluginMarkdownHTML from '../index.ts';
-import { getLayoutNode, isFormatterFailure } from '../report-error/index.ts';
+import { getFormatterFailure, getLayoutNode } from '../report-error/index.ts';
 import layOutHTMLBlocks from './index.ts';
 
 const FORMAT_OPTIONS = {
@@ -136,8 +137,32 @@ test('reports HTML around Markdown blocks that Prettier’s HTML parser rejects'
 
 	assert.instanceOf(result, SyntaxError);
 
-	expect(isFormatterFailure(result)).toBe(true);
+	expect(getFormatterFailure(result)).toBe(result);
 	expect(result.cause).toBeInstanceOf(SyntaxError);
+});
+
+test('rejects HTML when embedded formatting exposes a closing script tag', async () => {
+	const input = '<div><script>const foo = "<\\/script>";</script></div>\n';
+	const print = vi.fn(() => 'const foo = "</script>";');
+	const plugin: Plugin = {
+		printers: {
+			estree: { ...estreePrinters.estree, print },
+		},
+	};
+	const plain = await format(input, {
+		parser: 'markdown',
+		plugins: [plugin],
+	});
+	const { notices, output } = await formatWithNotices(input, {
+		parser: 'markdown',
+		plugins: [plugin, pluginMarkdownHTML],
+	});
+
+	expect(print).toHaveBeenCalled();
+	expect(output).toBe(plain);
+	expect(notices).toStrictEqual([
+		[expect.stringContaining('Unexpected closing tag "script"')],
+	]);
 });
 
 test.each([
@@ -206,6 +231,21 @@ test('keeps first tags on one line when Prettier breaks their attribute values',
 		'<span style="color: red; background: blue; font-size: 12px; font-family: sans-serif; margin: 0 auto">\n    foo\n</span>\n'
 	);
 	await expect(format(output, FORMAT_OPTIONS)).resolves.toBe(output);
+});
+
+test('reports a block failure before a later block can absorb an ignore directive', async () => {
+	const first = html('<!-- Comment --> <b  >foo</b>');
+	const next = html('<!-- Releases --><div>Release notes</div>');
+	const directive = html('<!-- prettier-ignore -->');
+	next.position = { end: point(3), start: point(3) };
+	directive.position = { end: point(4), start: point(4) };
+
+	const failures = await layOutHTMLBlocks(
+		createScope([first, next, directive]),
+		OPTIONS
+	);
+
+	expect(failures.map(getLayoutNode)).toStrictEqual([first]);
 });
 
 test.each([

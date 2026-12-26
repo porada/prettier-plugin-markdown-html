@@ -139,7 +139,7 @@ function buildSkeleton(
 	let previous: AST.HTMLNode | undefined;
 
 	for (const child of scope.children) {
-		if (isFragment(scope, child)) {
+		if (isHTMLNode(child) && scope.blockFragments.has(child)) {
 			if (
 				previous &&
 				(!isVerbatimComment(previous.value) ||
@@ -258,48 +258,12 @@ function checkAddedBlankLines(value: string, node: AST.HTMLNode): void {
 }
 
 /**
- * Checks whether a raw text or preformatted element crosses a Markdown block
- * boundary through its preserved content or closing tag.
- */
-export function hasSplitPreservedElement(
-	html: string,
-	starts: ReadonlyArray<number>,
-	node: AST.HTMLNode
-): boolean {
-	return (
-		starts.length > 1 &&
-		scanRawHTML(html, undefined, node).tokens.some(
-			(token) =>
-				token.kind === 'opaque' &&
-				token.construct === 'raw-text' &&
-				starts.some(
-					(offset, index) =>
-						index > 0 &&
-						token.start <= offset &&
-						offset <= token.end!
-				)
-		)
-	);
-}
-
-/**
  * Checks for attribute ignore directives in HTML comments.
  */
 function isHTMLAttributeIgnoreDirective(comment: string): boolean {
 	const value = comment.slice(4, -3).trim();
 
 	return /^prettier-ignore-attribute(?:\s+.+)?$/s.test(value);
-}
-
-/**
- * Checks whether an HTML node is an HTML block of an accepted region.
- * Prettier’s other HTML blocks are left to its Markdown formatter.
- */
-export function isFragment(
-	scope: Pick<AST.BlockScope, 'blockFragments'>,
-	node: AST.Node | undefined
-): node is AST.HTMLNode {
-	return isHTMLNode(node) && scope.blockFragments.has(node);
 }
 
 /**

@@ -4,7 +4,6 @@ import {
 	formsHTMLBlocks,
 	needsCompleteTagLine,
 	readHTMLBlocks,
-	readTakenInHTML,
 	startsHTMLBlock,
 } from './index.ts';
 
@@ -229,8 +228,8 @@ test('finds the first line that doesn’t read as part of an HTML block', () => 
 	expect(readHTMLBlocks('<div>\n\nfoo').nonBlockLine).toBe(2);
 });
 
-test('reads how a block that continues until a blank line takes in later HTML', () => {
-	expect(readTakenInHTML('<p>foo</p>\n<p>bar</p>')).toBe('continues');
-	expect(readTakenInHTML('<p>foo</p>\n\n<p>bar</p>')).toBe('ends');
-	expect(readTakenInHTML('<pre>\nfoo\n\nbar\n</pre>')).toBe('splits');
+test('counts blocks separated by blank lines outside preformatted text', () => {
+	expect(readHTMLBlocks('<p>foo</p>\n<p>bar</p>').blockCount).toBe(1);
+	expect(readHTMLBlocks('<p>foo</p>\n\n<p>bar</p>').blockCount).toBe(2);
+	expect(readHTMLBlocks('<pre>\nfoo\n\nbar\n</pre>').blockCount).toBe(1);
 });

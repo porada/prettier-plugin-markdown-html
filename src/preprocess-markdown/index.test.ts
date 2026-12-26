@@ -9,6 +9,7 @@ import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
 import * as printedRegions from '../check-printed-regions/index.ts';
 import * as printedFragments from '../check-printed-regions/printed-fragments/index.ts';
 import * as pluginMarkdownHTML from '../index.ts';
+import * as blockLayout from '../lay-out-html-blocks/index.ts';
 import * as inlineLayout from '../lay-out-inline-html/index.ts';
 import { reportUnsafeLayout } from '../report-error/index.ts';
 import preprocessMarkdown, { formattedHTMLNodesByRoot } from './index.ts';
@@ -502,6 +503,60 @@ test.each([
 		expect(warn).toHaveBeenCalledTimes(2);
 	}
 );
+
+test('retries independent block failures together and formats the remaining HTML', async () => {
+	// Both blocks in the first region fail. Only the first gets a notice.
+	const input =
+		"<!-- Comment 1 --> <b  >foo\n\n<!-- Comment 2 --> bar</b>\n\n<!-- Comment 3 --> <i  >baz</i>\n\n<div class='qux'>quux</div>\n";
+	const layout = vi.spyOn(blockLayout, 'default');
+	onTestFinished(() => {
+		layout.mockRestore();
+	});
+
+	const { notices, output } = await formatWithNotices(input, {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+	});
+
+	expect(layout).toHaveBeenCalledTimes(2);
+	expect(output).toBe(input.replace("'qux'", '"qux"'));
+	expect(notices).toStrictEqual([
+		[expect.stringContaining('(1:1)')],
+		[expect.stringContaining('(5:1)')],
+	]);
+});
+
+test('reports the enclosing block’s own failure in debug mode', async () => {
+	vi.stubEnv('PRETTIER_DEBUG', '1');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const input =
+		'<div>\n\n<!-- Comment 1 --> <b  >foo</b>\n\n<!-- Comment 2 --> bar</div>\n';
+
+	await expect(
+		format(input, { parser: 'markdown', plugins: [pluginMarkdownHTML] })
+	).rejects.toMatchObject({
+		cause: { loc: { start: { column: 1, line: 5 } } },
+		loc: { start: { column: 1, line: 5 } },
+	});
+});
+
+test('keeps an inline layout error when a later style fails to format', async () => {
+	vi.stubEnv('PRETTIER_DEBUG', '1');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const input =
+		"See the <span title='foo\nbar'>guide</span>.\n\nThen <span style='color: {'>continue</span>.\n";
+
+	await expect(
+		format(input, { parser: 'markdown', plugins: [pluginMarkdownHTML] })
+	).rejects.toMatchObject({
+		cause: { message: expect.stringContaining('Unsafe Markdown layout') },
+		loc: { start: { column: 9, line: 1 } },
+	});
+});
 
 test('rejects only the block that would split when its node has no source positions', async () => {
 	const input =
