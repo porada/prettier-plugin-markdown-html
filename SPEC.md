@@ -8,7 +8,7 @@
 - Prettier lays out and normalizes HTML under the [effective options](#effective-html-options).
 - The plugin’s own tag layout keeps [inline HTML](#inline-html) inline and preserves the opening of each [HTML block](#block-boundaries).
 - In [supported shapes](#supported-shapes), the plugin [preserves the rendering that plain Prettier preserves](#conformance) and accepted HTML is [stable after one pass](#stability).
-- For [every input](#conformance), HTML never prevents formatting outside debug mode. Rejected [regions](#document-regions) print exactly as plain Prettier prints them.
+- Outside debug mode, [formatting continues](#conformance) after HTML errors. Rejected [regions](#document-regions) print exactly as plain Prettier prints them.
 
 ## Overview
 
@@ -743,7 +743,7 @@ Recognizing tags does not validate HTML. Text beginning with `</` that forms no 
 
 The plugin uses Prettier’s Markdown tree and each region’s source to decide what to format. It checks printed lines for [Markdown block starts](#line-breaks), indented code, and HTML block endings.
 
-**Parsers and printers.** The [restrictions on replacements](#supported-syntax) apply throughout, including to the [guarantees for every input and the layout rules](#conformance).
+**Parsers and printers.** The [restrictions on replacements](#supported-syntax) apply throughout, including to the [formatting guarantees and layout rules](#conformance).
 
 **Markdown depth.** Beyond 100 levels, the whole document takes plain Prettier’s output without HTML formatting. Each node from root through deepest leaf counts as one level. A nested list adds two levels. A block quote or inline element such as emphasis adds one.
 
@@ -763,6 +763,8 @@ For [ignore directives](#ignore-directives) and [notices](#notices), all affecte
 
 <a id="rejected-regions-on-later-passes"></a>**Later passes.** The plugin may accept a previously rejected region when it reads the text plain Prettier supplied. Plain Prettier can move a rejected tag into another Markdown container or turn a rejected inline tag into a block. It can also expose a tag in a new HTML block, for example when it removes indentation from a setext heading or a link title. If no region enclosing the moved or exposed tag remains accepted, a change in which tags pair on the next pass may alter the layout of previously accepted HTML.
 
+In list items, Prettier’s Markdown printer can add indentation to the continuation lines of a multi-line inline HTML comment on each pass. The stability guarantee excludes this added indentation.
+
 <a id="html-interpretation"></a>**HTML interpretation.** Prettier and browsers can interpret tags differently. Defects in successful HTML formatting pass through. An [HTML formatter failure during layout](#errors) affects the whole Markdown container.
 
 **Supported shapes and layout checks.** [Rejection rules](#rejected-regions) apply to every shape. Even in a [supported shape](#supported-shapes), the plugin may reject a region if it cannot verify the printed layout. Outside the supported shapes, rendering and stability are unspecified.
@@ -778,7 +780,7 @@ For [ignore directives](#ignore-directives) and [notices](#notices), all affecte
 
 ### Conformance
 
-For every input, HTML problems must leave the file formattable outside [debug mode](#notices). A rejected region’s own text must match plain Prettier’s output exactly, excluding indentation and prefixes added by Markdown containers.
+For every input, HTML problems must leave the file formattable outside [debug mode](#notices), provided Prettier’s HTML and embedded language formatters return or throw. A rejected region’s own text must match plain Prettier’s output exactly, excluding indentation and prefixes added by Markdown containers.
 
 The plugin may reject any number of [regions](#document-regions) even when no listed rule calls for rejection. Each such rejection covers exactly the chosen region and all regions nested within it. A required rejection must cover the specified span. Only [three cases extending to the container’s end](#rejected-regions), the [enclosing-region rule](#comments-scripts-preformatted-text), [layout errors](#errors), and [marker or nesting limits](#limits) can extend rejection beyond a region.
 

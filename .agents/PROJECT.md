@@ -8,9 +8,21 @@ See [`AGENTS.md`](../AGENTS.md) for project instructions.
 
 When Prettier moves a rejected tag or exposes a new tag in an HTML block, the plugin can leave the enclosing region to plain Prettier. [Without an accepted enclosing region](../SPEC.md#rejected-regions-on-later-passes), the current tag pairs don’t identify which later regions the change will affect. Falling back for the whole document would also skip unrelated HTML.
 
+### CLI Debug Check
+
+Prettier’s `--debug-check` compares the raw text of HTML nodes in the Markdown tree. It can report an AST mismatch even when formatting only changes the quotes around an attribute value. Ignoring those nodes would also hide changes to their content.
+
 ### Depth Notice
 
 Beyond the [Markdown depth limit](../SPEC.md#limits), the plugin leaves all HTML to plain Prettier and checks individual fragments for the depth notice. It skips region detection, so an unprotected fragment can trigger the notice even when its region contains an embedded `prettier-ignore` comment.
+
+### Embedded Formatting
+
+If Prettier [never returns from formatting embedded code](../SPEC.md#conformance), the plugin cannot fall back to plain Markdown. This can happen with `<style>a| b{c:d}</style>`. Setting `htmlFragmentEmbeddedLanguageFormatting` to `'off'` skips embedded formatting and still lets Prettier lay out the HTML.
+
+### Multi-Line Comments in List Items
+
+When a list item contains a multi-line inline HTML comment, Prettier’s Markdown printer can [indent the continuation lines further on each pass](../SPEC.md#rejected-regions-on-later-passes). This can happen even when plain Prettier’s output is stable. Formatting nearby HTML can keep the comment in a paragraph that plain Prettier would turn into an HTML block.
 
 ### Option Definitions
 

@@ -1583,6 +1583,24 @@ test.each([
 	}
 );
 
+test('restores paragraph spacing when wrapping would add a hard line break', async () => {
+	const input =
+		"<kbd   class='key'   > Ctrl</kbd> + \\ to split the editor into two panes.\n";
+	const options = {
+		parser: 'markdown' as const,
+		printWidth: 32,
+		proseWrap: 'always' as const,
+	};
+
+	const { notices, output } = await formatWithNotices(input, {
+		...options,
+		plugins: [pluginMarkdownHTML],
+	});
+
+	expect(output).toBe(await format(input, options));
+	expect(notices).toHaveLength(1);
+});
+
 test.each([
 	{
 		context: 'that already has a hard line break',
