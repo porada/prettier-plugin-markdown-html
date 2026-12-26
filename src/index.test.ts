@@ -3207,7 +3207,118 @@ test.each([
 	}
 );
 
-test('keeps the list item’s alignment for an ordinary paragraph before HTML', async () => {
+test.each([
+	['a heading', 'Total  \n===', 4],
+	[
+		'a heading before a link definition',
+		'1. Total  \n===\n\n     [guide]: /guide',
+		2,
+	],
+	[
+		'a heading directly after a link definition',
+		'1. [guide]: /guide\n   Total  \n===',
+		2,
+	],
+	['a heading in a nested list', '1. Total  \n===', 2],
+	['a table', 'a | b  \n--- | ---', 4],
+	['a table after a link definition', '1. [guide]: /guide\n| --- |', 2],
+	[
+		'a table before a footnote definition',
+		'1. a | b  \n--- | ---\n\n     [^note]: /note',
+		2,
+	],
+	['a table in a deeply nested list', '1. 1. a | b  \n--- | ---', 2],
+])(
+	'keeps a list paragraph before HTML from becoming %s',
+	async (_, paragraph, tabWidth) => {
+		const input = `- ${paragraph}\n\n\t<div class='note'>Docs</div>\n`;
+		const plainOptions = { parser: 'markdown', tabWidth };
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const plain = await format(input, plainOptions);
+		const expectedOutput = plain.replace("class='note'", 'class="note"');
+		const { notices, output } = await formatWithNotices(input, options);
+
+		// After the tab becomes spaces, plain Prettier can indent later lines.
+		expect(output).toBe(expectedOutput);
+		await expect(format(output, options)).resolves.toBe(
+			await format(expectedOutput, plainOptions)
+		);
+		expect(notices).toStrictEqual([]);
+	}
+);
+
+test.each([
+	[
+		'a paragraph separated from a link definition by a blank line',
+		'1. [guide]: /guide\n\n     Install',
+	],
+	['a second item', '1. Install\n  2. Run'],
+	['a second paragraph', '1. Install\n\n     Then run the tests.'],
+])('keeps %s in the nested list before HTML', async (_, list) => {
+	const input = `- ${list}\n\n\t<div class='note'>Docs</div>\n`;
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(`- ${list}\n\n  <div class="note">Docs</div>\n`);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test('keeps HTML in the outer item when a list follows a link definition', async () => {
+	const input =
+		"10. - [guide]: /guide\n      - Install\n\n\t<div class='note'>Docs</div>\n";
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(
+		'10. - [guide]: /guide\n      - Install\n\n    <div class="note">Docs</div>\n'
+	);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test('keeps Prettier’s indentation for a block quote containing rejected HTML', async () => {
+	const input =
+		"- > Copyright <year> bar\n  > baz\n\n\t<div class='note'>Docs</div>\n";
+	const plainOptions = { parser: 'markdown', tabWidth: 4 };
+	const expectedOutput = await format(input, plainOptions);
+
+	const { notices, output } = await formatWithNotices(input, {
+		...plainOptions,
+		plugins: [pluginMarkdownHTML],
+	});
+
+	expect(output).toBe(expectedOutput);
+	expect(notices).toHaveLength(2);
+});
+
+test('keeps the underline and formatted HTML under a task list heading', async () => {
+	const input = `- [ ] Install
+  =======
+
+\t<details><summary>Show the full log</summary><p>All tests passed.</p></details>
+`;
+	const options = {
+		parser: 'markdown',
+		plugins: [pluginMarkdownHTML],
+		tabWidth: 4,
+	};
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(`- [ ] Install
+  =======
+
+  <details>
+      <summary>Show the full log</summary>
+      <p>All tests passed.</p>
+  </details>
+`);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test('keeps Prettier’s wrapping before an HTML block in a task list', async () => {
 	const input = `- [ ] Copyright holder ${'y'.repeat(50)}\n  ${'x'.repeat(72)} zz\n\n  <div><p>foo</p></div>\n`;
 	const options = {
 		parser: 'markdown' as const,
@@ -3218,9 +3329,9 @@ test('keeps the list item’s alignment for an ordinary paragraph before HTML', 
 
 	const { notices, output } = await formatWithNotices(input, options);
 
-	expect(output).toBe(
-		`- [ ] Copyright holder ${'y'.repeat(50)}\n      ${'x'.repeat(72)}\n      zz\n\n  <div><p>foo</p></div>\n`
-	);
+	const plainOutput = await format(input, { ...options, plugins: [] });
+
+	expect(output).toBe(plainOutput.replace('<div>', '  <div>'));
 	await expect(format(output, options)).resolves.toBe(output);
 	expect(notices).toStrictEqual([]);
 });

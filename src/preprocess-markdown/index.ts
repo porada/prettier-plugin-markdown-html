@@ -41,8 +41,8 @@ export const formattedHTMLNodesByRoot = new WeakMap<
 	WeakSet<AST.Node>
 >();
 
-// Record the marker width when Prettier omits list indentation and reindenting
-// the whole item would rewrap rejected content.
+// The list marker’s width lets the printer indent the HTML block without
+// changing how Prettier wraps the first child.
 export const listItemHTMLIndentation = new WeakMap<AST.Node, number>();
 
 // Prettier caps ordered list numbers at nine digits.
@@ -305,7 +305,8 @@ function* listBlockScopes(
 		}
 	}
 
-	// HTML after an initial nested list shares the nested list’s indentation.
+	// When indented code follows the outer list, Prettier can pad its markers.
+	// HTML after a leading nested list shares the extra indentation.
 	yield {
 		...layout,
 		container,
@@ -450,28 +451,61 @@ function alignListItemHTML(
 
 	if (
 		children.length === 2 &&
+		first?.position &&
 		second?.position &&
 		formattedNodes.has(second) &&
-		first?.position
+		first.position.start.column !== second.position.start.column
 	) {
-		// When the children start in different columns, Prettier omits the list
-		// marker’s indentation. Indent just the HTML block so the first child
-		// keeps Prettier’s wrapping.
-		if (
-			first.position.start.column !== second.position.start.column &&
-			containsNode(first, rejectedNodes)
-		) {
+		// Reindenting a paragraph can turn it into a heading or table. Rejected
+		// HTML must also keep Prettier’s wrapping.
+		if (isSingleParagraph(first) || containsNode(first, rejectedNodes)) {
 			listItemHTMLIndentation.set(second, markerWidth);
-		} else {
-			second.position = {
-				...second.position,
-				start: {
-					...second.position.start,
-					column: first.position.start.column,
-				},
-			};
+			return;
+		}
+
+		// Sibling list items, additional blocks, and setext underlines need the
+		// outer indentation to stay in the list.
+		second.position = {
+			...second.position,
+			start: {
+				...second.position.start,
+				column: first.position.start.column,
+			},
+		};
+	}
+}
+
+/**
+ * Checks for a single paragraph, possibly nested in single-item lists. Prettier
+ * can split leading reference definitions from the paragraph.
+ */
+function isSingleParagraph(node: AST.Node): boolean {
+	let block = node;
+
+	while (block.type === 'list' && block.children?.length === 1) {
+		const children = block.children[0]!.children!;
+		const content = children.filter(
+			({ type }) => type !== 'definition' && type !== 'footnoteDefinition'
+		);
+
+		if (content.length !== 1) {
+			return false;
+		}
+
+		block = content[0]!;
+		const previous = children[children.indexOf(block) - 1];
+
+		// Only a paragraph can follow a definition on the next line without
+		// repeating the list indentation.
+		if (previous) {
+			return (
+				block.type === 'paragraph' &&
+				block.position!.start.line === previous.position!.end.line + 1
+			);
 		}
 	}
+
+	return block.type === 'paragraph';
 }
 
 /**

@@ -20,9 +20,23 @@ Beyond the [Markdown depth limit](../SPEC.md#limits), the plugin leaves all HTML
 
 If Prettier [never returns from formatting embedded code](../SPEC.md#conformance), the plugin cannot fall back to plain Markdown. This can happen with `<style>a| b{c:d}</style>`. Setting `htmlFragmentEmbeddedLanguageFormatting` to `'off'` skips embedded formatting and still lets Prettier lay out the HTML.
 
+### List Marker Width
+
+When indented code follows a list, Prettier can add more padding around the list markers than the plugin allows for in its [width calculation](../SPEC.md#effective-html-options). Block HTML in the list can then exceed `printWidth`.
+
 ### Multi-Line Comments in List Items
 
 When a list item contains a multi-line inline HTML comment, Prettier’s Markdown printer can [indent the continuation lines further on each pass](../SPEC.md#rejected-regions-on-later-passes). This can happen even when plain Prettier’s output is stable. Formatting nearby HTML can keep the comment in a paragraph that plain Prettier would turn into an HTML block.
+
+For example, with `printWidth: 30`, `proseWrap: 'always'`, and `tabWidth: 4`, each pass adds two spaces before `b` in this comment.
+
+<!-- prettier-ignore -->
+```md
+- item
+
+  word word <img src=a.png> <!-- a
+  b --> tail
+```
 
 ### Option Definitions
 

@@ -863,6 +863,20 @@ Paste a snippet to compare the source with the formatted code.
 		}
 	);
 
+	test('wraps HTML after a nested list when indented code follows the outer list', async () => {
+		const input =
+			"-    - Install\n\n     <p class='tip'>Help</p>\n\n    npm test\n";
+		const options = { ...SPEC_EXAMPLE_OPTIONS, printWidth: 26 };
+
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(
+			'-    - Install\n\n     <p class="tip">\n         Help\n     </p>\n\n    npm test\n'
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toStrictEqual([]);
+	});
+
 	test.each([
 		{
 			context: 'beside a nested list whose marker Prettier pads',
@@ -7610,7 +7624,7 @@ foo <br />
 		}
 	);
 
-	test('formats a wrapped paragraph before a comment in its list item', async () => {
+	test('retries rejected inline HTML after a list item’s indentation changes', async () => {
 		const input =
 			'- See <img src="foo.png"> <b>poster</b>\n\n\t<!-- Comment -->\n';
 		const expectedOutput =
@@ -7619,9 +7633,17 @@ foo <br />
 
 		const { notices, output } = await formatWithNotices(input, options);
 
-		expect(output).toBe(expectedOutput);
-		await expect(format(output, options)).resolves.toBe(output);
-		expect(notices).toStrictEqual([]);
+		const plainOutput = await format(input, { ...options, plugins: [] });
+
+		const second = await formatWithNotices(output, options);
+
+		expect(output).toBe(plainOutput);
+		expect(second.output).toBe(expectedOutput);
+		await expect(format(second.output, options)).resolves.toBe(
+			second.output
+		);
+		expect(notices).toHaveLength(1);
+		expect(second.notices).toStrictEqual([]);
 	});
 });
 

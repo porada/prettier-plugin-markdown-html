@@ -192,6 +192,14 @@ test.for([
 		),
 	},
 	{
+		name: 'a list paragraph followed by tab-indented HTML',
+		input: "- Read the guide.\n\n\t<div class='note'>Details</div>\n",
+	},
+	{
+		name: 'a nested list paragraph followed by tab-indented HTML',
+		input: "10. 1. Read the guide.\n\n\t<div class='note'>Details</div>\n",
+	},
+	{
 		name: 'independent HTML blocks',
 		input: TEST_MARKDOWN_BLOCKS,
 	},
