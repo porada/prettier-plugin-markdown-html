@@ -10,6 +10,8 @@ When Prettier moves a rejected tag or exposes a new tag in an HTML block, the pl
 
 For example, when Prettier moves a rejected image out of a list item, the resulting HTML block can absorb an image from the next item and change its layout. Moving a rejected image out of a nested task can also make the outer list loose, causing a link in an earlier item to wrap differently on a later pass.
 
+A region accepted on the first pass can also [fall back on a later pass](../SPEC.md#rejected-regions-on-later-passes) when plain Prettier moves or exposes HTML or an ignore directive. For example, an ignore range can move out of a list item and cover only an element’s closing tag. A range that covers the whole element can leave the region intact. Rejecting both cases early could break a link that would otherwise stay inline with an image.
+
 ### CLI Debug Check
 
 Prettier’s `--debug-check` compares the raw text of HTML nodes in the Markdown tree. It can report an AST mismatch even when formatting only changes the quotes around an attribute value. Ignoring those nodes would also hide changes to their content.
@@ -30,9 +32,9 @@ Prettier can read a [hidden link definition after a checkbox](../SPEC.md#hidden-
 
 When plain Prettier leaves a rejected tag on its own line in a task list item, it can read the tag and following text as an HTML block on the next pass. It can then indent the block’s continuation lines further on each pass. The plugin preserves [plain Prettier’s text for rejected regions](../SPEC.md#conformance).
 
-### Inline HTML in List Items With Footnotes
+### Leading Tags in List Items
 
-When a footnote definition makes Prettier separate blocks in the same list item, the plugin can leave a paragraph’s leading tag to plain Prettier. Keeping the tag inline can add a paragraph wrapper or cause a later pass to rewrite accepted HTML. Plain Prettier can put the tag on its own line, making a following heading or code fence render as literal text.
+Keeping a [leading tag](../SPEC.md#line-breaks) with the next word can add or remove paragraph wrappers elsewhere in the list. Plain Prettier can leave the tag alone on its line, turning it into an HTML block. A following link, heading, or code fence can then render as literal text.
 
 ### List Marker Width
 

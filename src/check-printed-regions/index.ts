@@ -30,7 +30,8 @@ export default async function checkPrintedRegions(
 	print: TrialPrinter,
 	checkListWidths: (
 		root: AST.RootNode,
-		printed: ReturnType<typeof locateRoleSentinels>
+		printed: ReturnType<typeof locateRoleSentinels>,
+		inlineStarts: ReturnType<typeof indexTrial>['inlineStarts']
 	) => Promise<LayoutRejections>
 ): Promise<LayoutRejections> {
 	// Exclude characters that also appear outside sentinels in the trial print.
@@ -77,5 +78,5 @@ export default async function checkPrintedRegions(
 
 	return changes.length > 0
 		? changes
-		: checkListWidths(formattedRoot, printed);
+		: checkListWidths(formattedRoot, printed, trial.inlineStarts);
 }

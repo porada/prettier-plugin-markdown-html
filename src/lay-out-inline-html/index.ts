@@ -10,16 +10,19 @@ const CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>$/i;
 const OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
 
 /**
- * Formats inline tags on one line by default and keeps leading tags from
- * turning paragraphs into HTML blocks.
+ * Formats inline tags on one line by default and adjusts leading tags
+ * that could start HTML blocks. Reports whether a change could affect
+ * wrapping at a different list width.
  */
 export default async function layOutInlineHTML(
 	nodes: ReadonlyArray<AST.HTMLNode>,
 	layout: AST.InlineLayout | undefined,
 	options: ParserOptions,
 	formattedNodes: WeakSet<AST.Node>
-): Promise<void> {
+): Promise<boolean> {
 	const formatTag = createTagFormatter(options);
+	let changed = false;
+	let shortened = false;
 
 	for (const node of nodes) {
 		const formatted = await formatTag(node);
@@ -29,18 +32,33 @@ export default async function layOutInlineHTML(
 				reportUnsafeLayout(node);
 			}
 
+			changed ||= formatted !== node.value;
+			shortened ||= formatted.length < node.value.length;
 			node.value = formatted;
 			formattedNodes.add(node);
 		}
-
-		if (
-			layout &&
-			layout.paragraph.children?.[0] === node &&
-			!isTaskParagraph(layout.container, layout.paragraph)
-		) {
-			await keepLeadingTagInParagraph(node, layout, options);
-		}
 	}
+
+	const [first] = nodes;
+
+	if (
+		first &&
+		layout &&
+		layout.paragraph.children?.[0] === first &&
+		!isTaskParagraph(layout.container, layout.paragraph)
+	) {
+		const adjusted = await keepLeadingTagInParagraph(
+			first,
+			layout,
+			options,
+			shortened
+		);
+
+		// A tag alone in a paragraph uses the full HTML print width.
+		return layout.paragraph.children.length > 1 && (adjusted || changed);
+	}
+
+	return changed;
 }
 
 /**
@@ -106,35 +124,45 @@ function createTagFormatter(options: ParserOptions) {
 /**
  * Returns the node after the leading tag, skipping any sentence wrapper.
  */
-export function getLeadingTagSeparator(
-	paragraph: AST.Node
-): AST.Node | undefined {
+function getLeadingTagSeparator(paragraph: AST.Node): AST.Node | undefined {
 	const [, next] = paragraph.children!;
 	return next?.type === 'sentence' ? next.children?.[0] : next;
 }
 
 /**
  * Keeps a leading tag with the following content or splits a standalone void
- * tag across lines. Reports a layout error if neither keeps the tag inline.
+ * tag across lines. In list items, the trial print checks whether a break
+ * after the tag would start an HTML block.
  */
 async function keepLeadingTagInParagraph(
 	node: AST.HTMLNode,
-	{ paragraph, snapshots }: AST.InlineLayout,
-	options: ParserOptions
-): Promise<void> {
+	{ container, paragraph, snapshots }: AST.InlineLayout,
+	options: ParserOptions,
+	shortened: boolean
+): Promise<boolean> {
 	const separator = getLeadingTagSeparator(paragraph);
 
 	if (!isAloneOnLine(node.value, separator, options)) {
-		return;
+		return false;
 	}
 
 	if (separator?.type === 'whitespace') {
+		// In a list, shortening even the next tag can remove the break
+		// after the first one and turn a block into a wrapped paragraph.
+		if (container.type === 'listItem') {
+			if (shortened && options.proseWrap === 'always') {
+				reportUnsafeLayout(node);
+			}
+
+			return false;
+		}
+
 		// Literal text keeps the tag and the next word on the same line.
 		snapshots.set(separator, { ...separator });
 		separator.type = 'text';
 		separator.value = ' ';
 
-		return;
+		return true;
 	}
 
 	const tagName = OPENING_TAG_PATTERN.exec(node.value)?.[1];
@@ -150,7 +178,7 @@ async function keepLeadingTagInParagraph(
 		if (broken.includes('\n')) {
 			node.value = broken;
 
-			return;
+			return true;
 		}
 	}
 

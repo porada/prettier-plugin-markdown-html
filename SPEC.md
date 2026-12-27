@@ -299,7 +299,7 @@ With `proseWrap` set to `always`, plain Prettier wraps before this link. The ima
 </p>
 ```
 
-Prettier chooses soft breaks according to `proseWrap`. If a break would leave a complete leading tag alone on the first line, the following space becomes unbreakable. With `preserve`, the plugin can replace a soft break there with a space.
+Prettier chooses soft breaks according to `proseWrap`. Outside list items, if a break would leave a complete leading tag alone on the first line, the following space becomes unbreakable. With `preserve`, the plugin can replace a soft break there with a space. In a list item, the paragraph takes plain Prettier’s output if the break would turn the tag into a block.
 
 If a later tag would start an HTML block at the beginning of a printed line, the whole paragraph takes plain Prettier’s output. A tag that cannot interrupt a paragraph can still begin a continuation line.
 
@@ -759,13 +759,15 @@ For [ignore directives](#ignore-directives) and [notices](#notices), all affecte
 
 **Parser agreement.** The rendering comparison requires Prettier and the reference renderer to read the same input text in the region as raw HTML, in the same inline or block role and Markdown container. If they place earlier raw HTML in different Markdown constructs, as when only Prettier recognizes a footnote definition, the comparison excludes regions starting while an element opened by that HTML remains open. Stability requires no such agreement.
 
-<a id="hidden-task-definitions"></a>**Hidden link definitions in tasks.** A task can start with a link definition that the [reference renderer](#gfm-profile) hides, as in `- [ ] [guide]: /guide`. This includes footnote syntax only when the renderer hides it as a link definition. If the definition affects spacing in the task’s list or an enclosing list, paragraphs in the affected list may gain or lose `<p>` wrappers and accepted HTML there may change layout on later passes.
+<a id="hidden-task-definitions"></a>**Paragraphs in task lists.** A task can start with a link definition that the [reference renderer](#gfm-profile) hides, as in `- [ ] [guide]: /guide`. This includes footnote syntax only when the renderer hides it as a link definition. If the definition affects spacing in the task’s list or an enclosing list, paragraphs in the affected list may gain or lose `<p>` wrappers and accepted HTML there may change layout on later passes. When Prettier removes a blank line between lists or list items and the plugin keeps an HTML block inside its task, paragraphs in the enclosing list can lose their wrappers.
 
 **Printed layout.** Prettier measures HTML as printed when wrapping prose and padding columns. Formatted blocks must keep their [boundaries and container](#block-html). [Inline tags](#line-breaks) in formatted paragraphs must stay inline after wrapping.
 
 <a id="rejected-regions-on-later-passes"></a>**Later passes.** The plugin may accept a previously rejected region when it reads the text plain Prettier supplied. Plain Prettier can move a rejected tag into another Markdown container or turn a rejected inline tag into a block. It can also expose a tag in a new HTML block, for example when it removes indentation from a setext heading or a link title. If no region enclosing the moved or exposed tag remains accepted, a change in which tags pair on the next pass may alter the layout of previously accepted HTML.
 
-When plain Prettier moves a rejected tag and no region enclosing it remains accepted, previously accepted HTML may change layout on a later pass even if the same tags still pair. This exception applies only to HTML that the new block absorbs or to HTML in a list that becomes loose because of the move.
+When plain Prettier moves a rejected tag and no region enclosing it remains accepted, previously accepted HTML may change layout on a later pass even if the same tags still pair. This exception covers only HTML that the new block absorbs or HTML in a list that the move splits, makes loose, or makes tight.
+
+When plain Prettier moves or exposes HTML or an [ignore directive](#ignore-directives), the plugin may have to reject previously accepted HTML on a later pass. Only the HTML rejected because of that change may take on plain Prettier’s layout under this exception. For example, a link after an image can move to its own line and render as literal text. On each pass, the [rendering guarantee](#conformance) compares the result with plain Prettier’s output for the same input.
 
 In list items, Prettier’s Markdown printer can add indentation to the continuation lines of a multi-line inline HTML comment on each pass. The stability guarantee excludes this added indentation.
 

@@ -1640,6 +1640,23 @@ describe('Inline HTML', () => {
 		expect(notices).toHaveLength(1);
 	});
 
+	test('preserves a link definition after extra space following a checkbox', async () => {
+		const input = '- [ ]  [a]:u\n  <br   >\n\n[a]\n\n[a]: v\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 18 };
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe('- [ ] [a]:u\n      <br   >\n\n[a]\n\n[a]: v\n');
+		expect(notices).toHaveLength(1);
+		await expect(format(output, options)).resolves.toBe(output);
+	});
+
+	test('formats a visible label after extra space following a checkbox', async () => {
+		const input = '- [ ]  [WIP]: update the guide <br   >\n';
+		const expected = '- [ ] [WIP]: update the guide <br />\n';
+
+		await expect(format(input, WRAPPING_OPTIONS)).resolves.toBe(expected);
+	});
+
 	test('formats later paragraphs when it preserves a checkbox in the first', async () => {
 		const input = '- [ ]\f<img src=x> [x]\n\n    bar <b   >x</b>\n';
 		const options = { ...WRAPPING_OPTIONS, printWidth: 21 };
@@ -1690,20 +1707,22 @@ describe('Inline HTML', () => {
 		);
 	});
 
-	test('formats a link in the second paragraph of a task item', async () => {
+	test('leaves a leading link to Prettier when it wraps in a task’s second paragraph', async () => {
 		const input = "- [ ] foo\n\n  <a\n  href='foo'>\n  bar</a>\n";
-		const expectedOutput = '- [ ] foo\n\n    <a href="foo"> bar</a>\n';
-
+		const expectedOutput = await format(input, {
+			...SPEC_EXAMPLE_OPTIONS,
+			plugins: [],
+		});
 		const { notices, output } = await formatWithNotices(
 			input,
 			SPEC_EXAMPLE_OPTIONS
 		);
 
 		expect(output).toBe(expectedOutput);
+		expect(notices).toHaveLength(1);
 		await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
-			output
+			await format(output, { ...SPEC_EXAMPLE_OPTIONS, plugins: [] })
 		);
-		expect(notices).toStrictEqual([]);
 	});
 
 	test('lays out inline tags after task list checkboxes', async () => {
@@ -2754,6 +2773,28 @@ describe('Standalone Tags', () => {
 			expect(output).toBe(expectedOutput);
 			await expect(format(output, SPEC_EXAMPLE_OPTIONS)).resolves.toBe(
 				output
+			);
+		}
+	);
+
+	test.each([
+		['double', 'src="guide.png"'],
+		['single', "src='guide.png'"],
+	])(
+		'formats a standalone image with %s quotes when list markers realign',
+		async (_, source) => {
+			const input = `1. - a\n2. <img\n       ${source}\n       alt="Guide"\n   />\n`;
+			const { notices, output } = await formatWithNotices(
+				input,
+				WRAPPING_OPTIONS
+			);
+
+			expect(notices).toStrictEqual([]);
+			expect(output).toBe(
+				'1.  - a\n2. <img\n       src="guide.png"\n       alt="Guide"\n   />\n'
+			);
+			await expect(format(output, WRAPPING_OPTIONS)).resolves.toBe(
+				'1.  - a\n2.  <img\n        src="guide.png"\n        alt="Guide"\n    />\n'
 			);
 		}
 	);
@@ -7410,6 +7451,40 @@ foo <br />
 			expect(text).toContain('<p class="foo">bar</p>\n\n- [x]');
 			expect(text).toContain('</div>\n\n<p class="baz">qux</p>\n');
 		}
+	});
+
+	test('realigns a list without a notice when the inline HTML stays unchanged', async () => {
+		const input = '1. - a\n2. Press <kbd>Enter</kbd> to continue.\n';
+		const { notices, output } = await formatWithNotices(
+			input,
+			WRAPPING_OPTIONS
+		);
+
+		expect(output).toBe(
+			'1.  - a\n2. Press <kbd>Enter</kbd> to continue.\n'
+		);
+		expect(notices).toStrictEqual([]);
+	});
+
+	test('formats tags after a checkbox in an aligned ordered list', async () => {
+		const input = '1.  [ ] <br> Continue\n';
+		const expected = '1.  [ ] <br /> Continue\n';
+
+		await expect(format(input, WRAPPING_OPTIONS)).resolves.toBe(expected);
+	});
+
+	test('keeps a link beside inline HTML when ordered list markers realign', async () => {
+		const input = '1. - a\n2. <br> [x]\n\n[x]: /u\n';
+		const options = { ...WRAPPING_OPTIONS, printWidth: 13 };
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(notices).toHaveLength(1);
+		expect(output).toBe('1.  - a\n2. <br> [x]\n\n[x]: /u\n');
+
+		const aligned = '1.  - a\n2.  <br> [x]\n\n[x]: /u\n';
+
+		await expect(format(output, options)).resolves.toBe(aligned);
+		await expect(format(aligned, options)).resolves.toBe(aligned);
 	});
 
 	const twoDigitItems = Array.from(

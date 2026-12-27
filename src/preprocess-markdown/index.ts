@@ -12,6 +12,7 @@ import decideRegions, {
 	listNotices,
 	prepareLayout,
 } from '../decide-regions/index.ts';
+import { isHTMLNode } from '../lay-out-html-blocks/format-skeleton.ts';
 import layOutHTMLBlocks, {
 	formatFragments,
 } from '../lay-out-html-blocks/index.ts';
@@ -21,11 +22,17 @@ import { getLayoutNode, reportUnsafeLayout } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
 type ScopeLayout = Pick<AST.BlockScope, 'endsOpenBlocks' | 'prefixWidth'> & {
-	inOrderedList: boolean;
 	markerWidth: number;
+	orderedDepth: number;
 };
 
-type ListScope = { container: AST.ParentNode; scope: AST.BlockScope };
+type ListScope =
+	| {
+			container: AST.ParentNode;
+			orderedDepth: number;
+			scope: AST.BlockScope;
+	  }
+	| { prefixWidth: number; region: Regions.InlineRegion; tag: AST.HTMLNode };
 
 type ScopeState = {
 	decisions: LayoutDecisions;
@@ -50,8 +57,8 @@ const MAX_LIST_NUMBER = 999_999_999;
 
 const ROOT_LAYOUT: ScopeLayout = {
 	endsOpenBlocks: true,
-	inOrderedList: false,
 	markerWidth: 0,
+	orderedDepth: 0,
 	prefixWidth: 0,
 };
 
@@ -148,13 +155,18 @@ async function layOutDocument(
 		state;
 	const { blockFragments, containerAncestors, rejectedNodes } = decisions;
 	const listScopes: ListScope[] = [];
+	const orderedWidths = new Map<AST.Node, number>();
 
 	for (const {
 		container,
-		inOrderedList,
 		markerWidth,
+		orderedDepth,
 		...layout
 	} of listBlockScopes(root, options)) {
+		if (orderedDepth > 0 && options.proseWrap === 'always') {
+			orderedWidths.set(container, layout.prefixWidth);
+		}
+
 		if (!container.children.some((node) => blockFragments.has(node))) {
 			continue;
 		}
@@ -180,16 +192,21 @@ async function layOutDocument(
 						rejectLayout(error, container, decisions)
 					);
 			}
+
+			if (markerWidth) {
+				alignListItemHTML(
+					scope,
+					markerWidth,
+					rejectedNodes,
+					options.originalText
+				);
+			}
 		} catch (error: unknown) {
 			return rejectLayout(error, container, decisions);
 		}
 
-		if (markerWidth) {
-			alignListItemHTML(scope, markerWidth, rejectedNodes);
-		}
-
-		if (inOrderedList) {
-			listScopes.push({ container, scope });
+		if (orderedDepth > 0) {
+			listScopes.push({ container, orderedDepth, scope });
 		}
 	}
 
@@ -216,7 +233,18 @@ async function layOutDocument(
 				: undefined;
 
 		try {
-			await layOutInlineHTML(nodes, layout, options, formattedNodes);
+			const needsWidthCheck = await layOutInlineHTML(
+				nodes,
+				layout,
+				options,
+				formattedNodes
+			);
+
+			const prefixWidth = layout && orderedWidths.get(container.node);
+
+			if (prefixWidth !== undefined && needsWidthCheck) {
+				listScopes.push({ prefixWidth, region, tag: nodes[0]! });
+			}
 		} catch (error: unknown) {
 			// Failures confined to individual inline regions can share a retry.
 			const failures = rejectLayout(
@@ -295,7 +323,7 @@ function* listBlockScopes(
 					options,
 					{
 						endsOpenBlocks: false,
-						inOrderedList: ordered || layout.inOrderedList,
+						orderedDepth: layout.orderedDepth + Number(ordered),
 						markerWidth: width,
 						prefixWidth: nestedWidth + width,
 					},
@@ -318,14 +346,15 @@ function* listBlockScopes(
 }
 
 /**
- * Rechecks HTML blocks whose available width changes with ordered list
+ * Rechecks HTML whose available width changes with ordered list
  * alignment. Prettier uses the trial print’s columns on the next pass.
  */
 async function checkListWidths(
 	{ decisions, options }: ScopeState,
 	listScopes: ListScope[],
 	root: AST.RootNode,
-	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
+	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string },
+	inlineStarts: ReadonlyMap<number | undefined, { block: AST.Node }>
 ): Promise<LayoutRejections> {
 	if (listScopes.length === 0) {
 		return [];
@@ -343,16 +372,35 @@ async function checkListWidths(
 		trialOptions
 	)) {
 		for (const child of container.children) {
-			if (child.type === 'html') {
+			if (child.type === 'html' || child.type === 'paragraph') {
 				widths.set(child.position!.start.offset!, prefixWidth);
 			}
 		}
 	}
 
 	// Retry layout once for all items affected by realignment.
-	const rejections = [];
+	const rejections: LayoutRejections = [];
 
-	for (const { container, scope } of listScopes) {
+	for (const entry of listScopes) {
+		// When the marker changes width, a line break can leave a tag alone
+		// on its line. Let Prettier wrap that paragraph with the original tags.
+		if ('region' in entry) {
+			const { prefixWidth, region } = entry;
+			const paragraph = inlineStarts.get(offsets.get(entry.tag))!.block;
+
+			if (widths.get(paragraph.position!.start.offset!) !== prefixWidth) {
+				rejections.push({
+					region,
+					problem: {
+						kind: 'unsafe-layout',
+						position: region.position,
+					},
+				});
+			}
+			continue;
+		}
+
+		const { container, orderedDepth, scope } = entry;
 		const block = scope.children.find((child) =>
 			scope.formattedNodes.has(child)
 		);
@@ -363,6 +411,12 @@ async function checkListWidths(
 		}
 
 		try {
+			// Aligning an outer marker can move the next list to a tab stop.
+			// Its final width may still change after the trial print.
+			if (orderedDepth > 1 && isHTMLNode(block)) {
+				reportUnsafeLayout(block);
+			}
+
 			const values = await formatFragments(
 				{ ...scope, prefixWidth },
 				options
@@ -445,14 +499,16 @@ function isWithin(region: Regions.Region, scope: AST.Node): boolean {
 function alignListItemHTML(
 	{ children, formattedNodes }: AST.BlockScope,
 	markerWidth: number,
-	rejectedNodes: ReadonlySet<AST.Node>
+	rejectedNodes: ReadonlySet<AST.Node>,
+	source: string
 ): void {
 	const [first, second] = children;
 
 	if (
 		children.length === 2 &&
 		first?.position &&
-		second?.position &&
+		isHTMLNode(second) &&
+		second.position &&
 		formattedNodes.has(second) &&
 		first.position.start.column !== second.position.start.column
 	) {
@@ -461,6 +517,23 @@ function alignListItemHTML(
 		if (isSingleParagraph(first) || containsNode(first, rejectedNodes)) {
 			listItemHTMLIndentation.set(second, markerWidth);
 			return;
+		}
+
+		// GFM can hide a definition that Prettier counts as another
+		// paragraph. Changing the indentation can then activate an earlier
+		// heading or table.
+		for (const { node } of walkMarkdown(first)) {
+			if (
+				node.type === 'paragraph' &&
+				source
+					.slice(
+						node.position!.start.offset,
+						node.position!.end.offset
+					)
+					.includes(']:')
+			) {
+				reportUnsafeLayout(second);
+			}
 		}
 
 		// Sibling list items, additional blocks, and setext underlines need the

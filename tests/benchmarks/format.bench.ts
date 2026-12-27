@@ -116,21 +116,48 @@ test.for([
 		notices: 1,
 	},
 	{
-		name: 'a leading image before a heading and a footnote that wraps',
-		input: listWithFootnote(1),
+		name: 'a heading before a hidden definition',
+		input: '- 1. foo  \n=\n\n     [guide]:\f/u\n\n\t<br>\n',
 		notices: 1,
+	},
+	{
+		name: 'nested ordered lists that realign',
+		input: '1. - foo\n2. > 1. <p   >bar baz</p>\n',
+		notices: 1,
+		printWidth: 24,
+		proseWrap: 'always' as const,
+		tabWidth: 5,
+	},
+	{
+		name: 'unchanged inline tags in an ordered list',
+		input: '1. Press <kbd>Enter</kbd> to continue.\n'.repeat(40),
+		notices: 0,
 		proseWrap: 'always' as const,
 	},
 	{
-		name: 'repeated image paragraphs before a heading and a footnote that wraps',
-		input: listWithFootnote(48),
-		notices: 6,
+		name: 'an inline tag in an ordered list that realigns',
+		input: '1. - a\n2. <br> [x]\n\n[x]: /u\n',
+		notices: 1,
+		printWidth: 13,
+		proseWrap: 'always' as const,
+	},
+	{
+		name: 'a shorter image tag in a list that becomes loose',
+		input: "- <img src='guide.png'      alt=''> Read more\n- # Guide\n  ***\n\n  [guide]: /guide\n",
+		notices: 1,
+		printWidth: 37,
+		proseWrap: 'always' as const,
+	},
+	{
+		name: 'a task whose image can create a link definition',
+		input: "- [ ] [guide]: /guide <img src='guide.png' alt='Installation instructions for the application'> Install\n- [guide]\n",
+		notices: 1,
 		proseWrap: 'always' as const,
 	},
 ])(
 	'matches plain Prettier for $name',
-	async ({ input, notices, proseWrap }, { bench }) => {
-		const plainOptions = { ...FORMAT_OPTIONS, proseWrap };
+	async ({ input, name: _name, notices, ...settings }, { bench }) => {
+		const plainOptions = { ...FORMAT_OPTIONS, ...settings };
 		const options = { ...plainOptions, plugins: [current] };
 		const result = await formatWithNotices(input, options);
 
@@ -212,6 +239,21 @@ test.for([
 		input: "- [ ] Read <b  title='foo'>one</b> and <i  title='bar'>two</i> before <kbd  title='baz'>Enter</kbd>.\n".repeat(
 			12
 		),
+	},
+	{
+		name: 'a standalone image in an ordered list that realigns',
+		input: "1. - a\n2. <img\n       src='guide.png'\n       alt='Guide'\n   />\n",
+		proseWrap: 'always' as const,
+	},
+	{
+		name: 'a leading image before a heading and a footnote that wraps',
+		input: listWithFootnote(1),
+		proseWrap: 'always' as const,
+	},
+	{
+		name: 'repeated image paragraphs before a heading and a footnote that wraps',
+		input: listWithFootnote(48),
+		proseWrap: 'always' as const,
 	},
 	{
 		name: 'leading images in a tight list with a link definition',

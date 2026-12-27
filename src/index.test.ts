@@ -1725,6 +1725,92 @@ test.each([
 );
 
 test.each([
+	['hide visible task text', '- [ ] [a]:\f<kbd >K</kbd>\n- [a]\n', 80],
+	['hide visible text', '[a]:\f<b  >x</b>\n\n[a]\n', 80],
+	[
+		'hide text below a footnote label',
+		"- [^1]:\n  Install <img src='guide.png'> now\n\nSee [^1].\n",
+		32,
+	],
+	[
+		'turn an HTML tag into a footnote destination',
+		'- [^1]:\n  <br> (opt) <img src=q>\n\nSee [^1].\n',
+		24,
+	],
+	[
+		'lose a link inside a block quote',
+		'> [a]:\n> /u\fv\n> <br     > hi\n\n[a]\n',
+		17,
+	],
+	[
+		'lose a line separator in a destination',
+		'- [ ] [a]: <a\\\u2028b>\n  <br     > hi\n\n[a]\n',
+		24,
+	],
+	[
+		'truncate a title below a definition',
+		`- [docs]: /docs\n  "Install <img src='a.png'>" now\n\nSee [docs].\n`,
+		80,
+	],
+	[
+		'change a parenthesized title below a definition',
+		'- [docs]: /docs\n  (press <kbd >K</kbd>) to search\n\nSee [docs].\n',
+		80,
+	],
+	[
+		'change a title after a footnote containing a tag',
+		'- [^1]: <br>\n  (see <kbd >K</kbd>) now\n\nSee [^1].\n',
+		80,
+	],
+	['redirect a link', '- [ ] [a]: <br> x\n- [a]\n\n[a]: /guide\n', 17],
+	['create a link', '- [ ] [a]: /guide <img src=q> x\n- [a]\n', 31],
+	[
+		'lose a nonbreaking space in a destination',
+		'- [ ] [a]: /u\u00A0v\n  <br     > hi\n\n[a]\n',
+		22,
+	],
+	[
+		'lose an escaped angle bracket in a destination',
+		'- [ ] [a]: <a\\>b>\n  <br     > hi\n\n[a]\n',
+		24,
+	],
+	['remove a link', '- [ ] [a]: /u\n  <br     > hi\n\n[a]\n', 20],
+	[
+		'change a title',
+		`- [x] [guide]: /guide "<span class='foo'>Guide</span>"\n\nSee [guide].\n`,
+		80,
+	],
+	['join a definition to prose', '[a]:\f/u\n<br     > hi\n\n[a]\n', 14],
+])(
+	'rejects inline formatting that could %s',
+	async (_, paragraph, printWidth) => {
+		const input = `${paragraph}\n<b  >foo</b>\n`;
+		const plainOptions = {
+			parser: 'markdown',
+			printWidth,
+			proseWrap: 'always' as const,
+		};
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const plain = await format(input, plainOptions);
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(plain.replace('<b  >foo</b>', '<b>foo</b>'));
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(1);
+	}
+);
+
+test('formats a visible task paragraph that starts with a label and colon', async () => {
+	const input = '- [ ] [WIP]: update the guide <br> today\n';
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe('- [ ] [WIP]: update the guide <br /> today\n');
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test.each([
 	{
 		context: 'after a link reference definition',
 		input: '- [ ] [ref]: <div   >foo</div> bar\n  baz\n\nSee [ref].\n',
@@ -3248,6 +3334,68 @@ test.each([
 );
 
 test.each([
+	['a heading', 'foo  \n=', '\f/u'],
+	['a table', 'foo | bar  \n--- | ---', '\f/u'],
+	['a heading', 'foo  \n=', ' /a_(b'],
+	['a table', 'foo | bar  \n--- | ---', ' /a_(b'],
+])(
+	'rejects alignment that could activate %s before a hidden definition (%#)',
+	async (_, text, destination) => {
+		const input = `- 1. ${text}\n\n     [guide]:${destination}\n\n\t<br>\n`;
+		const plainOptions = { parser: 'markdown' };
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
+
+		const plainNext = await format(output, plainOptions);
+
+		expect(output).toBe(await format(input, plainOptions));
+		await expect(format(output, options)).resolves.toBe(
+			plainNext.replace('<br>', '<br />')
+		);
+		expect(notices).toHaveLength(1);
+	}
+);
+
+test.each([
+	['a paragraph', '1. - foo\n2. > 1. <p   >bar baz</p>\n', 24, 5, 2],
+	[
+		'an image and a link',
+		"1. - x\n2. > 1. <div id='abc'>\n   >\n   >    <img> [a](b)\n   >\n   >    </div>\n",
+		24,
+		5,
+		2,
+	],
+	[
+		'a deeply nested paragraph',
+		'- 1. - x\n  1. > 1000. 1000. <p   >bar baz</p>\n',
+		39,
+		4,
+		3,
+	],
+])(
+	'defers formatting %s while nested ordered lists realign',
+	async (_, input, printWidth, tabWidth, passes) => {
+		const plainOptions = {
+			parser: 'markdown',
+			printWidth,
+			proseWrap: 'always' as const,
+			tabWidth,
+		};
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		let text = input;
+
+		for (let pass = 0; pass < passes; pass++) {
+			const { notices, output } = await formatWithNotices(text, options);
+
+			expect(output).toBe(await format(text, plainOptions));
+			expect(notices).toHaveLength(1);
+
+			text = output;
+		}
+	}
+);
+
+test.each([
 	[
 		'a paragraph separated from a link definition by a blank line',
 		'1. [guide]: /guide\n\n     Install',
@@ -3263,6 +3411,35 @@ test.each([
 	await expect(format(output, options)).resolves.toBe(output);
 	expect(notices).toStrictEqual([]);
 });
+
+test.each([
+	[
+		'an image',
+		"- <img src='guide.png'      alt=''> Read more\n- # Guide\n  ***\n\n  [guide]: /guide\n",
+		37,
+	],
+	[
+		'a tag after `<br>`',
+		'- <br> <kbd             >K</kbd>\n  ***\n\n  # Guide\n',
+		24,
+	],
+])(
+	'keeps the break when shortening %s could add a paragraph wrapper',
+	async (_, input, printWidth) => {
+		const plainOptions = {
+			parser: 'markdown',
+			printWidth,
+			proseWrap: 'always' as const,
+		};
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
+		const next = await format(output, options);
+
+		expect(output).toBe(await format(input, plainOptions));
+		await expect(format(next, options)).resolves.toBe(next);
+		expect(notices).toHaveLength(1);
+	}
+);
 
 test.each([
 	[
@@ -3371,6 +3548,24 @@ test.each([
 	expect(notices).toHaveLength(1);
 });
 
+test('leaves a wrapping image after a visible task link to plain Prettier', async () => {
+	const input =
+		"- [x] [Guide](/guide)\n\n  # Guide\n  <img src='a.png'> Read more\n";
+	const plainOptions = {
+		parser: 'markdown',
+		printWidth: 22,
+		proseWrap: 'always' as const,
+	};
+	const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(await format(input, plainOptions));
+	await expect(format(output, options)).resolves.toBe(
+		await format(output, plainOptions)
+	);
+	expect(notices).toHaveLength(1);
+});
+
 test.each([
 	[
 		'stays tight before an unrelated footnote',
@@ -3379,10 +3574,6 @@ test.each([
 	[
 		'is already loose',
 		"- # Guide\n\n  <img src='a.png'> Read more\n\n  [guide]: /guide\n",
-	],
-	[
-		'has a visible link in a task',
-		"- [x] [Guide](/guide)\n\n  # Guide\n  <img src='a.png'> Read more\n",
 	],
 	[
 		'has a blank line between items',
@@ -3416,65 +3607,51 @@ test.each([
 		'starts with an empty nested item',
 		"- -\n\n  # Guide\n  <img src='a.png'> Read more\n\n  [guide]: /guide\n",
 	],
-])('formats a leading image when the list %s', async (_, input) => {
-	const options = {
-		parser: 'markdown',
-		plugins: [pluginMarkdownHTML],
-		printWidth: 22,
-		proseWrap: 'always' as const,
-	};
-	const { notices, output } = await formatWithNotices(input, options);
-
-	expect(output).toContain('<img src="a.png" /> Read');
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
-});
-
-test.each([
-	['nested list', '- Install'],
-	['code block', '```sh\n  npm install\n  npm run setup\n  ```'],
-	['block quote', '> Install'],
-	['heading after a footnote', '[^2]: /note\n  # Install'],
 ])(
-	'keeps the %s after an image when a footnote in another item wraps',
-	async (_, block) => {
-		const input = `- <img src='a.png'> Read more\n  ${block}\n- See notes\n  [^1]: With enough words to wrap the note.\n- Next step\n`;
-		const options = {
+	'uses plain Prettier for a wrapping image when the list %s',
+	async (_, input) => {
+		const plainOptions = {
 			parser: 'markdown',
-			plugins: [pluginMarkdownHTML],
 			printWidth: 22,
 			proseWrap: 'always' as const,
 		};
-		const first = await format(input, options);
-		const next = await format(first, options);
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
 
-		for (const output of [first, next]) {
-			expect(output).toContain(
-				`- <img src="a.png" /> Read\n  more\n  ${block}\n`
-			);
-		}
+		expect(output).toBe(await format(input, plainOptions));
+		expect(notices).toHaveLength(input.match(/<img/g)!.length);
+
+		const next = await format(output, options);
 
 		await expect(format(next, options)).resolves.toBe(next);
 	}
 );
 
-test('keeps a nested list next to the image when a footnote wraps', async () => {
-	const input =
-		"- <img src='a.png'> Read more\n  - Install\n  - Run\n\n  [^1]: Long enough to wrap this note.\n";
-	const options = {
-		parser: 'markdown',
-		plugins: [pluginMarkdownHTML],
-		printWidth: 22,
-		proseWrap: 'always' as const,
-	};
-	const { notices, output } = await formatWithNotices(input, options);
+test.each([
+	['a nested list', '- Install'],
+	['a code block', '~~~sh\n  npm install\n  npm run setup\n  ~~~'],
+	['a block quote', '> Install'],
+	['a heading after a footnote', '[^2]: /note\n  # Install'],
+])(
+	'uses plain Prettier for an image before %s when a footnote wraps',
+	async (_, block) => {
+		const input = `- <img src='a.png'> Read more\n  ${block}\n- See notes\n  [^1]: With enough words to wrap the note.\n- Next step\n`;
+		const plainOptions = {
+			parser: 'markdown',
+			printWidth: 22,
+			proseWrap: 'always' as const,
+		};
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
 
-	expect(output).toBe(
-		'- <img src="a.png" /> Read\n  more\n  - Install\n  - Run\n\n  [^1]:\n      Long enough to\n      wrap this note.\n'
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
-});
+		expect(output).toBe(await format(input, plainOptions));
+		expect(notices).toHaveLength(1);
+
+		const next = await format(output, options);
+
+		await expect(format(next, options)).resolves.toBe(next);
+	}
+);
 
 test.each([
 	[
@@ -3531,48 +3708,34 @@ test.each([
 );
 
 test.each([
-	['link', '[docs](/docs)'],
+	['a link', '[docs](/docs)'],
 	['emphasis', '_more_'],
-	['image', '![icon](/icon.png)'],
-	['code span', '`setup`'],
-])('keeps the Markdown %s after a leading image', async (_, markdown) => {
-	const input = `- <img src='a.png'> Read ${markdown}\n\n- Second item\n\n  [^1]: A note\n`;
-	const options = {
-		parser: 'markdown',
-		plugins: [pluginMarkdownHTML],
-		printWidth: 22,
-		proseWrap: 'always' as const,
-	};
-	const { notices, output } = await formatWithNotices(input, options);
+	['an image', '![icon](/icon.png)'],
+	['a code span', '`setup`'],
+	['a reference link', '[install][guide]'],
+	['a reference image', '![icon][guide]'],
+	['a shortcut link', '[guide]'],
+	['a hard break', 'a  \n  line'],
+])(
+	'matches plain Prettier when an image wraps before %s in a list',
+	async (_, markdown) => {
+		const input = `- <img src='a.png'> Read ${markdown}\n- # Title\n  ***\n\n  [guide]: /guide\n`;
+		const plainOptions = {
+			parser: 'markdown',
+			printWidth: 22,
+			proseWrap: 'always' as const,
+		};
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
 
-	expect(output).toBe(
-		`- <img src="a.png" /> Read\n  ${markdown}\n\n- Second item\n\n  [^1]: A note\n`
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
-});
+		expect(output).toBe(await format(input, plainOptions));
+		expect(notices).toHaveLength(1);
 
-test.each([
-	['reference link', '[install][guide]'],
-	['reference image', '![icon][guide]'],
-	['shortcut link', '[guide]'],
-	['hard break', 'a  \n  line'],
-])('keeps the %s after an image in a tight list', async (_, markdown) => {
-	const input = `- <img src='a.png'> Read ${markdown}\n- # Title\n  ***\n\n  [guide]: /guide\n`;
-	const options = {
-		parser: 'markdown',
-		plugins: [pluginMarkdownHTML],
-		printWidth: 22,
-		proseWrap: 'always' as const,
-	};
-	const { notices, output } = await formatWithNotices(input, options);
+		const next = await format(output, options);
 
-	expect(output).toBe(
-		`- <img src="a.png" /> Read\n  ${markdown}\n- # Title\n\n  ***\n\n  [guide]: /guide\n`
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
-});
+		await expect(format(next, options)).resolves.toBe(next);
+	}
+);
 
 test('formats images after a checkbox or directly before a word', async () => {
 	const input =
