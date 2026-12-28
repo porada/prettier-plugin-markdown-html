@@ -11,11 +11,7 @@ import {
 import readRawHTML from '../read-raw-html/index.ts';
 import { getFormatterFailure } from '../report-error/index.ts';
 
-export type LayoutProblem = {
-	cause?: unknown;
-	kind: 'unsafe-layout';
-	position: AST.Point;
-};
+export type LayoutProblem = Extract<Regions.Problem, { kind: 'unsafe-layout' }>;
 
 type LayoutRejection =
 	Extract<Regions.Problem, { kind: 'unformattable' }> | LayoutProblem;
@@ -34,20 +30,14 @@ export type NestingProblem = {
 export type RegionDecisions = Regions.DocumentRegions & {
 	// The flat list includes nested regions, each following its parent.
 	allRegions: ReadonlyArray<Regions.Region>;
-	// Each entry gives the reason a region was rejected during acceptance,
-	// formatting, or layout.
-	problems: Map<Regions.Region, Rejection>;
 };
 
-type Rejection = Notice | Regions.Suppression;
-
-export type Notice = LayoutProblem | NestingProblem | Regions.Problem;
+export type Notice = NestingProblem | Regions.Problem;
 
 export type LayoutDecisions = RegionDecisions & {
-	blockFragments: ReadonlySet<AST.Node>;
+	blockFragments: ReadonlyMap<AST.Node, Regions.Region>;
 	checkedFragments: ReadonlyArray<Regions.Fragment>;
 	rejectedNodes: ReadonlySet<AST.Node>;
-	rejectedRegions: ReadonlySet<Regions.Region>;
 };
 
 /**
@@ -61,7 +51,7 @@ export default async function decideRegions(
 	const documentRegions = await findDocumentRegions(document);
 	return {
 		...documentRegions,
-		...(await checkRegionAcceptance(documentRegions)),
+		allRegions: await checkRegionAcceptance(documentRegions),
 	};
 }
 
@@ -116,26 +106,26 @@ function isSilenced(region: Regions.Region): boolean {
  * Protected blocks still contribute to their container’s layout.
  */
 export function prepareLayout(decisions: RegionDecisions): LayoutDecisions {
-	const rejectedRegions = new Set(decisions.problems.keys());
-
-	for (const region of rejectedRegions) {
-		for (const nested of region.regions) {
-			rejectedRegions.add(nested);
-		}
+	// Parents precede children, so one pass propagates each rejection.
+	for (const region of decisions.allRegions) {
+		region.isRejected =
+			region.problem !== undefined || region.parent?.isRejected === true;
 	}
 
 	const rejectedNodes = new Set<AST.Node>();
-	const blockFragments = new Set<AST.Node>();
+	const blockFragments = new Map<AST.Node, Regions.Region>();
 	const checkedFragments: Regions.Fragment[] = [];
 
 	for (const fragment of decisions.document.fragments) {
-		if (rejectedRegions.has(decisions.owners.get(fragment.node)!)) {
+		const region = fragment.region!;
+
+		if (region.isRejected) {
 			rejectedNodes.add(fragment.node);
 			continue;
 		}
 
 		if (fragment.isBlock) {
-			blockFragments.add(fragment.node);
+			blockFragments.set(fragment.node, region);
 		}
 
 		if (!fragment.protection) {
@@ -148,8 +138,36 @@ export function prepareLayout(decisions: RegionDecisions): LayoutDecisions {
 		blockFragments,
 		checkedFragments,
 		rejectedNodes,
-		rejectedRegions,
 	};
+}
+
+/**
+ * Records layout failures and returns whether to retry. If all affected regions
+ * already have problems, the rest fall back to plain Prettier.
+ */
+export function applyRejections(
+	regions: ReadonlyArray<Regions.Region>,
+	rejections: LayoutRejections
+): boolean {
+	if (rejections.some(({ region }) => !region.problem)) {
+		for (const { problem, region } of rejections) {
+			region.problem = problem;
+		}
+		return true;
+	}
+
+	let changed = false;
+
+	for (const region of regions) {
+		if (!region.problem) {
+			region.problem = {
+				...rejections[0]!.problem,
+				position: region.position,
+			};
+			changed = true;
+		}
+	}
+	return changed;
 }
 
 /**
@@ -184,8 +202,8 @@ export function listNotices(
 ): Array<{ problem: Notice; region: Regions.Region }> {
 	const notices: Array<{ problem: Notice; region: Regions.Region }> = [];
 
-	for (const region of walkRegions(decisions.regions, decisions.problems)) {
-		const rejection = decisions.problems.get(region);
+	for (const region of walkRegions(decisions.regions, true)) {
+		const rejection = region.problem;
 
 		if (rejection && !isSilenced(region)) {
 			notices.push({

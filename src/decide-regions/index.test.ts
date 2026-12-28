@@ -42,6 +42,8 @@ function nestRegions(depth: number): Regions.Region[] {
 
 	for (const [index, region] of regions.entries()) {
 		region.regions = regions.slice(index + 1, index + 2);
+		region.parent = regions[index - 1];
+		region.fragments[0]!.region = region;
 	}
 
 	return regions;
@@ -90,10 +92,10 @@ test('lists the HTML of rejected regions, including nested regions', async () =>
 		'<details><span>\n\nfoo <b>bar</b>\n\n</details>\n\n<p>baz</p>\n'
 	);
 	const [outer, nested] = decisions.allRegions;
-	const { rejectedNodes, rejectedRegions } = prepareLayout(decisions);
+	const { rejectedNodes } = prepareLayout(decisions);
 
-	expect(rejectedRegions.has(outer!)).toBe(true);
-	expect(rejectedRegions.has(nested!)).toBe(true);
+	expect(outer!.isRejected).toBe(true);
+	expect(nested!.isRejected).toBe(true);
 	expect(
 		[...rejectedNodes].map((node) => (node as AST.HTMLNode).value)
 	).toStrictEqual(['<details><span>', '<b>', '</b>', '</details>']);
@@ -107,7 +109,9 @@ test('gives no notices for rejected regions that ignore directives protect', asy
 		'<!-- prettier-ignore -->\n<div></span></div>\n'
 	);
 
-	expect(decisions.problems.size).toBe(1);
+	expect(
+		decisions.allRegions.filter((region) => region.problem)
+	).toHaveLength(1);
 	expect(listNotices(decisions)).toStrictEqual([]);
 });
 
@@ -165,14 +169,10 @@ test('lists regions nested 10,000 deep in document order', () => {
 test('lists the HTML of rejected regions nested 10,000 deep', () => {
 	const regions = nestRegions(10_000);
 	const fragments = regions.flatMap((region) => region.fragments);
+	regions[0]!.problem = { kind: 'input', position: regions[0]!.position };
 	const decisions = {
+		allRegions: regions,
 		document: { fragments },
-		owners: new Map(
-			regions.map((region) => [region.fragments[0]!.node, region])
-		),
-		problems: new Map([
-			[regions[0], { kind: 'input', position: regions[0]!.position }],
-		]),
 	} as unknown as RegionDecisions;
 
 	expect(
@@ -191,12 +191,15 @@ test('lists the HTML of a rejected region with 200,000 fragments', () => {
 		position: { offset: 0 },
 		regions: [],
 	} as unknown as Regions.Region;
+	region.problem = { kind: 'open-elements', position: region.position };
+
+	for (const fragment of region.fragments) {
+		fragment.region = region;
+	}
+
 	const decisions = {
+		allRegions: [region],
 		document: { fragments },
-		owners: new Map(fragments.map((fragment) => [fragment.node, region])),
-		problems: new Map([
-			[region, { kind: 'open-elements', position: region.position }],
-		]),
 	} as unknown as RegionDecisions;
 
 	expect([...prepareLayout(decisions).rejectedNodes]).toStrictEqual(
@@ -207,11 +210,9 @@ test('lists the HTML of a rejected region with 200,000 fragments', () => {
 test('lists the notice of a rejected region nested 10,000 deep', () => {
 	const regions = nestRegions(10_000);
 	const region = regions.at(-1)!;
+	region.problem = { kind: 'input', position: region.position };
 	const decisions = {
 		regions: regions.slice(0, 1),
-		problems: new Map([
-			[region, { kind: 'input', position: region.position }],
-		]),
 	} as unknown as RegionDecisions;
 
 	expect(listNotices(decisions).map((notice) => notice.region)).toStrictEqual(
@@ -240,13 +241,14 @@ test('reports a rejected block with nested HTML beyond ignore directives', () =>
 		position: { column: 1, line: 1, offset: 0 },
 		regions: [nested],
 	} as unknown as Regions.Region;
-	const problem = { kind: 'input', position: region.position };
+	region.problem = { kind: 'input', position: region.position };
 	const decisions = {
 		regions: [region],
-		problems: new Map([[region, problem]]),
 	} as unknown as RegionDecisions;
 
-	expect(listNotices(decisions)).toStrictEqual([{ problem, region }]);
+	expect(listNotices(decisions)).toStrictEqual([
+		{ problem: region.problem, region },
+	]);
 });
 
 test('names the raw elements open around a Markdown container', async () => {

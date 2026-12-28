@@ -212,7 +212,7 @@ export function findChangedRoles(
 	const labelTags = findLabelTags(text, decisions.document.source);
 
 	for (const fragment of decisions.checkedFragments) {
-		const region = decisions.owners.get(fragment.node)!;
+		const region = fragment.region!;
 		const offset = offsets.get(fragment.node);
 
 		if (fragment.isBlock || changes.has(region)) {
@@ -668,8 +668,8 @@ export function findChangedBlocks(
 			continue;
 		}
 
-		const region = decisions.owners.get(fragment.node)!;
-		const rejected = decisions.rejectedRegions.has(region);
+		const region = fragment.region!;
+		const rejected = region.isRejected;
 
 		if (rejected && !region.parent) {
 			continue;
@@ -742,10 +742,7 @@ export function findChangedBlocks(
 				outermost = outermost.parent;
 			}
 
-			if (
-				!decisions.rejectedRegions.has(outermost) &&
-				!changes.has(outermost)
-			) {
+			if (!outermost.isRejected && !changes.has(outermost)) {
 				changes.set(
 					outermost,
 					locateFragment(decisions, fragment, outermost)
@@ -934,7 +931,7 @@ export function listUnmarkableRegions(
 	const changes = new Map<Regions.Region, AST.Point>();
 
 	for (const fragment of decisions.checkedFragments) {
-		const region = decisions.owners.get(fragment.node)!;
+		const region = fragment.region!;
 
 		if (!changes.has(region)) {
 			changes.set(region, locateFragment(decisions, fragment, region));

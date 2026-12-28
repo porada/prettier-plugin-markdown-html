@@ -7,35 +7,27 @@ type RegionHTML = { html: string; segments: Segment[] };
 // Each segment represents text copied from one fragment into the region’s HTML.
 type Segment = {
 	fragment: Regions.Fragment;
-	length: number;
 	// This offset is relative to the start of the region’s HTML.
 	start: number;
 };
 
 /**
- * Builds the region’s HTML inside its open ancestors. Includes selected nested
+ * Builds the region’s HTML inside its open ancestors. Includes accepted nested
  * blocks in the same container and maps copied text back to its source.
  */
-export default function renderRegionHTML(
-	region: Regions.Region,
-	isIncluded: (nested: Regions.Region) => boolean
-): RegionHTML {
+export default function renderRegionHTML(region: Regions.Region): RegionHTML {
 	const segments: Segment[] = [];
 	let html = region.ancestors
 		.map(({ opening }) => `<${opening.sourceName}>`)
 		.join('');
 
-	for (const [index, fragment] of listFragments(
-		region,
-		isIncluded
-	).entries()) {
+	for (const [index, fragment] of listFragments(region).entries()) {
 		if (index > 0 && region.kind === 'block') {
 			html += '\n';
 		}
 
 		segments.push({
 			fragment,
-			length: fragment.source.length,
 			start: html.length,
 		});
 		html += fragment.source;
@@ -72,41 +64,38 @@ export function locateHTMLOffset(
 	return locateFragmentOffset(
 		document,
 		segment.fragment,
-		Math.min(Math.max(offset - segment.start, 0), segment.length)
+		Math.min(
+			Math.max(offset - segment.start, 0),
+			segment.fragment.source.length
+		)
 	);
 }
 
 /**
- * Lists a region’s fragments in source order, including selected nested HTML
+ * Lists a region’s fragments in source order, including accepted nested HTML
  * blocks in the same container.
  */
-function listFragments(
-	region: Regions.Region,
-	isIncluded: (nested: Regions.Region) => boolean
-): Regions.Fragment[] {
-	if (region.kind === 'inline') {
+function listFragments(region: Regions.Region): Regions.Fragment[] {
+	if (region.kind === 'inline' || region.regions.length === 0) {
 		return region.fragments;
 	}
 
-	const fragments: Regions.Fragment[] = [];
 	const pending = [region];
 
 	// Nested regions can be thousands deep, so collect them without recursion.
 	for (const current of pending) {
-		for (const fragment of current.fragments) {
-			fragments.push(fragment);
-		}
-
 		for (const nested of current.regions) {
 			if (
 				nested.kind === 'block' &&
 				nested.container === region.container &&
-				isIncluded(nested)
+				!nested.problem
 			) {
 				pending.push(nested);
 			}
 		}
 	}
 
-	return fragments.toSorted((a, b) => a.index - b.index);
+	return pending
+		.flatMap((block) => block.fragments)
+		.toSorted((a, b) => a.index - b.index);
 }

@@ -20,15 +20,12 @@ const UNKNOWN_POINT: Regions.Location['position'] = {
 	offset: 0,
 };
 
-// Follow enclosing elements from the innermost source tag outward.
-type ElementPath = { element?: Regions.Element; outer?: ElementPath };
-
 type Span = [start: number, end: number];
 
 type Matching = {
 	elements: Regions.Element[];
 	// Each entry gives the index of a block among its container’s children and
-	// the elements still open after it, outermost first.
+	// all elements still open after it, including inherited ancestors.
 	openElementsAfter: Array<{ elements: Regions.Element[]; index: number }>;
 	// Matching records the first excess element and skips the remaining blocks.
 	overflow: Regions.Element | undefined;
@@ -45,7 +42,6 @@ export default async function findDocumentRegions(
 	const result: Regions.DocumentRegions = {
 		containerAncestors: new Map(),
 		document,
-		owners: new Map(),
 		regions: [],
 	};
 	result.regions = await findContainerRegions(document.root, [], result);
@@ -53,12 +49,12 @@ export default async function findDocumentRegions(
 }
 
 /**
- * Visits regions in document order. Passing the rejection map skips descendants
- * of rejected regions so only the outermost ones can trigger notices.
+ * Yields regions in document order. For notices, `skipRejected` omits
+ * descendants of rejected regions.
  */
 export function* walkRegions(
 	roots: ReadonlyArray<Regions.Region>,
-	rejected?: ReadonlyMap<Regions.Region, unknown>
+	skipRejected = false
 ): Generator<Regions.Region> {
 	const pending = roots.toReversed();
 
@@ -66,7 +62,7 @@ export function* walkRegions(
 		const region = pending.pop()!;
 		yield region;
 
-		if (rejected?.has(region)) {
+		if (skipRejected && region.problem) {
 			continue;
 		}
 
@@ -111,27 +107,21 @@ export async function matchRawTags(
 	let overflow: Regions.Element | undefined;
 
 	for (const fragment of fragments) {
-		const context = fragment.isBlock
-			? [...ancestors, ...openElements]
-			: ancestors;
 		const firstElement = elements.length;
 		selfClosedTagOffsets.clear();
 
 		for (const token of fragment.tokens) {
 			if (token.kind === 'opening-tag') {
-				const parent = openElements.at(-1) ?? ancestors.at(-1);
 				const element: Regions.Element = {
-					end: 'unclosed',
+					end: isVoidTag(token.name) ? 'opening-tag' : 'unclosed',
 					endTag: undefined,
 					name: token.name,
 					opening: token,
-					parent,
+					parent: openElements.at(-1) ?? ancestors.at(-1),
 				};
 				elements.push(element);
 
-				if (isVoidTag(token.name)) {
-					element.end = 'opening-tag';
-				} else {
+				if (element.end === 'unclosed') {
 					unpairedElements.push(element);
 					openElements.push(element);
 				}
@@ -158,9 +148,6 @@ export async function matchRawTags(
 					selfClosedTagOffsets.add(token.start);
 				}
 
-				element.end = 'closing-tag';
-				element.endTag = token;
-
 				const openIndex = openElements.indexOf(element);
 
 				// The inner elements end here. Those of the same HTML block
@@ -168,10 +155,14 @@ export async function matchRawTags(
 				// closing tag pairs with an element around them. Other inner
 				// elements can still pair later.
 				if (openIndex !== -1) {
-					for (const innerElement of openElements.splice(openIndex)) {
-						innerElement.endTag ??= token;
+					for (const inner of openElements.splice(openIndex)) {
+						inner.end = 'enclosing';
+						inner.endTag = token;
 					}
 				}
+
+				element.end = 'closing-tag';
+				element.endTag = token;
 			}
 		}
 
@@ -184,59 +175,41 @@ export async function matchRawTags(
 			fragment.tokens.at(-1)?.end !== undefined &&
 			unpairedElements.at(-1)?.opening.fragment === fragment
 		) {
-			openElements = await readBlockStructure(fragment, {
-				context,
-				elements: elements.slice(firstElement),
-				openElements,
+			await closeImplicitElements(
+				fragment,
+				openElementsAfter.at(-1)?.elements ?? ancestors,
+				elements.slice(firstElement),
 				selfClosedTagOffsets,
-				unpairedElements,
-			});
+				unpairedElements
+			);
+			openElements = openElements.filter(({ end }) => end !== 'implicit');
 		}
 
 		// Stop before later blocks copy the growing stack again.
-		if (ancestors.length + openElements.length > MAX_OPEN_ELEMENTS) {
-			overflow = [...ancestors, ...openElements][MAX_OPEN_ELEMENTS];
+		const after = [...ancestors, ...openElements];
+		overflow = after[MAX_OPEN_ELEMENTS];
+
+		if (overflow) {
 			break;
 		}
 
-		openElementsAfter.push({
-			elements: [...openElements],
-			index: fragment.index,
-		});
-	}
-
-	for (const element of unpairedElements) {
-		if (element.endTag) {
-			element.end = 'enclosing';
-		}
+		openElementsAfter.push({ elements: after, index: fragment.index });
 	}
 
 	return { elements, openElementsAfter, overflow, unpairedClosingTags };
 }
 
 /**
- * Returns the elements still open after parsing an HTML block in context.
- * Elements opened in earlier blocks and self-closing HTML elements need
- * explicit closing tags. If parsing fails, earlier matches stay intact.
+ * Marks elements that the HTML parser closes implicitly in the block where they
+ * open. If parsing fails, only explicit tag matches count.
  */
-async function readBlockStructure(
+async function closeImplicitElements(
 	fragment: Regions.Fragment,
-	{
-		context,
-		elements,
-		openElements,
-		selfClosedTagOffsets,
-		unpairedElements,
-	}: {
-		// The elements already open before the block appear outermost first.
-		context: ReadonlyArray<Regions.Element>;
-		elements: ReadonlyArray<Regions.Element>;
-		openElements: Regions.Element[];
-		selfClosedTagOffsets: ReadonlySet<number>;
-		unpairedElements: Regions.Element[];
-	}
-): Promise<Regions.Element[]> {
-	const { source: value } = fragment;
+	context: ReadonlyArray<Regions.Element>,
+	elements: ReadonlyArray<Regions.Element>,
+	selfClosedTagOffsets: ReadonlySet<number>,
+	unpaired: Regions.Element[]
+): Promise<void> {
 	const elementsByOffset = new Map<number, Regions.Element>();
 	let html = '';
 
@@ -252,7 +225,7 @@ async function readBlockStructure(
 		elementsByOffset.set(blockOffset + element.opening.start, element);
 	}
 
-	html += value;
+	html += fragment.source;
 
 	const markerOffset = html.length;
 	let root: NativeHTMLNode;
@@ -260,7 +233,7 @@ async function readBlockStructure(
 	try {
 		root = await parseNativeHTML(`${html}${BLOCK_END_MARKER}`);
 	} catch {
-		return openElements;
+		return;
 	}
 
 	// Keep the marker’s ancestors open, along with any element the parser
@@ -268,7 +241,7 @@ async function readBlockStructure(
 	const stillOpen = new Set<Regions.Element>();
 	let foundMarker = false;
 	// Use the nearest enclosing element with a source tag as the parent.
-	visitHTML<ElementPath>(root, {}, (child, path) => {
+	visitHTML<{ parent?: Regions.Element }>(root, {}, (child, context) => {
 		if (child.kind !== 'element') {
 			return;
 		}
@@ -278,8 +251,12 @@ async function readBlockStructure(
 		if (start === markerOffset) {
 			foundMarker = true;
 
-			for (let link = path; link.element; link = link.outer!) {
-				stillOpen.add(link.element);
+			for (
+				let current = context.parent;
+				current?.opening.fragment === fragment;
+				current = current.parent
+			) {
+				stillOpen.add(current);
 			}
 			return;
 		}
@@ -289,11 +266,11 @@ async function readBlockStructure(
 		// Keep the nearest known parent if a parser node has no source tag.
 		/* v8 ignore next 3 -- @preserve */
 		if (!element) {
-			return path;
+			return context;
 		}
 
 		if (element.opening.fragment === fragment) {
-			element.parent = path.element;
+			element.parent = context.parent;
 
 			if (
 				child.endSourceSpan &&
@@ -305,36 +282,39 @@ async function readBlockStructure(
 				stillOpen.add(element);
 			}
 		}
-		return { element, outer: path };
+		return { parent: element };
 	});
 
 	// Blocks that end inside a tag or another opaque construct go unread, so
 	// the marker follows complete content.
 	/* v8 ignore next 3 -- @preserve */
 	if (!foundMarker) {
-		return openElements;
+		return;
 	}
 
-	const isOpen = (element: Regions.Element): boolean =>
-		element.opening.fragment !== fragment ||
-		element.opening.isSelfClosing ||
-		stillOpen.has(element);
-
-	for (let index = unpairedElements.length - 1; index >= 0; index--) {
-		const element = unpairedElements[index]!;
+	// Only the last entries can belong to this block. Elements from earlier
+	// blocks still need closing tags. A self-closing slash on a non-void
+	// element causes rejection but doesn’t prevent a later match.
+	for (let index = unpaired.length - 1; index >= 0; index--) {
+		const element = unpaired[index]!;
 
 		if (element.opening.fragment !== fragment) {
 			break;
 		}
 
-		if (!isOpen(element)) {
+		if (!element.opening.isSelfClosing && !stillOpen.has(element)) {
 			element.end = 'implicit';
 			element.endTag = undefined;
-			unpairedElements.splice(index, 1);
+			unpaired.splice(index, 1);
 		}
 	}
+}
 
-	return openElements.filter(isOpen);
+function assignFragments<T extends Regions.Region>(region: T): T {
+	for (const fragment of region.fragments) {
+		fragment.region = region;
+	}
+	return region;
 }
 
 /**
@@ -355,7 +335,6 @@ async function findContainerRegions(
 	const {
 		containerAncestors,
 		document: { protections },
-		owners,
 	} = result;
 
 	if (blocks.length > 0) {
@@ -365,26 +344,17 @@ async function findContainerRegions(
 		);
 	}
 
-	function register<T extends Regions.Region>(region: T): T {
-		for (const fragment of region.fragments) {
-			owners.set(fragment.node, region);
-		}
-		return region;
-	}
-
 	const matching = await matchRawTags(blocks, ancestors);
-	const outer: Regions.Region[] = [];
-	const stack: Regions.BlockRegion[] = [];
+	const contextAt = (index: number) =>
+		matching.openElementsAfter.findLast(
+			(snapshot) => snapshot.index < index
+		)?.elements ?? ancestors;
 
-	function createBlock(
-		run: Regions.JoinedRegion,
-		context: Regions.Element[]
-	): Regions.BlockRegion {
-		return register({
-			ancestors: context,
-			fragments: run.fragments,
-			isProtected: run.isProtected,
-			lastIndex: run.lastIndex,
+	function createBlock(run: Regions.JoinedRegion): Regions.BlockRegion {
+		return assignFragments({
+			ancestors: contextAt(run.firstIndex),
+			...run,
+			isRejected: false,
 			container,
 			elements: [],
 			kind: 'block',
@@ -420,26 +390,17 @@ async function findContainerRegions(
 				protection !== undefined ||
 				getIgnoreCommentKind(node) !== undefined
 		);
-		const region = createBlock(
-			{
-				firstIndex: 0,
-				fragments,
-				isProtected,
-				lastIndex: children.length - 1,
-			},
-			[...ancestors]
-		);
+		const region = createBlock({
+			firstIndex: 0,
+			fragments,
+			isProtected,
+			lastIndex: children.length - 1,
+		});
 		region.overflow = matching.overflow;
 		return [region];
 	}
 
 	const { spans, unclosed } = findSpans(container, matching);
-	const contextAt = (index: number) => [
-		...ancestors,
-		...(matching.openElementsAfter.findLast(
-			(snapshot) => snapshot.index < index
-		)?.elements ?? []),
-	];
 	const inlines: Regions.InlineRegion[] = [];
 	const openText: Regions.Element[] = [];
 
@@ -450,10 +411,14 @@ async function findContainerRegions(
 			context
 		);
 
-		// Even in a setext heading, an unclosed raw text or preformatted
-		// element extends rejection to the end of the container.
+		// Even in a setext heading, an open preformatted or raw text element
+		// forces the rest of the container to fall back.
 		for (const element of elements) {
-			if (leavesInlineTextOpen(element)) {
+			if (
+				element.end !== 'closing-tag' &&
+				element.end !== 'opening-tag' &&
+				isPreformattedOrRawTextTag(element.name)
+			) {
 				openText.push(element);
 				unclosed.add(index);
 			}
@@ -461,13 +426,14 @@ async function findContainerRegions(
 
 		if (!isSetext) {
 			inlines.push(
-				register({
+				assignFragments({
 					ancestors: context,
 					container,
 					elements,
 					fragments,
 					index,
 					isProtected: protections.has(node),
+					isRejected: false,
 					kind: 'inline',
 					node,
 					parent: undefined,
@@ -521,6 +487,8 @@ async function findContainerRegions(
 	);
 
 	const firstOpen = openText[0]?.opening.fragment;
+	const outer: Regions.Region[] = [];
+	const stack: Regions.BlockRegion[] = [];
 
 	function attach(
 		region: Regions.Region,
@@ -545,36 +513,30 @@ async function findContainerRegions(
 		const previous = stack.at(-1);
 		const fragments = groups.get(index);
 		const extended = index === extendedStart;
+		let block: Regions.BlockRegion | undefined;
 
-		// Record only the outermost original runs for notice suppression.
-		if (fragments && unclosed.has(index) && index > coveredUntil) {
+		if (extended) {
+			const affected = blocks.filter((block) =>
+				unclosed.has(startOf(block))
+			);
+			block = createBlock(blockRun(index, affected, children.length - 1));
+			block.elements = openText;
+			block.joinedRegions = joined;
+			block.laterRegions = [];
+		}
+
+		// Preserve the original outermost runs for notice suppression.
+		if (fragments && !unclosed.has(index)) {
+			block = createBlock(blockRun(index, fragments));
+		} else if (fragments && index > coveredUntil) {
 			const run = blockRun(index, fragments);
 			joined.push(run);
 			coveredUntil = run.lastIndex;
 		}
 
-		let run: Regions.JoinedRegion | undefined;
-
-		if (extended) {
-			run = blockRun(
-				index,
-				blocks.filter((block) => unclosed.has(startOf(block))),
-				children.length - 1
-			);
-		} else if (fragments && !unclosed.has(index)) {
-			run = blockRun(index, fragments);
-		}
-
-		if (run) {
-			const region = createBlock(run, contextAt(index));
-			attach(region, previous, index);
-			stack.push(region);
-
-			if (extended) {
-				region.elements = openText;
-				region.joinedRegions = joined;
-				region.laterRegions = [];
-			}
+		if (block) {
+			attach(block, previous, index);
+			stack.push(block);
 		}
 
 		// If a table cell opens the run, earlier cells stay outside it.
@@ -602,11 +564,11 @@ async function findContainerRegions(
 	}
 
 	for (const element of matching.elements) {
-		owners.get(element.opening.fragment.node)!.elements.push(element);
+		element.opening.fragment.region!.elements.push(element);
 	}
 
 	for (const tag of matching.unpairedClosingTags) {
-		owners.get(tag.fragment.node)!.unpairedClosingTags.push(tag);
+		tag.fragment.region!.unpairedClosingTags.push(tag);
 	}
 	return outer;
 }
@@ -616,35 +578,33 @@ async function findContainerRegions(
  * to the innermost run that contains it.
  */
 export function findRuns(spans: ReadonlyArray<Span>): Map<number, Span> {
-	const earliestStart = new Map<number, number>();
-	const latestEnd = new Map<number, number>();
-	let lastIndex = -1;
+	// Endpoints are indices among the container’s children. At a shared
+	// endpoint, only the outermost bounds matter.
+	const earliestStart: number[] = [];
+	const latestEnd: number[] = [];
 
-	// At a shared endpoint only the outermost bounds matter.
 	for (const [start, end] of spans) {
-		earliestStart.set(
-			end,
-			Math.min(earliestStart.get(end) ?? start, start)
-		);
-		latestEnd.set(start, Math.max(latestEnd.get(start) ?? end, end));
-		lastIndex = Math.max(lastIndex, end);
+		earliestStart[end] = Math.min(earliestStart[end] ?? start, start);
+		latestEnd[start] = Math.max(latestEnd[start] ?? end, end);
 	}
 
 	const open: Span[] = [];
 	const pending: number[] = [];
 	const runs = new Map<number, Span>();
 
-	for (let index = 0; index <= lastIndex; index++) {
-		if (!earliestStart.has(index) && !latestEnd.has(index)) {
+	for (let index = 0; index < earliestStart.length; index++) {
+		const earliest = earliestStart[index];
+		const latest = latestEnd[index];
+
+		if (earliest === undefined && latest === undefined) {
 			continue;
 		}
 
 		// A span ending here crosses every still-open run that began later.
-		const earliest = earliestStart.get(index) ?? index;
 		let first = index;
-		let last = latestEnd.get(index) ?? index;
+		let last = latest ?? index;
 
-		while (first > earliest) {
+		while (first > (earliest ?? index)) {
 			const [start, end] = open.pop()!;
 			first = start;
 			last = Math.max(last, end);
@@ -662,17 +622,6 @@ export function findRuns(spans: ReadonlyArray<Span>): Map<number, Span> {
 		}
 	}
 	return runs;
-}
-
-/**
- * Checks whether an inline tag leaves raw or preformatted text open.
- */
-function leavesInlineTextOpen(element: Regions.Element): boolean {
-	return (
-		element.end !== 'closing-tag' &&
-		element.end !== 'opening-tag' &&
-		isPreformattedOrRawTextTag(element.name)
-	);
 }
 
 /**

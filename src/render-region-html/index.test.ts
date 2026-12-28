@@ -13,18 +13,20 @@ async function readRegions(markdown: string): Promise<Regions.DocumentRegions> {
 	return findDocumentRegions(readRawHTML(root, markdown));
 }
 
-test('renders a block region’s HTML with the nested regions that it includes', async () => {
+test('includes accepted nested blocks and omits rejected ones', async () => {
 	const { regions } = await readRegions(
 		'<details>\n\n<div>foo</div>\n\n</details>\n'
 	);
 	const [region] = regions;
 
-	expect(renderRegionHTML(region!, () => true).html).toBe(
+	expect(renderRegionHTML(region!).html).toBe(
 		'<details>\n<div>foo</div>\n</details>'
 	);
-	expect(renderRegionHTML(region!, () => false).html).toBe(
-		'<details>\n</details>'
-	);
+
+	const nested = region!.regions[0]!;
+	nested.problem = { kind: 'input', position: nested.position };
+
+	expect(renderRegionHTML(region!).html).toBe('<details>\n</details>');
 });
 
 test('renders a block region’s HTML with included regions nested 10,000 deep', () => {
@@ -45,7 +47,7 @@ test('renders a block region’s HTML with included regions nested 10,000 deep',
 		region.regions = regions.slice(index + 1, index + 2);
 	}
 
-	expect(renderRegionHTML(regions[0]!, () => true).html).toBe(
+	expect(renderRegionHTML(regions[0]!).html).toBe(
 		Array.from({ length: 10_000 }, () => '<div>').join('\n')
 	);
 });
@@ -62,7 +64,7 @@ test('renders the HTML of a block region with 200,000 fragments', () => {
 		regions: [],
 	} as unknown as Regions.Region;
 
-	expect(renderRegionHTML(region, () => true).html).toBe(
+	expect(renderRegionHTML(region).html).toBe(
 		Array.from({ length: 200_000 }, () => '<div>').join('\n')
 	);
 });
@@ -73,9 +75,7 @@ test('renders a region’s HTML inside the raw elements open around it', async (
 	);
 	const [region] = regions[0]!.regions;
 
-	expect(renderRegionHTML(region!, () => true).html).toBe(
-		'<div><p>foo<br>bar</p>'
-	);
+	expect(renderRegionHTML(region!).html).toBe('<div><p>foo<br>bar</p>');
 });
 
 test('maps points in a region’s HTML back to the Markdown source', async () => {
@@ -83,7 +83,7 @@ test('maps points in a region’s HTML back to the Markdown source', async () =>
 		'<div>\n\n> <p>Before<br>After</p>\n\n</div>\n'
 	);
 	const [region] = regions[0]!.regions;
-	const regionHTML = renderRegionHTML(region!, () => true);
+	const regionHTML = renderRegionHTML(region!);
 
 	expect(
 		locateHTMLOffset(regionHTML, { column: 1, line: 1 }, document)
@@ -103,7 +103,7 @@ test('maps HTML positions back to Markdown after layout changes a fragment’s l
 
 	region!.fragments[0]!.node.value =
 		'<p>foo<br />\n  bar <span>baz</span></p>';
-	const regionHTML = renderRegionHTML(region!, () => true);
+	const regionHTML = renderRegionHTML(region!);
 
 	expect(regionHTML.html).toBe('<p>foo<br>\nbar <span>baz</span></p>');
 	expect(

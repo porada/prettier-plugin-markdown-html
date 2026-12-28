@@ -61,8 +61,8 @@ export declare namespace AST {
 	export type BlockScope = {
 		ambiguousList?: boolean | undefined;
 		ancestors: string[];
-		// Only HTML blocks in accepted regions belong to this set.
-		blockFragments: ReadonlySet<Node>;
+		// Only HTML blocks in accepted regions participate in layout.
+		blockFragments: Pick<ReadonlySet<Node>, 'has'>;
 		children: Node[];
 		continuesList?: boolean | undefined;
 		// When this flag is set, the container boundary ends any HTML block
@@ -93,7 +93,6 @@ export declare namespace AST {
 	export type Node = {
 		children?: Node[];
 		position?: Position | undefined;
-		spread?: boolean;
 		type?: string;
 		value?: string;
 	};
@@ -171,7 +170,6 @@ export declare namespace Regions {
 		// The enclosing HTML elements determine each container’s layout.
 		containerAncestors: Map<AST.Node, string[]>;
 		document: Document;
-		owners: Map<AST.HTMLNode, Region>;
 		// The outermost regions appear in source order.
 		regions: Region[];
 	};
@@ -208,6 +206,8 @@ export declare namespace Regions {
 		// This field identifies the outermost protected group containing the
 		// fragment, if any.
 		protection: Protection | undefined;
+		// Grouping assigns the region before acceptance and layout.
+		region?: Region;
 		// The source holds the fragment’s HTML before layout.
 		readonly source: string;
 		tokens: Token[];
@@ -286,7 +286,7 @@ export declare namespace Regions {
 	type RegionBase = {
 		// The region’s open ancestors appear outermost first, including
 		// elements opened outside its Markdown container.
-		ancestors: Element[];
+		ancestors: ReadonlyArray<Element>;
 		container: Container;
 		// These elements open in the region’s own fragments.
 		elements: Element[];
@@ -295,8 +295,12 @@ export declare namespace Regions {
 		fragments: Fragment[];
 		// A region is protected when ignore directives cover it in full.
 		isProtected: boolean;
+		// A parent’s rejection applies to all its descendants during layout.
+		isRejected: boolean;
 		parent: Region | undefined;
 		position: AST.Point;
+		// Only the region’s own rejection can supply a notice.
+		problem?: Problem | Suppression | undefined;
 		// Nested regions appear in source order.
 		regions: Region[];
 		unpairedClosingTags: ClosingTag[];
@@ -309,6 +313,7 @@ export declare namespace Regions {
 				kind: 'unformattable';
 				position: AST.Point;
 		  }
+		| { cause?: unknown; kind: 'unsafe-layout'; position: AST.Point }
 		| { kind: 'input'; position: AST.Point }
 		| { kind: 'open-elements'; position: AST.Point };
 

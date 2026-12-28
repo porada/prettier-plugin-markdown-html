@@ -1,5 +1,5 @@
 import type { NativeHTMLNode } from '../format-html/index.ts';
-import type { Regions } from '../types/index.ts';
+import type { AST, Regions } from '../types/index.ts';
 import {
 	findEndFragment,
 	walkRegions,
@@ -9,10 +9,7 @@ import {
 	parseNativeHTML,
 	visitHTML,
 } from '../format-html/index.ts';
-import {
-	findForeignTagPosition,
-	isPreformattedOrRawTextTag,
-} from '../html-tags/index.ts';
+import { isPreformattedOrRawTextTag } from '../html-tags/index.ts';
 import { endsAtEndCondition } from '../markdown-html-blocks/index.ts';
 import {
 	findEmbeddedIgnore,
@@ -31,31 +28,19 @@ type ParseError = Error & {
 type RegionHTML = ReturnType<typeof renderRegionHTML>;
 
 /**
- * Returns the regions in source order and the reasons for any rejections.
+ * Records each region’s own rejection and returns regions in document order.
  * Checks children first because a parent’s HTML includes only accepted child
  * blocks. Layout can still reject an accepted region.
  */
 export default async function checkRegionAcceptance(
 	documentRegions: Regions.DocumentRegions
-): Promise<{
-	allRegions: Regions.Region[];
-	problems: Map<Regions.Region, Regions.Problem | Regions.Suppression>;
-}> {
+): Promise<Regions.Region[]> {
 	const regions = [...walkRegions(documentRegions.regions)];
-	const problems = new Map<
-		Regions.Region,
-		Regions.Problem | Regions.Suppression
-	>();
 
-	for (let index = regions.length - 1; index >= 0; index--) {
-		const region = regions[index]!;
-		const problem = await findProblem(region, documentRegions, problems);
-
-		if (problem) {
-			problems.set(region, problem);
-		}
+	for (const region of regions.toReversed()) {
+		region.problem = await findProblem(region, documentRegions.document);
 	}
-	return { allRegions: regions, problems };
+	return regions;
 }
 
 /**
@@ -64,8 +49,7 @@ export default async function checkRegionAcceptance(
  */
 async function findProblem(
 	region: Regions.Region,
-	documentRegions: Regions.DocumentRegions,
-	problems: ReadonlyMap<Regions.Region, unknown>
+	document: Regions.Document
 ): Promise<Regions.Problem | Regions.Suppression | undefined> {
 	if (findEmbeddedIgnore(region)) {
 		return { kind: 'embedded-ignore' };
@@ -78,18 +62,14 @@ async function findProblem(
 		};
 	}
 
-	const position = findForeignTagPosition(region);
+	const issues: Regions.Problem[] = [];
+	const position = findTagProblems(region, issues);
 
 	if (position) {
 		return { kind: 'input', position };
 	}
 
-	const { document } = documentRegions;
-	const issues = findTagProblems(region);
-	const regionHTML = renderRegionHTML(
-		region,
-		(nested) => !problems.has(nested)
-	);
+	const regionHTML = renderRegionHTML(region);
 
 	let root: NativeHTMLNode | undefined;
 
@@ -123,11 +103,14 @@ async function findProblem(
 }
 
 /**
- * Finds mismatched tags, split or unsupported constructs, and elements that
- * cross a protected source boundary.
+ * Records tag mismatches, split or unsupported constructs, and elements that
+ * cross a protected source boundary. Returns the position of the first `math`
+ * or `svg` tag, which takes precedence over other tag and parser errors.
  */
-function findTagProblems(region: Regions.Region): Regions.Problem[] {
-	const problems: Regions.Problem[] = [];
+function findTagProblems(
+	region: Regions.Region,
+	problems: Regions.Problem[]
+): AST.Point | undefined {
 	// Skip unclosed ancestors when an unfinished construct or an open raw text
 	// or preformatted element could hide their closing tags.
 	const aroundOpenContent = new Set<Regions.Element>();
@@ -159,7 +142,14 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 		}
 
 		for (const token of fragment.tokens) {
-			if (token.kind !== 'opaque' || token.construct === 'raw-text') {
+			if (token.kind !== 'opaque') {
+				if (token.name === 'math' || token.name === 'svg') {
+					return token.position;
+				}
+				continue;
+			}
+
+			if (token.construct === 'raw-text') {
 				continue;
 			}
 
@@ -192,7 +182,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 	}
 
 	for (const element of region.elements) {
-		const { end, endTag, opening } = element;
+		const { end, opening } = element;
 		const endFragment = findEndFragment(element);
 		// Inline tags must pair by name. An enclosing element’s closing tag can
 		// end an inner element only in the block where it opened.
@@ -201,8 +191,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 				opening.position.offset! >= lastUnfinishedOffset &&
 				!aroundOpenContent.has(element)) ||
 			(end === 'enclosing' &&
-				(region.kind === 'inline' ||
-					endTag!.fragment !== opening.fragment));
+				(region.kind === 'inline' || endFragment !== opening.fragment));
 
 		if (
 			unmatched ||
@@ -219,7 +208,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 		problems.push({ kind: 'input', position: tag.position });
 	}
 
-	return problems;
+	return undefined;
 }
 
 /**
@@ -259,7 +248,7 @@ function findRangeCommentProblems(
 
 			// Accepted child regions check their own comments.
 			if (
-				region.fragments.includes(fragment) &&
+				fragment.region === region &&
 				!IGNORE_COMMENT_PATTERN.test(fragment.node.value) &&
 				(parentStart < segment.start ||
 					endsAtEndCondition(readHTMLBlockText(fragment.node)))

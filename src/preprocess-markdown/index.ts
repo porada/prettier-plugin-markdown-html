@@ -8,6 +8,7 @@ import type { AST, Regions } from '../types/index.ts';
 import { printers as markdownPrinters } from 'prettier/plugins/markdown';
 import checkPrintedRegions from '../check-printed-regions/index.ts';
 import decideRegions, {
+	applyRejections,
 	describeLayoutFailure,
 	listNotices,
 	prepareLayout,
@@ -42,7 +43,6 @@ type ListScope =
 type ScopeState = {
 	decisions: LayoutDecisions;
 	formattedNodes: WeakSet<AST.Node>;
-	ignoredNodes: ReadonlySet<AST.Node>;
 	options: ParserOptions;
 	snapshots: Map<AST.Node, AST.Node>;
 };
@@ -77,7 +77,10 @@ export default async function preprocessMarkdown(
 	print: TrialPrinter
 ): Promise<AST.RootNode> {
 	const decisions = await decideRegions(root, options);
-	const { allRegions, problems } = decisions;
+	const {
+		allRegions,
+		document: { fragments },
+	} = decisions;
 
 	// A reused root may still have a record of previously formatted HTML.
 	if (allRegions.length === 0) {
@@ -86,7 +89,6 @@ export default async function preprocessMarkdown(
 	}
 
 	const formattedNodes = new WeakSet<AST.Node>();
-	const { fragments, ignoredNodes } = decisions.document;
 
 	// Keep the original HTML across retries, even after a region falls back.
 	// Inline layout also saves each whitespace node it changes.
@@ -95,14 +97,13 @@ export default async function preprocessMarkdown(
 	);
 	formattedHTMLNodesByRoot.set(root, formattedNodes);
 
-	// Each failed attempt rejects at least one more region.
+	// Each retry leaves at least one more region to plain Prettier.
 	for (;;) {
 		const rejections = await layOutDocument(
 			root,
 			{
 				decisions: prepareLayout(decisions),
 				formattedNodes,
-				ignoredNodes,
 				options,
 				snapshots,
 			},
@@ -113,26 +114,14 @@ export default async function preprocessMarkdown(
 			break;
 		}
 
-		restoreNodes(snapshots, formattedNodes);
+		for (const [node, original] of snapshots) {
+			Object.assign(node, original);
+			formattedNodes.delete(node);
+			listItemHTMLIndentation.delete(node);
+		}
 
-		// Reject any remaining regions if a retry would fail the same way.
-		if (rejections.every(({ region }) => problems.has(region))) {
-			if (problems.size === allRegions.length) {
-				break;
-			}
-
-			for (const region of allRegions) {
-				if (!problems.has(region)) {
-					problems.set(region, {
-						...rejections[0]!.problem,
-						position: region.position,
-					});
-				}
-			}
-		} else {
-			for (const { problem, region } of rejections) {
-				problems.set(region, problem);
-			}
+		if (!applyRejections(allRegions, rejections)) {
+			break;
 		}
 	}
 
@@ -156,8 +145,8 @@ async function layOutDocument(
 	state: ScopeState,
 	print: TrialPrinter
 ): Promise<LayoutRejections> {
-	const { decisions, formattedNodes, ignoredNodes, options, snapshots } =
-		state;
+	const { decisions, formattedNodes, options, snapshots } = state;
+	const { ignoredNodes } = decisions.document;
 	const { blockFragments, containerAncestors, rejectedNodes } = decisions;
 	const listScopes: ListScope[] = [];
 	const orderedWidths = new Map<AST.Node, number>();
@@ -213,7 +202,7 @@ async function layOutDocument(
 	const rejections: LayoutRejections = [];
 
 	for (const region of decisions.allRegions) {
-		if (region.kind !== 'inline' || decisions.rejectedRegions.has(region)) {
+		if (region.kind !== 'inline' || region.isRejected) {
 			continue;
 		}
 
@@ -489,22 +478,19 @@ function rejectLayout(
 	const node = getLayoutNode(error);
 
 	if (node) {
-		const region = decisions.owners.get(node)!;
+		const region = inlineRegion ?? decisions.blockFragments.get(node)!;
 		const position = node.position?.start ?? region.position;
 		return [{ region, problem: describeLayoutFailure(error, position) }];
 	}
 
-	const regions = new Set(
-		decisions.allRegions.filter(
-			(region) =>
-				isWithin(region, scope) &&
-				!decisions.rejectedRegions.has(region)
-		)
-	);
-
 	// An outer region’s rejection already applies to the regions it encloses.
-	return [...regions]
-		.filter(({ parent }) => !parent || !regions.has(parent))
+	return decisions.allRegions
+		.filter(
+			(region) =>
+				!region.isRejected &&
+				isWithin(region, scope) &&
+				(!region.parent || !isWithin(region.parent, scope))
+		)
 		.map((region) => ({
 			region,
 			problem: describeLayoutFailure(
@@ -612,21 +598,6 @@ function containsNode(node: AST.Node, nodes: ReadonlySet<AST.Node>): boolean {
 	}
 
 	return false;
-}
-
-/**
- * Restores the nodes of a syntax tree to their recorded properties, and forgets
- * what the failed layout recorded for them.
- */
-function restoreNodes(
-	snapshots: ReadonlyMap<AST.Node, AST.Node>,
-	formattedNodes: WeakSet<AST.Node>
-): void {
-	for (const [node, properties] of snapshots) {
-		Object.assign(node, properties);
-		formattedNodes.delete(node);
-		listItemHTMLIndentation.delete(node);
-	}
 }
 
 /**

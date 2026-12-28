@@ -3,6 +3,7 @@ import type { AST, Regions } from '../types/index.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
 import findDocumentRegions from '../find-document-regions/index.ts';
+import * as markdownIgnore from '../markdown-ignore/index.ts';
 import readRawHTML from '../read-raw-html/index.ts';
 import checkRegionAcceptance from './index.ts';
 
@@ -13,17 +14,13 @@ async function decideRegions(markdown: string): Promise<string[]> {
 	const documentRegions = await findDocumentRegions(
 		readRawHTML(root, markdown)
 	);
-	const { problems } = await checkRegionAcceptance(documentRegions);
+	await checkRegionAcceptance(documentRegions);
 
-	return describeRegions(documentRegions.regions, problems);
+	return describeRegions(documentRegions.regions);
 }
 
 function describeRegions(
 	regions: ReadonlyArray<Regions.Region>,
-	problems: ReadonlyMap<
-		Regions.Region,
-		Regions.Problem | Regions.Suppression
-	>,
 	depth = 0
 ): string[] {
 	return regions.flatMap((region) => {
@@ -39,8 +36,8 @@ function describeRegions(
 		const protection = region.isProtected ? ' protected' : '';
 
 		return [
-			`${'  '.repeat(depth)}${region.kind} ${lines}${container}${protection}: ${describeVerdict(problems.get(region))}`,
-			...describeRegions(region.regions, problems, depth + 1),
+			`${'  '.repeat(depth)}${region.kind} ${lines}${container}${protection}: ${describeVerdict(region.problem)}`,
+			...describeRegions(region.regions, depth + 1),
 		];
 	});
 }
@@ -351,9 +348,9 @@ test('formats the stack trace of a parser error kept for a rejected region', asy
 		V8Error.prepareStackTrace = prepareStackTrace;
 	});
 
-	const { problems } = await checkRegionAcceptance(documentRegions);
-	const causes = [...problems.values()].flatMap((problem) =>
-		problem.kind === 'unformattable' ? [problem.cause] : []
+	const regions = await checkRegionAcceptance(documentRegions);
+	const causes = regions.flatMap(({ problem }) =>
+		problem?.kind === 'unformattable' ? [problem.cause] : []
 	);
 
 	expect(causes).toStrictEqual([expect.any(SyntaxError)]);
@@ -549,11 +546,11 @@ test.each([
 		const documentRegions = await findDocumentRegions(
 			readRawHTML(root, input)
 		);
-		const { problems } = await checkRegionAcceptance(documentRegions);
+		await checkRegionAcceptance(documentRegions);
 
-		expect(
-			describeRegions(documentRegions.regions, problems)
-		).toStrictEqual([`inline 3: input at 3:${column}`]);
+		expect(describeRegions(documentRegions.regions)).toStrictEqual([
+			`inline 3: input at 3:${column}`,
+		]);
 	}
 );
 
@@ -627,16 +624,19 @@ test('decides regions nested 10,000 deep, each after the regions inside it', asy
 		region.regions = regions.slice(index + 1, index + 2);
 	}
 
-	const { problems } = await checkRegionAcceptance({
+	const checkIgnore = vi.spyOn(markdownIgnore, 'findEmbeddedIgnore');
+	onTestFinished(() => {
+		checkIgnore.mockRestore();
+	});
+
+	await checkRegionAcceptance({
 		regions: regions.slice(0, 1),
 	} as unknown as Regions.DocumentRegions);
 
+	expect(checkIgnore.mock.calls.map(([region]) => region)).toStrictEqual(
+		regions.toReversed()
+	);
 	expect(
-		[...problems.keys()].map(({ position }) => position.offset)
-	).toStrictEqual(
-		regions.map(({ position }) => position.offset).toReversed()
-	);
-	expect(new Set(problems.values().map(describeVerdict))).toStrictEqual(
-		new Set(['embedded-ignore'])
-	);
+		new Set(regions.map(({ problem }) => describeVerdict(problem)))
+	).toStrictEqual(new Set(['embedded-ignore']));
 });
