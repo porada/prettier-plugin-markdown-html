@@ -61,6 +61,12 @@ export default async function checkPrintedRegions(
 		}
 	}
 
+	// The Markdown parser strips a leading byte order mark. Its offsets would
+	// no longer match the markers or the text used to measure list widths.
+	if (printed.text.startsWith('\uFEFF')) {
+		return listUnmarkableRegions(decisions);
+	}
+
 	const formattedRoot = (await markdownParsers[
 		options.parser === 'remark' ? 'remark' : 'markdown'
 	].parse(printed.text, {

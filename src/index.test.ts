@@ -1891,6 +1891,10 @@ test.each([
 		'- {{x}}\n  2. A\n  3. B\n  1. <details><summary>S</summary><p>T</p></details>\n  - [r]: /docs\n\nSee [r]',
 	],
 	[
+		'a reference after a comment in a renumbered task',
+		'- {{x}}\n  9. Build\n  9. [ ] Test\n     <!-- Comment -->\n  2. [r]: /docs\n\nSee [r]',
+	],
+	[
 		'a reference after HTML moves up to a narrower marker',
 		'- {{x}}\n  1.\n  10.\n      <details><summary>S</summary><p>T</p></details>\n  - [r]: /docs\n\nSee [r]',
 	],
@@ -2730,6 +2734,35 @@ test.each([
 		expect(notices).toStrictEqual([]);
 	}
 );
+
+test('preserves ignored HTML in a list when a byte order mark moves to the start', async () => {
+	const input = ' \uFEFF1.\n\n<!-- prettier-ignore -->\n\n1. <br>\n';
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+	const expectedOutput = await format(input, { parser: 'markdown' });
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toStrictEqual([]);
+});
+
+test('reports skipped HTML when a byte order mark shifts Markdown offsets', async () => {
+	const input = " \uFEFFfoo\n\n> <p class='foo'>bar</p>\n";
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+	const expectedOutput = await format(input, { parser: 'markdown' });
+
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(expectedOutput);
+
+	// On the next pass, Prettier strips the leading byte order mark before
+	// parsing, so the offsets match again.
+	await expect(format(output, options)).resolves.toBe(
+		expectedOutput.replace("'foo'", '"foo"')
+	);
+	expect(notices).toHaveLength(1);
+});
 
 test('reports each rejected region when the input uses every marker character', async () => {
 	const input = `\`\`\`\n\0${MARKER_CHARACTERS.join('')}\n\`\`\`\n\n<div   >foo</div>\n\nbar <b   >baz</b>\n`;

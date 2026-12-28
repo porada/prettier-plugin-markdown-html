@@ -154,6 +154,11 @@ test.for([
 		notices: 1,
 		proseWrap: 'always' as const,
 	},
+	{
+		name: 'a task whose comment can hide a link definition',
+		input: '- {{x}}\n  2. Build\n  2. [ ] Test\n     <!-- Comment -->\n  2. [r]: /docs\n\nSee [r].\n',
+		notices: 1,
+	},
 ])(
 	'matches plain Prettier for $name',
 	async ({ input, name: _name, notices, ...settings }, { bench }) => {

@@ -533,11 +533,11 @@ function isWithin(region: Regions.Region, scope: AST.Node): boolean {
 }
 
 /**
- * Uses the list marker’s width to indent the HTML block when the first child
- * can keep its layout. Otherwise, leaves the HTML to Prettier.
+ * Realigns a trailing HTML block only when the list marker is unambiguous and
+ * the first child can keep its layout.
  */
 function alignListItemHTML(
-	{ children, formattedNodes }: AST.BlockScope,
+	{ ambiguousList, children, formattedNodes }: AST.BlockScope,
 	markerWidth: number,
 	rejectedNodes: ReadonlySet<AST.Node>
 ): void {
@@ -553,13 +553,17 @@ function alignListItemHTML(
 	) {
 		// Reindenting a paragraph can turn it into a heading or table. Rejected
 		// HTML must also keep Prettier’s wrapping.
-		if (isSingleParagraph(first) || containsNode(first, rejectedNodes)) {
+		if (
+			ambiguousList !== true &&
+			(isSingleParagraph(first) || containsNode(first, rejectedNodes))
+		) {
 			listItemHTMLIndentation.set(second, markerWidth);
 			return;
 		}
 
-		// Realigning the first child can turn prose into a heading,
-		// fence or checkbox and can flatten nested lists.
+		// If GFM reads the marker as prose, indenting the HTML can hide a link
+		// definition. Realigning the first child can flatten nested lists or
+		// turn prose into a heading, fence, or checkbox.
 		reportUnsafeLayout(second);
 	}
 }

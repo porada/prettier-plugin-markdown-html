@@ -757,7 +757,9 @@ When the tags satisfy [Tag Matching](#tag-matching) and Prettier accepts the blo
 
 For [ignore directives](#ignore-directives) and [notices](#notices), all affected HTML counts as one region. Separate directives jointly protect it when they cover every HTML fragment except directive fragments.
 
-**Parser agreement.** The rendering comparison requires Prettier and the reference renderer to read the same input text in the region as raw HTML, in the same inline or block role and Markdown container. If they place earlier raw HTML in different Markdown constructs, as when only Prettier recognizes a footnote definition, the comparison excludes regions starting while an element opened by that HTML remains open. Stability requires no such agreement.
+<a id="parser-agreement"></a>**Parser agreement.** The rendering comparison requires Prettier and the reference renderer to read the same input text in the region as raw HTML, in the same inline or block role and Markdown container. If they place earlier raw HTML in different Markdown constructs, as when only Prettier recognizes a footnote definition, the comparison excludes regions starting while an element opened by that HTML remains open.
+
+When the parsers disagree about the surrounding Markdown structure in the input, the comparison excludes only rendering changes caused by that disagreement. For example, a reference link can depend on whether a line near its definition starts a list or continues a paragraph. [Stability](#stability) requires no parser agreement.
 
 <a id="list-paragraphs"></a>**Paragraphs in lists.** When plain Prettier would move an HTML block to another [Markdown container](#document-regions), keeping it in its original container can change whether a list is loose or tight. Paragraphs in that list may gain or lose `<p>` wrappers as a result.
 
@@ -796,7 +798,7 @@ The plugin may reject any number of [regions](#document-regions) even when no li
 
 The examples must format exactly as shown. When several layouts satisfy the [block](#block-html) or [inline](#inline-html) rules, the choice is unspecified. If none works, the plugin rejects the region.
 
-For each [supported region](#supported-shapes), accepted or rejected, the plugin must preserve [GFM rendering](#gfm-profile) whenever [the parsers agree on the input](#limits) and plain Prettier preserves that rendering. This covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization and the [limits on paragraph wrappers in lists](#list-paragraphs). Changes elsewhere, even in unsupported regions, leave this guarantee intact.
+For each [supported region](#supported-shapes), accepted or rejected, the plugin must preserve [GFM rendering](#gfm-profile) whenever [the parsers agree on the input](#parser-agreement) and plain Prettier preserves that rendering. This covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization and the [limits on paragraph wrappers in lists](#list-paragraphs). Changes elsewhere, even in unsupported regions, do not by themselves limit this guarantee.
 
 ### Stability
 
