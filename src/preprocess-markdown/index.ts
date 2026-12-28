@@ -15,6 +15,7 @@ import decideRegions, {
 import { isHTMLNode } from '../lay-out-html-blocks/format-skeleton.ts';
 import layOutHTMLBlocks, {
 	formatFragments,
+	isAdjacent,
 } from '../lay-out-html-blocks/index.ts';
 import layOutInlineHTML from '../lay-out-inline-html/index.ts';
 import { walkMarkdown } from '../markdown-depth/index.ts';
@@ -22,6 +23,7 @@ import { getLayoutNode, reportUnsafeLayout } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
 type ScopeLayout = Pick<AST.BlockScope, 'endsOpenBlocks' | 'prefixWidth'> & {
+	continuesList?: boolean | undefined;
 	markerWidth: number;
 	orderedDepth: number;
 };
@@ -159,6 +161,7 @@ async function layOutDocument(
 
 	for (const {
 		container,
+		continuesList,
 		markerWidth,
 		orderedDepth,
 		...layout
@@ -181,7 +184,11 @@ async function layOutDocument(
 		};
 
 		try {
-			const failures = await layOutHTMLBlocks(scope, options);
+			const failures = await layOutHTMLBlocks(
+				scope,
+				options,
+				continuesList
+			);
 
 			if (failures.length > 0) {
 				// Each rejection replaces the region’s diagnostic. Work
@@ -194,12 +201,7 @@ async function layOutDocument(
 			}
 
 			if (markerWidth) {
-				alignListItemHTML(
-					scope,
-					markerWidth,
-					rejectedNodes,
-					options.originalText
-				);
+				alignListItemHTML(scope, markerWidth, rejectedNodes);
 			}
 		} catch (error: unknown) {
 			return rejectLayout(error, container, decisions);
@@ -292,8 +294,17 @@ function* listBlockScopes(
 		}
 
 		if (child.type === 'blockquote') {
+			// A template can continue a quoted list without a quote marker.
+			// Prettier then splits the quote where GFM keeps it open.
+			const template = container.children[index - 1];
+
 			yield* listBlockScopes(child, options, {
 				...layout,
+				continuesList:
+					index === 0
+						? layout.continuesList
+						: template?.type === 'liquidNode' &&
+							isAdjacent(template, child),
 				markerWidth: 0,
 				prefixWidth:
 					(index === 0 ? layout.prefixWidth : nestedWidth) + 2,
@@ -493,14 +504,13 @@ function isWithin(region: Regions.Region, scope: AST.Node): boolean {
 }
 
 /**
- * Preserves a two-child list item’s indentation when its formatted HTML block
- * starts in a different column from the first child.
+ * Uses the list marker’s width to indent the HTML block when the first child
+ * can keep its layout. Otherwise, leaves the HTML to Prettier.
  */
 function alignListItemHTML(
 	{ children, formattedNodes }: AST.BlockScope,
 	markerWidth: number,
-	rejectedNodes: ReadonlySet<AST.Node>,
-	source: string
+	rejectedNodes: ReadonlySet<AST.Node>
 ): void {
 	const [first, second] = children;
 
@@ -519,32 +529,9 @@ function alignListItemHTML(
 			return;
 		}
 
-		// GFM can hide a definition that Prettier counts as another
-		// paragraph. Changing the indentation can then activate an earlier
-		// heading or table.
-		for (const { node } of walkMarkdown(first)) {
-			if (
-				node.type === 'paragraph' &&
-				source
-					.slice(
-						node.position!.start.offset,
-						node.position!.end.offset
-					)
-					.includes(']:')
-			) {
-				reportUnsafeLayout(second);
-			}
-		}
-
-		// Sibling list items, additional blocks, and setext underlines need the
-		// outer indentation to stay in the list.
-		second.position = {
-			...second.position,
-			start: {
-				...second.position.start,
-				column: first.position.start.column,
-			},
-		};
+		// Realigning the first child can turn prose into a heading,
+		// fence or checkbox and can flatten nested lists.
+		reportUnsafeLayout(second);
 	}
 }
 

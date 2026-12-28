@@ -831,8 +831,7 @@ function getDisplayDirective({
 }
 
 /**
- * Locates a fragment’s start in the original Markdown. Layout can move an HTML
- * block’s start column to steer Prettier’s printer.
+ * Uses the fragment’s source offset to locate a notice in the original Markdown.
  */
 function locateFragment(
 	decisions: LayoutDecisions,

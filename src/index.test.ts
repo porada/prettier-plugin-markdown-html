@@ -1766,15 +1766,15 @@ test.each([
 	['create a link', '- [ ] [a]: /guide <img src=q> x\n- [a]\n', 31],
 	[
 		'lose a nonbreaking space in a destination',
-		'- [ ] [a]: /u\u00A0v\n  <br     > hi\n\n[a]\n',
-		22,
+		'- [ ] [a]: /docs\u00A0v\n  <br     > hi\n\n[a]\n',
+		25,
 	],
 	[
 		'lose an escaped angle bracket in a destination',
 		'- [ ] [a]: <a\\>b>\n  <br     > hi\n\n[a]\n',
 		24,
 	],
-	['remove a link', '- [ ] [a]: /u\n  <br     > hi\n\n[a]\n', 20],
+	['remove a link', '- [ ] [a]: /docs\n  <br     > hi\n\n[a]\n', 23],
 	[
 		'change a title',
 		`- [x] [guide]: /guide "<span class='foo'>Guide</span>"\n\nSee [guide].\n`,
@@ -2202,6 +2202,22 @@ test('gives embedded formatters the effective `endOfLine` while checking the lay
 		new Set(parse.mock.calls.map(([, { endOfLine }]) => endOfLine))
 	).toStrictEqual(new Set(['crlf']));
 });
+
+test.each([
+	['a conditional comment', '<!--[if IE]>x<![endif]-->', 1],
+	['an ordinary comment', '<!-- note -->', 0],
+] as const)(
+	'keeps %s stable when Markdown trims trailing whitespace',
+	async (_, comment, count) => {
+		const input = `${comment}\u00A0`;
+		const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(await format(input, { parser: 'markdown' }));
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(count);
+	}
+);
 
 test('leaves a `pre` block followed by non-ASCII whitespace to plain Prettier', async () => {
 	const input = '<pre>foo</pre>\u00A0\n\nbar\n';
@@ -2862,6 +2878,112 @@ test('formats an HTML block in a list item nested 40 levels deep', async () => {
 	await expect(format(output, options)).resolves.toBe(output);
 });
 
+test.each([
+	[
+		'a footnote destination',
+		"- [^1]:\n  <br>\n\nSee [^1] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a paragraph before a template',
+		"Press <kbd class='key'>K</kbd>\n{% include %}\n<br>\nsetting === enabled\n",
+	],
+	[
+		'a reference after indented code',
+		"    npm install\n\n2. Build it.\n\n   <div class='note'>Note</div>\n3. [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference in a list numbered with closing parentheses',
+		"    npm install\n\n2) Build it.\n\n   <div class='note'>Note</div>\n3) [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference after a template in a list',
+		"- Build\n{% include %}\n\n  <div class='tip'>Tip</div>\n- [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference after code in a list containing a template',
+		"- Build\n{% include %}\n\n      npm install\n\n  <div class='tip'>Tip</div>\n- [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference after a continuation line in a list',
+		"- Build\n{% include %}\nmore\n\n  <div class='tip'>Tip</div>\n- [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference in a quoted list interrupted by a template',
+		"> - Build\n{% include %}\n>\n>   <div class='tip'>Tip</div>\n> - [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference in a quoted list interrupted by two templates',
+		"> - Build\n{% include %}\n{{ name }}\n>\n>   <div class='tip'>Tip</div>\n> - [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference in a nested quote interrupted by a template',
+		"> > - Build\n{% include %}\n> >\n> >   <div class='tip'>Tip</div>\n> > - [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference after a nested list containing a template',
+		"- Setup\n\n  - Build\n  {% include %}\n\n    <div class='tip'>Tip</div>\n  - [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+	[
+		'a reference in a list with a wide parent marker',
+		"-   Setup\n\n        npm install\n\n    2. Build\n\n       <div class='tip'>Tip</div>\n    3. [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+	],
+])('keeps block HTML from changing %s', async (_, input) => {
+	const plainOptions = { parser: 'markdown', printWidth: 8, tabWidth: 2 };
+	const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+	const plain = await format(input, plainOptions);
+
+	expect(output).toBe(plain.replace("class='key'", 'class="key"'));
+	await expect(format(output, options)).resolves.toBe(output);
+	expect(notices).toHaveLength(1);
+});
+
+test.each([
+	['a list', "- Build\n\n{% include %}\n\n  <div class='tip'>Tip</div>\n"],
+	[
+		'a quoted list',
+		"> - Build\n\n{% include %}\n\n>   <div class='tip'>Tip</div>\n",
+	],
+])(
+	'formats indented HTML after a template separated from %s',
+	async (_, input) => {
+		const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+		const output = await format(input, options);
+
+		expect(output).toBe(
+			input.replace("  <div class='tip'", '<div class="tip"')
+		);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each([
+	[
+		'consecutive HTML blocks',
+		"    npm install\n\n2. Build it.\n\n   <div class='note'>Note</div>\n\n   <div class='tip'>Tip</div>\n3. [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+		{},
+		2,
+	],
+	[
+		'an ordered marker on its own line',
+		"    npm install\n\n2.\n   Build\n\n   <div class='tip'>Tip</div>\n3. [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+		{ proseWrap: 'always', tabWidth: 4 },
+		1,
+	],
+] as const)(
+	'keeps a link definition after %s in a list',
+	async (_, input, settings, noticeCount) => {
+		const plainOptions = { parser: 'markdown', ...settings };
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
+		const plain = await format(input, plainOptions);
+
+		expect(output).toBe(plain.replace("class='key'", 'class="key"'));
+		await expect(format(output, options)).resolves.toBe(output);
+		expect(notices).toHaveLength(noticeCount);
+	}
+);
+
 test('formats inline HTML on an indented continuation line after indented code', async () => {
 	const input = "    npm install\ntext\n    <img src='icon.png' alt=''>\n";
 	const expectedOutput =
@@ -3334,6 +3456,213 @@ test.each([
 );
 
 test.each([
+	['an empty heading', '- #\n\n\t<br>\n', 2, '- #\n\n  <br />\n'],
+	[
+		'a block quote',
+		"- > **Note**\n\t> Run the installer first.\n\n\t<img src='a.png' alt=''>\n",
+		2,
+		'- > **Note**\n\n> Run the installer first.\n\n<img src="a.png" alt="" />\n',
+	],
+	[
+		'a nested template',
+		"- 1. {% include setup.md %}\n\n     2. Run it\n\n\t<img src='a.png' alt=''>\n",
+		2,
+		'- 1. {% include setup.md %}\n  2. Run it\n\n  <img src="a.png" alt="" />\n',
+	],
+	[
+		'a nested link definition',
+		"- 1. [r]: /u\n\n     2. Run it\n\n\t<img src='a.png' alt=''>\n",
+		2,
+		'- 1. [r]: /u\n  2. Run it\n\n  <img src="a.png" alt="" />\n',
+	],
+	[
+		'a paragraph after a link definition',
+		"- 1. [guide]: /guide\n\n     Install\n\n\t<div class='note'>Docs</div>\n",
+		2,
+		'- 1. [guide]: /guide\n\n  Install\n\n  <div class="note">Docs</div>\n',
+	],
+	[
+		'a second list item',
+		"- 1. Install\n  2. Run\n\n\t<div class='note'>Docs</div>\n",
+		2,
+		'- 1. Install\n\n2. Run\n\n<div class="note">Docs</div>\n',
+	],
+	[
+		'a second paragraph',
+		"- 1. Install\n\n     Then run the tests.\n\n\t<div class='note'>Docs</div>\n",
+		2,
+		'- 1. Install\n\n  Then run the tests.\n\n  <div class="note">Docs</div>\n',
+	],
+	[
+		'a list after a link definition',
+		"10. - [guide]: /guide\n      - Install\n\n\t<div class='note'>Docs</div>\n",
+		4,
+		'10. - [guide]: /guide\n    - Install\n\n<div class="note">Docs</div>\n',
+	],
+	[
+		'a task list heading with no blank line before the tag',
+		'- [ ] Set up\n  ===\n\t<br  >\n',
+		2,
+		'- [ ] Set up\n      \\===\n      <br />\n',
+	],
+	[
+		'a task list heading',
+		'- [ ] Install\n  =======\n\n\t<details><summary>Show the full log</summary><p>All tests passed.</p></details>\n',
+		4,
+		'- [ ] Install\n    \\=======\n\n<details><summary>Show the full log</summary><p>All tests passed.</p></details>\n',
+	],
+	[
+		'a single-line quote',
+		'- > Install\n\t<ul   class="steps"></ul>\n',
+		4,
+		'- > Install\n  <ul class="steps"></ul>\n',
+	],
+] as const)(
+	'leaves HTML to Prettier when its indentation differs from %s',
+	async (_, input, tabWidth, secondPass) => {
+		const plainOptions = { parser: 'markdown', tabWidth };
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(await format(input, plainOptions));
+		expect(notices).toHaveLength(1);
+		await expect(format(output, options)).resolves.toBe(secondPass);
+	}
+);
+
+test('formats an aligned tag when plain Prettier creates a heading', async () => {
+	const input = '- > a  \n=\n\n  <br>\n';
+	const plainOptions = { parser: 'markdown', tabWidth: 2 };
+	const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+	const plain = await format(input, plainOptions);
+	const plainNext = await format(plain, plainOptions);
+
+	expect(output).toBe(plain.replace('<br>', '<br />'));
+	await expect(format(output, options)).resolves.toBe(
+		plainNext.replace('<br>', '<br />')
+	);
+	expect(notices).toHaveLength(0);
+});
+
+test.each([
+	['a heading in a quote', '> a  \n  =', '  <br>'],
+	['a shorter heading above a paragraph', '> a  \n=\n  > ===', '  <br>'],
+	['a shorter heading above a thematic break', '> a  \n=\n  > ---', '  <br>'],
+	['a table in a quote', '> a  \n| - |\nb | [target](/u)', '  <br>'],
+	[
+		'a table in a heading',
+		'> a  \n| - |\nb | [target](/u)\n  > ===',
+		'  <br>',
+	],
+	['a table with a form feed', '> a  \n|\f-|\nb | [target](/u)', '  <br>'],
+	['a table with a vertical tab', '> a  \n|\v-|\nb | [target](/u)', '  <br>'],
+	['a heading in a nested list', '1. a  \n=\n\n     c', '<br>'],
+	[
+		'a table in a nested list',
+		'1. a  \n| - |\nb | [target](/u)\n\n     c',
+		'<br>',
+	],
+])('keeps HTML alignment from creating %s', async (_, text, plainTag) => {
+	const input = `- ${text}\n\n\t<br>\n`;
+	const plainOptions = { parser: 'markdown', tabWidth: 2 };
+	const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+	const plainNext = await format(output, plainOptions);
+
+	expect(output).toBe(await format(input, plainOptions));
+	await expect(format(output, options)).resolves.toBe(
+		plainNext.replace(plainTag, '<br />')
+	);
+	expect(notices).toHaveLength(1);
+});
+
+test.each([
+	['a fence before a link definition', 'a ~~~\n\n       [a]: u', 9],
+	['a literal backslash', 'a \\ b', 9],
+	['a checkbox', '[ ] x [x]', 13],
+] as const)(
+	'keeps list indentation from changing %s',
+	async (_, text, printWidth) => {
+		const input = `- -  a\n     - ${text}\n\t<hr>\n\n[a]\n`;
+		const plainOptions = {
+			parser: 'markdown',
+			printWidth,
+			proseWrap: 'always' as const,
+			tabWidth: 2,
+		};
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const { notices, output } = await formatWithNotices(input, options);
+		const plainNext = await format(output, plainOptions);
+
+		expect(output).toBe(await format(input, plainOptions));
+		await expect(format(output, options)).resolves.toBe(
+			plainNext.replace('<hr>', '<hr />')
+		);
+		expect(notices).toHaveLength(1);
+	}
+);
+
+test('leaves a nested list to Prettier when aligning HTML could rewrap prose', async () => {
+	const input =
+		"- 1. Install - macOS\n  2. Run it\n\n\t<img src='a.png' alt=''>\n";
+	const plainOptions = {
+		parser: 'markdown',
+		proseWrap: 'always' as const,
+		tabWidth: 2,
+	};
+	const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+	const plainNext = await format(output, plainOptions);
+
+	expect(output).toBe(await format(input, plainOptions));
+	await expect(format(output, options)).resolves.toBe(
+		plainNext.replace(
+			"  <img src='a.png' alt=''>",
+			'<img src="a.png" alt="" />'
+		)
+	);
+	expect(notices).toHaveLength(1);
+});
+
+test('keeps a wrapped equals sign before a link inside a quote as text', async () => {
+	const link = `[guide](https://example.com/${'x'.repeat(80)})`;
+	const input = `- > ${'word '.repeat(14)}wordy\n= ${link}\n\n\t<br>\n`;
+	const plainOptions = {
+		parser: 'markdown',
+		proseWrap: 'always' as const,
+		tabWidth: 2,
+	};
+	const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+	const plainNext = await format(output, plainOptions);
+
+	expect(output).toBe(await format(input, plainOptions));
+	await expect(format(output, options)).resolves.toBe(
+		plainNext.replace('  <br>', '<br />')
+	);
+	expect(notices).toHaveLength(1);
+});
+
+test('keeps wrapped prose in a nested list from becoming a heading', async () => {
+	const input = '- 1. foo bar =\n  2. c\n\n\t<br>\n';
+	const plainOptions = {
+		parser: 'markdown',
+		printWidth: 12,
+		proseWrap: 'always' as const,
+		tabWidth: 2,
+	};
+	const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(await format(input, plainOptions));
+	await expect(format(output, options)).resolves.toBe(
+		'- 1. foo bar\n     =\n\n2. c\n\n<br />\n'
+	);
+	expect(notices).toHaveLength(1);
+});
+
+test.each([
 	['a heading', 'foo  \n=', '\f/u'],
 	['a table', 'foo | bar  \n--- | ---', '\f/u'],
 	['a heading', 'foo  \n=', ' /a_(b'],
@@ -3394,23 +3723,6 @@ test.each([
 		}
 	}
 );
-
-test.each([
-	[
-		'a paragraph separated from a link definition by a blank line',
-		'1. [guide]: /guide\n\n     Install',
-	],
-	['a second item', '1. Install\n  2. Run'],
-	['a second paragraph', '1. Install\n\n     Then run the tests.'],
-])('keeps %s in the nested list before HTML', async (_, list) => {
-	const input = `- ${list}\n\n\t<div class='note'>Docs</div>\n`;
-	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
-	const { notices, output } = await formatWithNotices(input, options);
-
-	expect(output).toBe(`- ${list}\n\n  <div class="note">Docs</div>\n`);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
-});
 
 test.each([
 	[
@@ -3754,19 +4066,6 @@ test('formats images after a checkbox or directly before a word', async () => {
 	expect(notices).toStrictEqual([]);
 });
 
-test('keeps HTML in the outer item when a list follows a link definition', async () => {
-	const input =
-		"10. - [guide]: /guide\n      - Install\n\n\t<div class='note'>Docs</div>\n";
-	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
-	const { notices, output } = await formatWithNotices(input, options);
-
-	expect(output).toBe(
-		'10. - [guide]: /guide\n      - Install\n\n    <div class="note">Docs</div>\n'
-	);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
-});
-
 test('keeps Prettier’s indentation for a block quote containing rejected HTML', async () => {
 	const input =
 		"- > Copyright <year> bar\n  > baz\n\n\t<div class='note'>Docs</div>\n";
@@ -3780,32 +4079,6 @@ test('keeps Prettier’s indentation for a block quote containing rejected HTML'
 
 	expect(output).toBe(expectedOutput);
 	expect(notices).toHaveLength(2);
-});
-
-test('keeps the underline and formatted HTML under a task list heading', async () => {
-	const input = `- [ ] Install
-  =======
-
-\t<details><summary>Show the full log</summary><p>All tests passed.</p></details>
-`;
-	const options = {
-		parser: 'markdown',
-		plugins: [pluginMarkdownHTML],
-		tabWidth: 4,
-	};
-
-	const { notices, output } = await formatWithNotices(input, options);
-
-	expect(output).toBe(`- [ ] Install
-  =======
-
-  <details>
-      <summary>Show the full log</summary>
-      <p>All tests passed.</p>
-  </details>
-`);
-	await expect(format(output, options)).resolves.toBe(output);
-	expect(notices).toStrictEqual([]);
 });
 
 test('keeps Prettier’s wrapping before an HTML block in a task list', async () => {

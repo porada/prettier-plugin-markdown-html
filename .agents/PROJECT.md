@@ -28,7 +28,9 @@ If Prettier [never returns from formatting embedded code](../SPEC.md#conformance
 
 Prettier can read a [hidden link definition after a checkbox](../SPEC.md#hidden-task-definitions) as a paragraph. A blank line after it can then make the list look loose to the plugin even when GFM renders it as tight. Guessing from the brackets and colon also misclassifies visible task text such as `[WIP]: update the guide`.
 
-### HTML Blocks in Task Lists
+### HTML Blocks in Lists
+
+Moving an HTML block into or out of a list item can split the list or change which blocks a blank line separates. Falling back to plain Prettier to preserve [paragraph wrappers](../SPEC.md#list-paragraphs) could separate an image from its task or pull an unrelated image into the list.
 
 When plain Prettier leaves a rejected tag on its own line in a task list item, it can read the tag and following text as an HTML block on the next pass. It can then indent the block’s continuation lines further on each pass. The plugin preserves [plain Prettier’s text for rejected regions](../SPEC.md#conformance).
 

@@ -4,7 +4,11 @@ import {
 	findEndFragment,
 	walkRegions,
 } from '../find-document-regions/index.ts';
-import { parseNativeHTML, visitHTML } from '../format-html/index.ts';
+import {
+	isVerbatimComment,
+	parseNativeHTML,
+	visitHTML,
+} from '../format-html/index.ts';
 import {
 	findForeignTagPosition,
 	isPreformattedOrRawTextTag,
@@ -141,7 +145,7 @@ function findTagProblems(region: Regions.Region): Regions.Problem[] {
 				/[^\t\n\f\r ]/u.test(
 					node.value.slice(node.value.trimEnd().length)
 				) &&
-				fragment.tokens.some(({ kind }) => kind !== 'opaque')) ||
+				!isVerbatimComment(node.value.trimEnd())) ||
 			(fragment.block?.type === 'tableCell' &&
 				node.value.includes(String.raw`\|`))
 		) {

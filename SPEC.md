@@ -759,7 +759,11 @@ For [ignore directives](#ignore-directives) and [notices](#notices), all affecte
 
 **Parser agreement.** The rendering comparison requires Prettier and the reference renderer to read the same input text in the region as raw HTML, in the same inline or block role and Markdown container. If they place earlier raw HTML in different Markdown constructs, as when only Prettier recognizes a footnote definition, the comparison excludes regions starting while an element opened by that HTML remains open. Stability requires no such agreement.
 
-<a id="hidden-task-definitions"></a>**Paragraphs in task lists.** A task can start with a link definition that the [reference renderer](#gfm-profile) hides, as in `- [ ] [guide]: /guide`. This includes footnote syntax only when the renderer hides it as a link definition. If the definition affects spacing in the task’s list or an enclosing list, paragraphs in the affected list may gain or lose `<p>` wrappers and accepted HTML there may change layout on later passes. When Prettier removes a blank line between lists or list items and the plugin keeps an HTML block inside its task, paragraphs in the enclosing list can lose their wrappers.
+<a id="list-paragraphs"></a>**Paragraphs in lists.** When plain Prettier would move an HTML block to another [Markdown container](#document-regions), keeping it in its original container can change whether a list is loose or tight. Paragraphs in that list may gain or lose `<p>` wrappers as a result.
+
+When Prettier removes a blank line between lists or list items and the plugin keeps an HTML block inside its task, paragraphs in the enclosing list can also lose their `<p>` wrappers.
+
+<a id="hidden-task-definitions"></a>A task can start with a link definition that the [reference renderer](#gfm-profile) hides, as in `- [ ] [guide]: /guide`. This includes footnote syntax only when the renderer hides it as a link definition. If the definition affects spacing in the task’s list or an enclosing list, paragraphs in the affected list may gain or lose `<p>` wrappers and accepted HTML there may change layout on later passes.
 
 **Printed layout.** Prettier measures HTML as printed when wrapping prose and padding columns. Formatted blocks must keep their [boundaries and container](#block-html). [Inline tags](#line-breaks) in formatted paragraphs must stay inline after wrapping.
 
@@ -792,7 +796,7 @@ The plugin may reject any number of [regions](#document-regions) even when no li
 
 The examples must format exactly as shown. When several layouts satisfy the [block](#block-html) or [inline](#inline-html) rules, the choice is unspecified. If none works, the plugin rejects the region.
 
-For each [supported region](#supported-shapes), accepted or rejected, the plugin must preserve [GFM rendering](#gfm-profile) whenever [the parsers agree on the input](#limits) and plain Prettier preserves that rendering. This covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization and the [limit on paragraph wrappers in task lists](#hidden-task-definitions). Changes elsewhere, even in unsupported regions, leave this guarantee intact.
+For each [supported region](#supported-shapes), accepted or rejected, the plugin must preserve [GFM rendering](#gfm-profile) whenever [the parsers agree on the input](#limits) and plain Prettier preserves that rendering. This covers elements, nesting, attributes, significant text, and surrounding Markdown structure, allowing for Prettier’s HTML normalization and the [limits on paragraph wrappers in lists](#list-paragraphs). Changes elsewhere, even in unsupported regions, leave this guarantee intact.
 
 ### Stability
 

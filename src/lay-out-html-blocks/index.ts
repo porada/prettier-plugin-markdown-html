@@ -27,15 +27,52 @@ type FormattedBlock = { reading: BlockReading; value: string };
  */
 export default async function layOutHTMLBlocks(
 	scope: AST.BlockScope,
-	options: ParserOptions
+	options: ParserOptions,
+	continuesList = false
 ): Promise<Error[]> {
 	const values = await formatFragments(scope, options);
 	const { children } = scope;
 	const failures: Error[] = [];
+	const contentColumn = children[0]?.position?.start.column ?? 1;
 	let boundary: AST.HTMLNode | undefined;
+	let listIndentation = continuesList ? '  ' : undefined;
 
 	for (const [index, node] of children.entries()) {
+		const previous = children[index - 1];
+
 		if (!isHTMLNode(node)) {
+			// Prettier can end a list before a template or read an ordered
+			// item after indented code as a paragraph. GFM can keep that
+			// item open across adjacent lines and indented blocks.
+			const start = node.position?.start;
+
+			if (
+				node.type === 'liquidNode' &&
+				previous?.type === 'list' &&
+				isAdjacent(previous, node)
+			) {
+				listIndentation = '  ';
+			} else if (previous && start && start.column <= contentColumn) {
+				if (
+					node.type === 'paragraph' &&
+					start.offset !== undefined &&
+					/^\d[.)][\t\n ]/u.test(
+						options.originalText.slice(
+							start.offset,
+							start.offset + 3
+						)
+					)
+				) {
+					listIndentation = '   ';
+				} else if (
+					node.type !== 'code' &&
+					node.type !== 'liquidNode' &&
+					!isAdjacent(previous, node)
+				) {
+					listIndentation = undefined;
+				}
+			}
+
 			continue;
 		}
 
@@ -48,7 +85,6 @@ export default async function layOutHTMLBlocks(
 		const { reading } = formatted;
 		const source = readHTMLBlockText(node);
 		const original = readHTMLBlocks(source);
-		const previous = children[index - 1];
 		const next = children[index + 1];
 
 		// A document or block quote can end an open block. A list item can’t.
@@ -56,9 +92,14 @@ export default async function layOutHTMLBlocks(
 
 		if (
 			original.nonBlockLine !== undefined ||
-			(previous?.type === 'paragraph' &&
+			((previous?.type === 'footnoteDefinition' ||
+				previous?.type === 'liquidNode' ||
+				previous?.type === 'paragraph') &&
 				isAdjacent(previous, node) &&
 				!canInterruptParagraph(source.split('\n', 1)[0]!, 'gfm')) ||
+			// Moving HTML out of a list can hide the next item’s link definition.
+			(listIndentation !== undefined &&
+				source.startsWith(listIndentation)) ||
 			!formsHTMLBlocks(reading, canStayOpen ? reading : original)
 		) {
 			// Reject the affected regions together so one retry can recheck the
@@ -178,7 +219,7 @@ function needsExpandedLayout(
  * Checks whether the next node starts no later than the line after this node
  * ends, so no blank line separates them.
  */
-function isAdjacent(node: AST.Node, next: AST.Node): boolean {
+export function isAdjacent(node: AST.Node, next: AST.Node): boolean {
 	const end = node.position?.end.line;
 	const start = next.position?.start.line;
 

@@ -1036,8 +1036,8 @@ describe('Fragment Indentation', () => {
 			output: '- [x] Install\n  <details><summary>More</summary></details>\n',
 		},
 		{
-			context: 'after a block quote',
-			input: '- > Install\n\t<ul   class="steps"></ul>\n',
+			context: 'after a block quote at the same indentation',
+			input: '- > Install\n  <ul   class="steps"></ul>\n',
 			output: '- > Install\n  <ul class="steps"></ul>\n',
 		},
 		{
