@@ -6,6 +6,7 @@ import type { HTMLLocation } from '../../read-raw-html/index.ts';
 import type { AST, Regions } from '../../types/index.ts';
 import { isVerbatimComment } from '../../format-html/index.ts';
 import { isVoidTag } from '../../html-tags/index.ts';
+import { PROSE_LIST_MARKER_PATTERN } from '../../lay-out-html-blocks/index.ts';
 import { isTaskParagraph } from '../../lay-out-inline-html/index.ts';
 import { walkMarkdown } from '../../markdown-depth/index.ts';
 import {
@@ -74,6 +75,8 @@ const SENTINEL_CHARACTERS = [
 	.filter((character) => !/[\t\n\r]/.test(character));
 
 const SENTINEL_PATTERN = new RegExp(`[${SENTINEL_CHARACTERS.join('')}]`, 'gu');
+
+const SPLIT_BLOCK_PATTERN = /\$\$|\[\^|\{[%{]/u;
 
 /**
  * Marks surviving, unprotected fragments and both ends of paragraphs containing
@@ -192,7 +195,7 @@ export function locateRoleSentinels(
  */
 export function findChangedRoles(
 	decisions: LayoutDecisions,
-	{ inlineStarts }: TrialIndex,
+	{ inlineStarts, printedContinuations, sourceContinuations }: TrialIndex,
 	{
 		offsets,
 		paragraphStarts,
@@ -246,11 +249,17 @@ export function findChangedRoles(
 					fragment.container.node
 				) !== getTaskState(text, inline.container.node)) ||
 				(!paragraphs.has(inline.block) &&
-					(couldDefineLink(
-						fragment.block,
-						fragment,
-						decisions.document.source
+					(sourceContinuations.has(
+						fragment.block.position!.start.line
 					) ||
+						printedContinuations.has(
+							inline.block.position!.start.line
+						) ||
+						couldDefineLink(
+							fragment.block,
+							fragment,
+							decisions.document.source
+						) ||
 						couldDefineLink(inline.block, inline, text))) ||
 				changesParagraph(
 					inline,
@@ -293,27 +302,34 @@ function couldDefineLink(
 		return true;
 	}
 
-	if (
-		source[start.offset!] !== '[' &&
-		!isTaskParagraph(container.node, block)
-	) {
+	const raw = source.slice(start.offset, end.offset);
+
+	// A later line of the paragraph can start another item or a definition.
+	if (PROSE_LIST_MARKER_PATTERN.test(raw)) {
+		return labels(raw).some((label) => isDefinition(raw, label.end));
+	}
+
+	if (!raw.startsWith('[') && !isTaskParagraph(container.node, block)) {
 		return false;
 	}
 
-	const text = source
-		.slice(start.offset, end.offset)
+	const text = raw
 		.replace(/^\[[ x]\][\t \v\f]+/i, '')
 		.replace(/^[\t \v\f\n]+/, '');
 	const label = labels(text).next().value;
 
-	if (!label || label.start !== 0 || text[label.end] !== ':') {
+	return label?.start === 0 && isDefinition(text, label.end);
+}
+
+function isDefinition(text: string, end: number): boolean {
+	if (text[end] !== ':') {
 		return false;
 	}
 
 	// A closing angle bracket followed immediately by text rules out
 	// a bracketed destination. Two words without a title delimiter rule
 	// out an ordinary one. Defer ambiguous cases to Prettier.
-	const rest = text.slice(label.end + 1);
+	const rest = text.slice(end + 1);
 	return (
 		!/^[\t \n]*<[^>\\\n]*>[^\t \n\v\f]/.test(rest) &&
 		!/^[\t ]*[^<\t\n ][^\t\n ]*[\t ]+[^"'(\t\n\v\f ]/.test(rest)
@@ -447,15 +463,58 @@ function startsAtBoundary(
 	return !/[^\t ]/.test(text.slice(start, printedStart));
 }
 
+/**
+ * Templates, footnotes and display math can split a GFM definition across
+ * Prettier blocks, even when a quote or list ends between them. Check each
+ * run of nonblank lines once, regardless of Markdown container boundaries.
+ */
+function findDefinitionContinuations(source: string): Set<number> {
+	const continuations = new Set<number>();
+
+	if (!source.includes(']:') || !SPLIT_BLOCK_PATTERN.test(source)) {
+		return continuations;
+	}
+
+	let line = 1;
+
+	for (const run of source.split(/\n(?: {0,3}>)*[\t ]*\n/)) {
+		const definition = labels(run).find(({ end }) =>
+			isDefinition(run, end)
+		);
+		// The opening bracket of the definition itself can start a footnote.
+		const split =
+			definition &&
+			SPLIT_BLOCK_PATTERN.test(run.slice(definition.start + 1));
+
+		for (const { index } of run.matchAll(/\n/g)) {
+			line++;
+
+			if (split && index > definition.start) {
+				continuations.add(line);
+			}
+		}
+
+		line += 2;
+	}
+
+	return continuations;
+}
+
 type TrialIndex = {
 	blocks: HTMLLocation[];
 	inlineStarts: Map<number | undefined, InlineHTML>;
+	printedContinuations: Set<number>;
+	sourceContinuations: Set<number>;
 };
 
 /**
  * Indexes block and inline HTML together to share container boundaries.
  */
-export function indexTrial(root: AST.RootNode): TrialIndex {
+export function indexTrial(
+	root: AST.RootNode,
+	source: string,
+	text: string
+): TrialIndex {
 	const blocks: HTMLLocation[] = [];
 	const inlineStarts: TrialIndex['inlineStarts'] = new Map();
 
@@ -474,7 +533,12 @@ export function indexTrial(root: AST.RootNode): TrialIndex {
 			blocks.push(location);
 		}
 	}
-	return { blocks, inlineStarts };
+	return {
+		blocks,
+		inlineStarts,
+		printedContinuations: findDefinitionContinuations(text),
+		sourceContinuations: findDefinitionContinuations(source),
+	};
 }
 
 /**
@@ -583,7 +647,7 @@ function isInLiteralText(
  */
 export function findChangedBlocks(
 	decisions: LayoutDecisions,
-	{ blocks }: TrialIndex,
+	{ blocks, printedContinuations, sourceContinuations }: TrialIndex,
 	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string }
 ): Array<{ problem: LayoutProblem; region: Regions.Region }> {
 	const absorbedAfter = new Map<AST.Node, number>();
@@ -744,6 +808,8 @@ export function findChangedBlocks(
 		if (
 			!first ||
 			first !== last ||
+			sourceContinuations.has(fragment.node.position!.start.line) ||
+			printedContinuations.has(first.node.position!.start.line) ||
 			(previous !== undefined && previous !== first.container) ||
 			extendsPastFragment ||
 			!matchesBlock(

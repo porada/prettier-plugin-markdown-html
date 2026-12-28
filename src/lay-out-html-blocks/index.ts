@@ -19,6 +19,9 @@ import createSkeletonFormatter, { isHTMLNode } from './format-skeleton.ts';
 
 type FormattedBlock = { reading: BlockReading; value: string };
 
+// GFM can recognize a list where Prettier reads a paragraph or heading.
+export const PROSE_LIST_MARKER_PATTERN = /^(?:[*+-]|\d{1,9}[).])(?=[\t\n ]|$)/u;
+
 /**
  * Formats a container’s HTML blocks together so their layout reflects the
  * elements they share. Checks all blocks before changing the tree and returns
@@ -27,49 +30,56 @@ type FormattedBlock = { reading: BlockReading; value: string };
  */
 export default async function layOutHTMLBlocks(
 	scope: AST.BlockScope,
-	options: ParserOptions,
-	continuesList = false
+	options: ParserOptions
 ): Promise<Error[]> {
 	const values = await formatFragments(scope, options);
 	const { children } = scope;
 	const failures: Error[] = [];
 	const contentColumn = children[0]?.position?.start.column ?? 1;
 	let boundary: AST.HTMLNode | undefined;
-	let listIndentation = continuesList ? '  ' : undefined;
+	let inList = scope.continuesList === true;
 
 	for (const [index, node] of children.entries()) {
 		const previous = children[index - 1];
 
 		if (!isHTMLNode(node)) {
-			// Prettier can end a list before a template or read an ordered
-			// item after indented code as a paragraph. GFM can keep that
-			// item open across adjacent lines and indented blocks.
+			// GFM can keep a list open across an adjacent line of text
+			// or start one at a marker that Prettier reads as prose.
 			const start = node.position?.start;
 
 			if (
-				node.type === 'liquidNode' &&
+				node.type !== 'blockquote' &&
+				node.type !== 'list' &&
 				previous?.type === 'list' &&
 				isAdjacent(previous, node)
 			) {
-				listIndentation = '  ';
-			} else if (previous && start && start.column <= contentColumn) {
-				if (
-					node.type === 'paragraph' &&
+				inList = true;
+			} else if (start) {
+				const marker =
+					(node.type === 'paragraph' || node.type === 'heading') &&
 					start.offset !== undefined &&
-					/^\d[.)][\t\n ]/u.test(
+					PROSE_LIST_MARKER_PATTERN.exec(
 						options.originalText.slice(
 							start.offset,
-							start.offset + 3
+							node.position!.end.offset
 						)
-					)
-				) {
-					listIndentation = '   ';
+					);
+
+				if (marker) {
+					const next = children[index + 1];
+					const empty = /^[\t ]*$/.test(
+						marker.input.slice(marker[0].length)
+					);
+					inList =
+						!empty || next === undefined || isAdjacent(node, next);
 				} else if (
+					previous &&
+					start.column <= contentColumn &&
 					node.type !== 'code' &&
-					node.type !== 'liquidNode' &&
+					!canContinueProse(node) &&
 					!isAdjacent(previous, node)
 				) {
-					listIndentation = undefined;
+					inList = false;
 				}
 			}
 
@@ -92,14 +102,17 @@ export default async function layOutHTMLBlocks(
 
 		if (
 			original.nonBlockLine !== undefined ||
-			((previous?.type === 'footnoteDefinition' ||
-				previous?.type === 'liquidNode' ||
-				previous?.type === 'paragraph') &&
+			(previous !== undefined &&
+				(canContinueProse(previous) || previous.type === 'paragraph') &&
 				isAdjacent(previous, node) &&
 				!canInterruptParagraph(source.split('\n', 1)[0]!, 'gfm')) ||
-			// Moving HTML out of a list can hide the next item’s link definition.
-			(listIndentation !== undefined &&
-				source.startsWith(listIndentation)) ||
+			// A narrower marker can be hidden in a preceding HTML block.
+			(inList && source.startsWith('  ')) ||
+			// When GFM might read the list as prose, keep only aligned
+			// blocks that stay on one line. Changing line breaks or
+			// indentation can hide a link definition inside raw HTML.
+			(scope.ambiguousList === true &&
+				(/^[\t ]|\n/.test(source) || formatted.value.includes('\n'))) ||
 			!formsHTMLBlocks(reading, canStayOpen ? reading : original)
 		) {
 			// Reject the affected regions together so one retry can recheck the
@@ -212,6 +225,15 @@ function needsExpandedLayout(
 	return (
 		tagEnd !== undefined &&
 		/\S/.test(value.slice(tagEnd, lineEnd === -1 ? undefined : lineEnd))
+	);
+}
+
+/** Prettier can split these blocks from a paragraph that GFM keeps open. */
+export function canContinueProse(node: AST.Node): boolean {
+	return (
+		node.type === 'footnoteDefinition' ||
+		node.type === 'liquidNode' ||
+		node.type === 'math'
 	);
 }
 

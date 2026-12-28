@@ -14,6 +14,7 @@ import decideRegions, {
 } from '../decide-regions/index.ts';
 import { isHTMLNode } from '../lay-out-html-blocks/format-skeleton.ts';
 import layOutHTMLBlocks, {
+	canContinueProse,
 	formatFragments,
 	isAdjacent,
 } from '../lay-out-html-blocks/index.ts';
@@ -22,8 +23,10 @@ import { walkMarkdown } from '../markdown-depth/index.ts';
 import { getLayoutNode, reportUnsafeLayout } from '../report-error/index.ts';
 import reportNotices from '../report-notices/index.ts';
 
-type ScopeLayout = Pick<AST.BlockScope, 'endsOpenBlocks' | 'prefixWidth'> & {
-	continuesList?: boolean | undefined;
+type ScopeLayout = Pick<
+	AST.BlockScope,
+	'ambiguousList' | 'continuesList' | 'endsOpenBlocks' | 'prefixWidth'
+> & {
 	markerWidth: number;
 	orderedDepth: number;
 };
@@ -161,7 +164,6 @@ async function layOutDocument(
 
 	for (const {
 		container,
-		continuesList,
 		markerWidth,
 		orderedDepth,
 		...layout
@@ -184,11 +186,7 @@ async function layOutDocument(
 		};
 
 		try {
-			const failures = await layOutHTMLBlocks(
-				scope,
-				options,
-				continuesList
-			);
+			const failures = await layOutHTMLBlocks(scope, options);
 
 			if (failures.length > 0) {
 				// Each rejection replaces the region’s diagnostic. Work
@@ -287,35 +285,65 @@ function* listBlockScopes(
 	nestingIndentation = 0
 ): Generator<ScopeLayout & { container: AST.ParentNode }> {
 	const nestedWidth = layout.prefixWidth + nestingIndentation;
+	let followsProse = false;
+	let followsList = false;
 
 	for (const [index, child] of container.children.entries()) {
+		const previous = container.children[index - 1];
+		const adjacent = previous !== undefined && isAdjacent(previous, child);
+		const continuesProse =
+			previous !== undefined && canContinueProse(previous);
+
+		// GFM can keep a paragraph open across several Markdown blocks.
+		// Prettier can also drop a blank line before a nested list.
+		followsProse =
+			(adjacent ||
+				(container.type === 'listItem' && child.type === 'list')) &&
+			(continuesProse || followsProse);
+		followsList &&= followsProse;
+
 		if (!isParentNode(child)) {
 			continue;
 		}
 
 		if (child.type === 'blockquote') {
-			// A template can continue a quoted list without a quote marker.
-			// Prettier then splits the quote where GFM keeps it open.
-			const template = container.children[index - 1];
-
+			// GFM can keep the quoted list open across an unquoted line.
 			yield* listBlockScopes(child, options, {
 				...layout,
 				continuesList:
 					index === 0
 						? layout.continuesList
-						: template?.type === 'liquidNode' &&
-							isAdjacent(template, child),
+						: adjacent && continuesProse,
 				markerWidth: 0,
 				prefixWidth:
 					(index === 0 ? layout.prefixWidth : nestedWidth) + 2,
 			});
 		} else if (child.type === 'list') {
-			const ordered = (child as { ordered?: boolean }).ordered === true;
+			const { ordered = false, start } = child as {
+				ordered?: boolean;
+				start?: number;
+			};
 			const repeat = ordered && isNumberedAsOne(child, options);
+			const firstList = continuesProse && !followsList;
+			followsList = true;
 
 			for (const [itemIndex, item] of child.children.entries()) {
 				if (!isParentNode(item)) {
 					continue;
+				}
+
+				// Only check the first marker after prose. A later marker
+				// and even a template before it may be inside raw HTML.
+				if (itemIndex === 0 && firstList) {
+					followsProse &&=
+						(ordered && start !== 1) ||
+						item.children[0]?.position!.start.line !==
+							item.position!.start.line;
+				} else if (itemIndex > 0) {
+					followsProse &&= isAdjacent(
+						child.children[itemIndex - 1]!,
+						item
+					);
 				}
 
 				const width = ordered
@@ -333,6 +361,7 @@ function* listBlockScopes(
 					item,
 					options,
 					{
+						ambiguousList: followsProse || layout.ambiguousList,
 						endsOpenBlocks: false,
 						orderedDepth: layout.orderedDepth + Number(ordered),
 						markerWidth: width,

@@ -1800,6 +1800,285 @@ test.each([
 	}
 );
 
+test.each([
+	['a label split by a template', '[a\n{{x}}\nb]: <br>\n\n[a {{x}} b]'],
+	[
+		'a title split by a template',
+		'[r]: /a "x\n{{x}}\n<img src=q>"\n\n[<b>x</b>][r] ![logo][r]\n\n[r]: /old\n\nPress',
+	],
+	[
+		'a title extending beyond a task',
+		'- [x] [r]: /go\n"see\n{% x %}\n<br> now"\n\nSee [r]',
+	],
+	[
+		'a title containing display math and block HTML',
+		'- [r]: /a "x\n  $$\n  x\n  $$\n  <br>\n  extra"\n\nSee [r]',
+	],
+	[
+		'a title containing an indented greater-than sign',
+		'- [r]: /a "x\n  {{x}}\n       >\n  <img src=q>"\n\nSee [r]',
+	],
+	[
+		'a title spanning separate block quotes',
+		'> [r]: /a "x\n{{x}}\n> <img src=q>"\n\nSee [r]',
+	],
+	[
+		'a title split by a footnote between block quotes',
+		'- > [r]: /a "x\n  [^1]: y\n  > <img src=q>"\n\nSee [r]',
+	],
+	[
+		'a footnote title split by a template',
+		'- > [^1]: /a "x\n  {{x}}\n  > <img src=q>"\n\nSee [^1]',
+	],
+	[
+		'a title that continues inside an ordered list',
+		'[r]: /a "x\n{{x}}\n2. a\n<img src=q>"\n\nSee [r]',
+	],
+	[
+		'a reference after a bullet with a trailing space',
+		"    npm install\n\n- \n  <div class='note'>Note</div>\n- [r]: /docs\n\nSee [r]",
+	],
+	[
+		'a reference after an indented bullet',
+		"    npm install\n\n -\n   <div class='note'>Note</div>\n - [r]: /docs\n\nSee [r]",
+	],
+	[
+		'a reference after a change of list delimiter',
+		'- {% include %}\n  2. Build\n  3) <details><summary>S</summary><p>T</p></details>\n     - [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference after an empty marker',
+		"    npm install\n\n-\n  <div class='note'>Note</div>\n- [ref]: /docs\n\nSee [ref]",
+	],
+	[
+		'a reference below a setext heading',
+		"    npm install\n\n2. Head\n   ===\n\n   <div class='note'>Note</div>\n3. [ref]: /docs\n\nSee [ref]",
+	],
+	[
+		'a reference after a nested list and a footnote',
+		'- - x\n  [^n]:\n    <hr>\n  - [r]: /go\n\nSee [r]',
+	],
+	[
+		'a reference after a nested list and display math',
+		'- - x\n  $$\n  x\n  $$\n  more\n    <hr>\n  - [r]: /go\n\nSee [r]',
+	],
+	[
+		'a reference after an inline tag below display math',
+		'- $$\n  x\n  $$\n  <b>\n  x <div>y</div>\n  </b>\n  - [ref]: /docs\n\nSee [ref]',
+	],
+	[
+		'a reference after an indented block in an ordered list',
+		"{% include %}\n2. Build\n    <div class='note'>Note</div>\n   - [ref]: /docs\n\nSee [ref]",
+	],
+	[
+		'a reference after an ordered list under a footnote',
+		'- [^1]: Foot\n  2. <details><summary>S</summary><p>T</p></details>\n     - [ref]: /docs\n\nSee [ref]',
+	],
+	[
+		'a reference after a later ordered marker',
+		'{% include %}\n2. Build\n3. <details><summary>S</summary><p>T</p></details>\n   - [ref]: /docs\n\nSee [ref]',
+	],
+	[
+		'a reference after an empty first item and a second marker in prose',
+		'{{x}}\n1.\n2. <details><summary>S</summary><p>T</p></details>\n   - [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference after a blank line before a nested list',
+		'- {% x %}\n\n  2. <details><summary>S</summary><p>T</p></details>\n  - [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference after Prettier renumbers an item',
+		'- {{x}}\n  2. A\n  3. B\n  1. <details><summary>S</summary><p>T</p></details>\n  - [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference after HTML moves up to a narrower marker',
+		'- {{x}}\n  1.\n  10.\n      <details><summary>S</summary><p>T</p></details>\n  - [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference below indented HTML continuation lines',
+		'1. [^1]:\n   1)\n   10)\n       <hr>\n        <hr>\n   - [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference after a bullet hidden in an HTML block',
+		"    npm install\n\n2. Build\n   <div class='note'>Note</div>\n- Test\n\n  <div class='note'>Note</div>\n- [r]: /docs\n\nSee [r]",
+		2,
+	],
+	[
+		'a reference after a quoted block that fits on one line',
+		'- {{x}}\n  2. >\n     > <div>\n     > x\n     > </div>\n  3. [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference after a list marker inside raw HTML',
+		'- {{x}}\n  2. Build\n     <hr />\n  1) Test\n\n      <hr>\n  - [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference after a template between lists',
+		'- {{x}}\n  2. <div>\n     x\n     </div>\n  {{y}}\n  - Test\n\n      <hr>\n  2. [r]: /docs\n\nSee [r]',
+		2,
+	],
+	[
+		'a reference after text that continues a nested list',
+		"- Text\n  - {{y}}\n  text\n    <div class='note'>Note</div>\n  - [r]: /docs\n\nSee [r]",
+	],
+	[
+		'a reference inside a list nested in a quote',
+		'{% include %}\n2. > - <details><summary>S</summary><p>T</p></details>\n   > - [r]: /docs\n\nSee [r]',
+	],
+	[
+		'a reference in a quoted list split by a footnote',
+		"- > - Build\n  [^1]: Foot\n  >   <div class='note'>Note</div>\n  > - [r]: /docs\n\nSee [r]",
+	],
+	[
+		'a reference in a quoted list split by display math',
+		"- > - Build\n  $$\n  x\n  $$\n  >   <div class='note'>Note</div>\n  > - [r]: /docs\n\nSee [r]",
+	],
+	[
+		'a title after a list marker that Prettier treats as prose',
+		'    npm install\n\n2. [r]: /a "x\n   <img src=q>"\n\nSee [r]',
+	],
+	[
+		'a title below a two-digit list marker',
+		'    npm install\n\n12.\n    [r]: /a "x\n    <br>"\n\nSee [r]',
+	],
+])(
+	'preserves %s across Markdown blocks',
+	async (_, markdown, noticeCount = 1) => {
+		const input = `${markdown} <kbd class='key'>K</kbd>.\n`;
+		const plainOptions = {
+			parser: 'markdown',
+			printWidth: 80,
+			tabWidth: 2,
+		};
+		const options = { ...plainOptions, plugins: [pluginMarkdownHTML] };
+		const plain = await format(input, plainOptions);
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(plain.replace("class='key'", 'class="key"'));
+		expect(notices).toHaveLength(noticeCount);
+		await expect(format(output, options)).resolves.toBe(output);
+	}
+);
+
+test.each([
+	[
+		'a lone bullet',
+		"{% include x %}\n-\n     <div class='a'>Note</div>\n  - [ref]: /docs\n\nSee [ref] <kbd class='key'>K</kbd>.\n",
+		'{% include x %}\n-    <div class=\'a\'>Note</div>\n  - [ref]: /docs\n\nSee [ref] <kbd class="key">K</kbd>.\n',
+		'{% include x %}\n- <div class="a">Note</div>\n- [ref]: /docs\n\nSee [ref] <kbd class="key">K</kbd>.\n',
+	],
+	[
+		'a quoted bullet below a footnote',
+		"[^1]: Foot\n2. > -\n   >     <div class='note'>Note</div>\n   >   - [r]: /docs\n\nSee [r] <kbd class='key'>K</kbd>.\n",
+		'[^1]: Foot\n\n2. > -   <div class=\'note\'>Note</div>\n   >   - [r]: /docs\n\nSee [r] <kbd class="key">K</kbd>.\n',
+		'[^1]: Foot\n\n2. > - <div class="note">Note</div>\n   > - [r]: /docs\n\nSee [r] <kbd class="key">K</kbd>.\n',
+	],
+	[
+		'the second of two empty ordered list markers',
+		"{{x}}\n1.\n1.\n     <div class='n'>N</div>\n   - [r]: /go\n\n[<b class='k'>x</b>][r]\n",
+		'{{x}}\n1.\n1.   <div class=\'n\'>N</div>\n   - [r]: /go\n\n[<b class="k">x</b>][r]\n',
+		'{{x}}\n1.\n1. <div class="n">N</div>\n\n- [r]: /go\n\n[<b class="k">x</b>][r]\n',
+	],
+])(
+	'keeps a reference when Prettier moves indented HTML onto %s',
+	async (_, input, firstPass, secondPass) => {
+		const options = {
+			parser: 'markdown',
+			plugins: [pluginMarkdownHTML],
+			tabWidth: 2,
+		};
+		const { notices, output } = await formatWithNotices(input, options);
+
+		expect(output).toBe(firstPass);
+		expect(notices).toHaveLength(1);
+
+		const second = await format(output, options);
+
+		expect(second).toBe(secondPass);
+		await expect(format(second, options)).resolves.toBe(second);
+	}
+);
+
+test('formats a quoted list after Prettier separates it from the preceding paragraph', async () => {
+	const input =
+		"Steps:\n> 2. Install\n>\n>    <div class='note'>Note</div>\n> 3. [ref]: /docs\n\nSee [ref]\n";
+	const options = {
+		parser: 'markdown',
+		tabWidth: 2,
+		plugins: [pluginMarkdownHTML],
+	};
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(input.replace('Steps:\n', 'Steps:\n\n'));
+	expect(notices).toHaveLength(1);
+
+	const second = await format(output, options);
+
+	expect(second).toBe(
+		'Steps:\n\n> 2. Install\n>\n>    <div class="note">Note</div>\n>\n> 3. [ref]: /docs\n\nSee [ref]\n'
+	);
+	await expect(format(second, options)).resolves.toBe(second);
+});
+
+test.each([
+	[
+		'a blank line after a template',
+		'[r]: /a "x\n{{x}}\n\n<img src=q>"\n\nSee [r]\n',
+		'[r]: /a "x\n{{x}}\n\n<img src="q" />"\n\nSee [r]\n',
+	],
+	[
+		'a destination without a title delimiter',
+		'[r]: /a x\n{{x}}\n<img src=q>"\n\nSee [r]\n',
+		'[r]: /a x\n{{x}}\n<img src="q" />"\n\nSee [r]\n',
+	],
+	[
+		'a blank line after an empty marker',
+		"Steps:\n> -\n>\n>   <div class='note'>Note</div>\n",
+		'Steps:\n\n> -\n>\n> <div class="note">Note</div>\n',
+	],
+	[
+		'a blank line before a later item',
+		"{% include %}\n2. Build\n\n3. <div class='note'>Note</div>\n",
+		'{% include %}\n2. Build\n\n3. <div class="note">Note</div>\n',
+	],
+	[
+		'a list marker below consecutive templates',
+		'{% assign a = 1 %}\n{% include b.html %}\n1. <details><summary>S</summary><p>T</p></details>\n',
+		'{% assign a = 1 %}\n{% include b.html %}\n1. <details>\n     <summary>S</summary>\n     <p>T</p>\n   </details>\n',
+	],
+	[
+		'a marker when the HTML already aligns with the item',
+		"{% include %}\n2. Build\n   <div class='note'>Note</div>\n",
+		'{% include %}\n2. Build\n   <div class="note">Note</div>\n',
+	],
+	[
+		'a footnote when the HTML is outside the nested list',
+		'- - x\n  [^n]:\n   <hr>\n  - [r]: /go\n\nSee [r]\n',
+		'- - x\n  [^n]:\n  <hr />\n  - [r]: /go\n\nSee [r]\n',
+	],
+	[
+		'a blank line before a lone bullet',
+		"{% include %}\n\n-\n     <div class='note'>Note</div>\n",
+		'{% include %}\n\n- <div class="note">Note</div>\n',
+	],
+	[
+		'a lone bullet when the block has no extra indentation',
+		"{% include %}\n-\n  <div class='note'>Note</div>\n",
+		'{% include %}\n- <div class="note">Note</div>\n',
+	],
+])('formats HTML after %s', async (_, input, expected) => {
+	const options = {
+		parser: 'markdown',
+		printWidth: 80,
+		tabWidth: 2,
+		plugins: [pluginMarkdownHTML],
+	};
+	const { notices, output } = await formatWithNotices(input, options);
+
+	expect(output).toBe(expected);
+	expect(notices).toStrictEqual([]);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test('formats a visible task paragraph that starts with a label and colon', async () => {
 	const input = '- [ ] [WIP]: update the guide <br> today\n';
 	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };

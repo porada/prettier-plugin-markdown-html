@@ -21,7 +21,7 @@ async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 async function parseTrial(
 	markdown: string
 ): Promise<ReturnType<typeof indexTrial>> {
-	return indexTrial(await parseMarkdown(markdown));
+	return indexTrial(await parseMarkdown(markdown), markdown, markdown);
 }
 
 async function decideMarkdown(
@@ -55,7 +55,7 @@ test('skips HTML blocks without a position in the trial print', async () => {
 	const root = await parseMarkdown('<p>foo</p>\n');
 	delete root.children[0]!.position;
 
-	expect(indexTrial(root).blocks).toStrictEqual([]);
+	expect(indexTrial(root, '', '').blocks).toStrictEqual([]);
 });
 
 test('finds inline fragments whose role changes in the formatted document', async () => {

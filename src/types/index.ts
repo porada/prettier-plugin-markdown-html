@@ -59,10 +59,12 @@ export type PrettierWithDebug = {
 
 export declare namespace AST {
 	export type BlockScope = {
+		ambiguousList?: boolean | undefined;
 		ancestors: string[];
 		// Only HTML blocks in accepted regions belong to this set.
 		blockFragments: ReadonlySet<Node>;
 		children: Node[];
+		continuesList?: boolean | undefined;
 		// When this flag is set, the container boundary ends any HTML block
 		// left open by the last child.
 		endsOpenBlocks: boolean;

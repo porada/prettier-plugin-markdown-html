@@ -66,7 +66,11 @@ export default async function checkPrintedRegions(
 	].parse(printed.text, {
 		originalText: '',
 	} as ParserOptions)) as AST.RootNode;
-	const trial = indexTrial(formattedRoot);
+	const trial = indexTrial(
+		formattedRoot,
+		decisions.document.source,
+		printed.text
+	);
 	const changedBlocks = findChangedBlocks(decisions, trial, printed);
 
 	// Check roles on the next pass. A changed block can absorb later fragments.
