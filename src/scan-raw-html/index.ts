@@ -50,9 +50,16 @@ export default function scanRawHTML(
 ): { state: ScanState | undefined; tokens: ScannedToken[] } {
 	const tokens: ScannedToken[] = [];
 
+	// An unfinished construct covers the rest of this fragment and all later
+	// fragments in the same scope.
+	function unfinished(construct: Regions.OpaqueConstruct, start: number) {
+		const next = { kind: 'opaque', construct } as const;
+		tokens.push({ ...next, start, end: undefined });
+		return { state: next, tokens };
+	}
+
 	if (state?.kind === 'opaque') {
-		tokens.push({ ...state, start: 0, end: undefined });
-		return { state, tokens };
+		return unfinished(state.construct, 0);
 	}
 
 	let offset = 0;
@@ -93,14 +100,13 @@ export default function scanRawHTML(
 		if (delimiter) {
 			const [prefix, suffix, construct] = delimiter;
 			const close = html.indexOf(suffix, start + prefix.length);
-			const end = close === -1 ? undefined : close + suffix.length;
-			tokens.push({ construct, kind: 'opaque', start, end });
 
-			if (end === undefined) {
-				return { state: { construct, kind: 'opaque' }, tokens };
+			if (close === -1) {
+				return unfinished(construct, start);
 			}
 
-			offset = end;
+			offset = close + suffix.length;
+			tokens.push({ construct, kind: 'opaque', start, end: offset });
 			continue;
 		}
 
@@ -112,51 +118,50 @@ export default function scanRawHTML(
 			continue;
 		}
 
-		const closing = match[1] !== undefined;
-		const sourceName = (match[1] ?? match[2])!;
+		const [, closing, opening] = match;
+		const sourceName = (closing ?? opening)!;
 		const name = sourceName.toLowerCase();
-		let end: number | undefined;
 
-		if (closing) {
-			if (match[0].endsWith('>')) {
-				end = TAG_START_PATTERN.lastIndex;
-			} else if (html.includes('>', start)) {
+		if (closing !== undefined) {
+			if (!match[0].endsWith('>')) {
+				if (!html.includes('>', start)) {
+					return unfinished('incomplete-tag', start);
+				}
+
 				// Resume after `</` if the closing tag is malformed.
 				offset = start + 2;
 				continue;
 			}
-		} else {
-			end = findTagEnd(html, start);
+
+			offset = TAG_START_PATTERN.lastIndex;
+			tokens.push({ kind: 'closing-tag', start, end: offset, name });
+			continue;
 		}
+
+		const end = findTagEnd(html, start);
 
 		if (end === undefined) {
-			const construct = 'incomplete-tag';
-			tokens.push({ kind: 'opaque', construct, end, start });
-			return { state: { kind: 'opaque', construct }, tokens };
+			return unfinished('incomplete-tag', start);
 		}
 
-		if (closing) {
-			tokens.push({ kind: 'closing-tag', start, end, name });
-		} else {
-			const isSelfClosing = html[end - 2] === '/';
-			tokens.push({
-				kind: 'opening-tag',
-				start,
-				end,
-				name,
-				sourceName,
-				isSelfClosing,
-			});
+		const isSelfClosing = html[end - 2] === '/';
+		tokens.push({
+			kind: 'opening-tag',
+			start,
+			end,
+			name,
+			sourceName,
+			isSelfClosing,
+		});
 
-			// Self-closing tags leave no raw text to scan.
-			if (
-				!isSelfClosing &&
-				(formattedBlock
-					? isPreformattedOrRawTextTag(name)
-					: isRawTextTag(name))
-			) {
-				rawText = name;
-			}
+		// Self-closing tags leave no raw text to scan.
+		if (
+			!isSelfClosing &&
+			(formattedBlock
+				? isPreformattedOrRawTextTag(name)
+				: isRawTextTag(name))
+		) {
+			rawText = name;
 		}
 
 		offset = end;

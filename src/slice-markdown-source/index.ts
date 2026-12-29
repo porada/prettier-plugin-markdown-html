@@ -70,12 +70,11 @@ export function readLinesFromContentEdge(
 		const lineStart = source.lastIndexOf('\n', marker - 1) + 1;
 		const line = source.slice(lineStart, end).split('\n', 1)[0]!;
 		const outer = readPrefixes(line, lineStart, prefixes);
-		const { column, indent } = readListMarker(line, marker - lineStart);
+		const item = readListMarker(line, marker - lineStart);
 		prefixes.push({
-			column,
-			indent,
+			...item,
 			lineStart,
-			width: column - outer.column,
+			width: item.column - outer.column,
 		});
 	}
 

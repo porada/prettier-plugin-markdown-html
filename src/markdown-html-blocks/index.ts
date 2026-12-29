@@ -1,9 +1,8 @@
-type HTMLBlockStart = {
-	// This pattern ends a block that can continue across blank lines.
-	end?: RegExp;
-};
+type MarkdownGrammar = 'both' | 'either' | 'gfm' | 'prettier';
 
-type MarkdownGrammar = 'both' | 'gfm' | 'prettier';
+// The source and formatted blocks share these patterns so their end conditions
+// can be compared directly.
+const BLANK_LINE = /^[\t ]*$/;
 
 // GFM allows form feeds inside and after a tag, but vertical tabs only inside.
 const GFM_COMPLETE_TAG_LINE_PATTERN = createCompleteTagLinePattern(
@@ -77,13 +76,13 @@ const HTML_BLOCK_TAG_NAMES = new Set([
 	'ul',
 ]);
 
-const HTML_CDATA_END_PATTERN = /\]\]>/;
+const HTML_CDATA_END = /\]\]>/;
 
-const HTML_CDATA_START_PATTERN = /^<!\[CDATA\[/i;
+const HTML_COMMENT_END = /-->/;
 
-const HTML_DECLARATION_END_PATTERN = />/;
+const HTML_DECLARATION_END = />/;
 
-const HTML_DECLARATION_START_PATTERN = /^<![A-Za-z]/;
+const HTML_INSTRUCTION_END = /\?>/;
 
 const HTML_RAW_BLOCK_TAG_NAMES = new Set([
 	'pre',
@@ -92,24 +91,13 @@ const HTML_RAW_BLOCK_TAG_NAMES = new Set([
 	'textarea',
 ]);
 
-const HTML_RAW_BLOCK_TAG_ALTERNATIVES = [...HTML_RAW_BLOCK_TAG_NAMES].join('|');
-
 const HTML_RAW_BLOCK_END_PATTERN = new RegExp(
-	`</(?:${HTML_RAW_BLOCK_TAG_ALTERNATIVES})>`,
+	`</(?:${[...HTML_RAW_BLOCK_TAG_NAMES].join('|')})>`,
 	'i'
 );
 
 const HTML_TAG_START_PATTERN =
 	/^<(\/?)([a-z][a-z0-9-]*)([\t\n\v\f\r >]|\/>|$)/i;
-
-// Both grammars share delimiters for comments and processing instructions.
-const HTML_CONTINUING_BLOCK_CONDITIONS: ReadonlyArray<{
-	end: RegExp;
-	start: RegExp;
-}> = [
-	{ end: /-->/, start: /^<!--/ },
-	{ end: /\?>/, start: /^<\?/ },
-];
 
 // Prettier reserves an unquoted slash for the self-closing delimiter.
 const PRETTIER_COMPLETE_TAG_LINE_PATTERN = createCompleteTagLinePattern(
@@ -159,7 +147,7 @@ export function formsHTMLBlocks(
  */
 export function canInterruptParagraph(
 	line: string,
-	grammar: 'either' | MarkdownGrammar
+	grammar: MarkdownGrammar
 ): boolean {
 	return readHTMLBlockStart(line, grammar, true) !== undefined;
 }
@@ -169,7 +157,7 @@ export function canInterruptParagraph(
  */
 export function startsHTMLBlock(
 	line: string,
-	grammar: 'either' | MarkdownGrammar = 'either'
+	grammar: MarkdownGrammar = 'either'
 ): boolean {
 	return readHTMLBlockStart(line, grammar) !== undefined;
 }
@@ -191,7 +179,7 @@ export function needsCompleteTagLine(html: string): boolean {
 
 	return (
 		HTML_TAG_START_PATTERN.test(content) &&
-		readParagraphInterrupt(content)?.grammar !== 'both'
+		readHTMLBlockStart(content, 'both', true) === undefined
 	);
 }
 
@@ -207,7 +195,8 @@ export function endsInContinuingBlock(text: string): boolean {
  * Checks for HTML blocks that end on the line with their closing delimiter.
  */
 export function endsAtEndCondition(html: string): boolean {
-	return readHTMLBlockStart(html, 'both')?.end !== undefined;
+	const end = readHTMLBlockStart(html, 'both');
+	return end !== undefined && end !== BLANK_LINE;
 }
 
 export type BlockReading = {
@@ -222,111 +211,65 @@ export type BlockReading = {
  */
 export function readHTMLBlocks(text: string): BlockReading {
 	let blockCount = 0;
-	let isInBlock = false;
-	let openEnd: RegExp | undefined;
+	let end: RegExp | undefined;
+	let nonBlockLine: number | undefined;
 
 	for (const [index, line] of text.split('\n').entries()) {
-		if (openEnd) {
-			if (openEnd.test(line)) {
-				openEnd = undefined;
+		if (!end) {
+			if (BLANK_LINE.test(line)) {
+				continue;
 			}
-			continue;
+
+			end = readHTMLBlockStart(line, 'both');
+
+			if (!end) {
+				nonBlockLine = index;
+				break;
+			}
+
+			blockCount++;
 		}
 
-		if (/^[\t ]*$/.test(line)) {
-			isInBlock = false;
-			continue;
+		if (end.test(line)) {
+			end = undefined;
 		}
-
-		if (isInBlock) {
-			continue;
-		}
-
-		const start = readHTMLBlockStart(line, 'both');
-
-		if (!start) {
-			return { blockCount, isInBlock, nonBlockLine: index, openEnd };
-		}
-
-		blockCount++;
-
-		if (start.end && !start.end.test(line)) {
-			openEnd = start.end;
-			continue;
-		}
-
-		isInBlock = !start.end;
 	}
 
-	return { blockCount, isInBlock, nonBlockLine: undefined, openEnd };
+	return {
+		blockCount,
+		isInBlock: end === BLANK_LINE,
+		nonBlockLine,
+		openEnd: end === BLANK_LINE ? undefined : end,
+	};
 }
 
 /**
- * Reads a block start from the container’s content edge. Supply indentation as
- * spaces matching the original columns beyond the container prefix.
+ * Returns the end condition of a block starting at the container’s content
+ * edge. Up to three spaces of indentation can precede the opening delimiter.
  */
 function readHTMLBlockStart(
 	line: string,
-	grammar: 'either' | MarkdownGrammar,
+	grammar: MarkdownGrammar,
 	inParagraph = false
-): HTMLBlockStart | undefined {
+): RegExp | undefined {
 	const content = line.replace(/^ {0,3}/, '');
+	const allowGFMOnly = grammar === 'gfm' || grammar === 'either';
+	const allowPrettierOnly = grammar === 'prettier' || grammar === 'either';
 
-	if (/^[\t ]/.test(content)) {
-		return undefined;
+	if (content.startsWith('<!--')) {
+		return HTML_COMMENT_END;
 	}
 
-	const interrupt = readParagraphInterrupt(content);
-
-	if (
-		interrupt &&
-		(interrupt.grammar === 'both' ||
-			grammar === 'either' ||
-			interrupt.grammar === grammar)
-	) {
-		return interrupt;
+	if (content.startsWith('<?')) {
+		return HTML_INSTRUCTION_END;
 	}
 
-	if (inParagraph) {
-		return undefined;
+	if ((allowGFMOnly ? /^<!\[CDATA\[/i : /^<!\[CDATA\[/).test(content)) {
+		return HTML_CDATA_END;
 	}
 
-	const gfm =
-		grammar !== 'prettier' && GFM_COMPLETE_TAG_LINE_PATTERN.test(content);
-	const prettier =
-		grammar !== 'gfm' && PRETTIER_COMPLETE_TAG_LINE_PATTERN.test(content);
-
-	return (grammar === 'both' ? gfm && prettier : gfm || prettier)
-		? {}
-		: undefined;
-}
-
-/**
- * Identifies which grammars allow HTML to start a block within a paragraph.
- */
-function readParagraphInterrupt(
-	content: string
-): (HTMLBlockStart & { grammar: MarkdownGrammar }) | undefined {
-	const condition = HTML_CONTINUING_BLOCK_CONDITIONS.find(({ start }) =>
-		start.test(content)
-	);
-
-	if (condition) {
-		return { end: condition.end, grammar: 'both' };
-	}
-
-	if (HTML_CDATA_START_PATTERN.test(content)) {
-		return {
-			end: HTML_CDATA_END_PATTERN,
-			grammar: content.startsWith('<![CDATA[') ? 'both' : 'gfm',
-		};
-	}
-
-	if (HTML_DECLARATION_START_PATTERN.test(content)) {
-		return {
-			end: HTML_DECLARATION_END_PATTERN,
-			grammar: /^<![A-Z]/.test(content) ? 'both' : 'prettier',
-		};
+	if ((allowPrettierOnly ? /^<![A-Za-z]/ : /^<![A-Z]/).test(content)) {
+		return HTML_DECLARATION_END;
 	}
 
 	const tag = HTML_TAG_START_PATTERN.exec(content);
@@ -337,26 +280,44 @@ function readParagraphInterrupt(
 
 	const [, closing, name, delimiter] = tag;
 	const tagName = name!.toLowerCase();
-	// GFM also accepts vertical tabs and form feeds as tag-name delimiters.
-	const grammar = delimiter === '\v' || delimiter === '\f' ? 'gfm' : 'both';
+	// Only GFM allows vertical tabs and form feeds after the name.
+	const gfmOnly = delimiter === '\v' || delimiter === '\f';
+
+	if (gfmOnly && !allowGFMOnly) {
+		return undefined;
+	}
 
 	if (
 		!closing &&
 		delimiter !== '/>' &&
 		HTML_RAW_BLOCK_TAG_NAMES.has(tagName)
 	) {
-		return { end: HTML_RAW_BLOCK_END_PATTERN, grammar };
+		return HTML_RAW_BLOCK_END_PATTERN;
 	}
 
-	if (HTML_BLOCK_TAG_NAMES.has(tagName)) {
-		return { grammar };
+	if (
+		HTML_BLOCK_TAG_NAMES.has(tagName) ||
+		(allowGFMOnly && tagName === 'source') ||
+		(allowPrettierOnly && !gfmOnly && tagName === 'search')
+	) {
+		return BLANK_LINE;
 	}
 
-	if (tagName === 'source') {
-		return { grammar: 'gfm' };
+	// Other tags must stand alone on a line and can’t interrupt a paragraph.
+	if (inParagraph) {
+		return undefined;
 	}
 
-	return tagName === 'search' && grammar === 'both'
-		? { grammar: 'prettier' }
+	const completeGFM =
+		grammar !== 'prettier' && GFM_COMPLETE_TAG_LINE_PATTERN.test(content);
+	const completePrettier =
+		grammar !== 'gfm' && PRETTIER_COMPLETE_TAG_LINE_PATTERN.test(content);
+
+	return (
+		grammar === 'both'
+			? completeGFM && completePrettier
+			: completeGFM || completePrettier
+	)
+		? BLANK_LINE
 		: undefined;
 }

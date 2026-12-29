@@ -104,32 +104,27 @@ export function locateFragmentOffset(
 		return { column: 1, line: 1, offset: 0 };
 	}
 
-	const valueStarts = getLineStarts(fragment, source);
-	const valueLine = findLine(valueStarts, offset);
-	const starts = getLineStarts(document, document.source);
-	const lineIndex = findLine(starts, start) + valueLine;
-	const isLastLine = valueLine === valueStarts.length - 1;
-	const remaining =
-		(isLastLine ? source.length : valueStarts[valueLine + 1]! - 1) - offset;
-	const sourceLineEnd = isLastLine
-		? node.position!.end.offset!
-		: starts[lineIndex + 1]! - 1;
+	const valueStarts = getLineStarts(fragment);
+	const line = findLine(valueStarts, offset);
+	const starts = getLineStarts(document);
+	const sourceLine = findLine(starts, start) + line;
+	const next = valueStarts[line + 1];
+	const valueEnd = next === undefined ? source.length : next - 1;
+	const sourceEnd =
+		next === undefined
+			? node.position!.end.offset!
+			: starts[sourceLine + 1]! - 1;
 
-	// A tab before the first line’s HTML can leave spaces in the value that the
-	// source lacks after the node’s start, so that line also matches from its
-	// end once its value outgrows the source.
-	if (valueLine === 0) {
-		return locateOffset(
-			document,
-			sourceLineEnd - start < remaining + offset
-				? Math.max(start, sourceLineEnd - remaining)
-				: start + offset
-		);
+	// Align the first line at the node’s start unless a tab has expanded into
+	// more spaces than the source contains.
+	if (line === 0 && valueEnd <= sourceEnd - start) {
+		return locateOffset(document, start + offset);
 	}
 
+	const left = line === 0 ? start : starts[sourceLine]!;
 	return locateOffset(
 		document,
-		Math.max(starts[lineIndex]!, sourceLineEnd - remaining)
+		Math.max(left, sourceEnd - (valueEnd - offset))
 	);
 }
 
@@ -140,7 +135,7 @@ export function locateOffset(
 	document: Regions.Document,
 	offset: number
 ): AST.Point {
-	const starts = getLineStarts(document, document.source);
+	const starts = getLineStarts(document);
 	const line = findLine(starts, offset);
 
 	return { column: offset - starts[line]! + 1, line: line + 1, offset };
@@ -150,21 +145,15 @@ export function locateOffset(
  * Returns the start offset of each line of a document’s source or a fragment’s
  * HTML, reading the text once.
  */
-function getLineStarts(
-	key: Regions.Document | Regions.Fragment,
-	text: string
-): number[] {
+function getLineStarts(key: Regions.Document | Regions.Fragment): number[] {
 	let starts = lineStarts.get(key);
 
 	if (!starts) {
 		starts = [0];
+		let next = 0;
 
-		for (
-			let index = text.indexOf('\n');
-			index !== -1;
-			index = text.indexOf('\n', index + 1)
-		) {
-			starts.push(index + 1);
+		while ((next = key.source.indexOf('\n', next) + 1) > 0) {
+			starts.push(next);
 		}
 
 		lineStarts.set(key, starts);
@@ -210,8 +199,7 @@ function collectProtections(root: AST.RootNode) {
 		} else if (rangeStart !== undefined && kind === 'end') {
 			const start = root.children[rangeStart]!;
 
-			for (let i = rangeStart; i <= index; i++) {
-				const ignored = root.children[i]!;
+			for (const ignored of root.children.slice(rangeStart, index + 1)) {
 				protections.set(ignored, start);
 
 				if (ignored !== start && ignored !== child) {
@@ -225,23 +213,20 @@ function collectProtections(root: AST.RootNode) {
 
 	for (const { node } of walkMarkdown(root)) {
 		const protection = protections.get(node);
-		const children = node.children ?? [];
+		let ignoreNext = false;
 
-		for (const [index, child] of children.entries()) {
-			const previous = children[index - 1];
-
+		for (const child of node.children ?? []) {
 			// A separate directive can target a range marker. The range still
 			// determines which tags cross a protection boundary.
-			if (
-				protection !== undefined ||
-				(previous && getIgnoreCommentKind(previous) === 'next')
-			) {
+			if (protection !== undefined || ignoreNext) {
 				ignoredNodes.add(child);
 
 				if (!protections.has(child)) {
 					protections.set(child, protection ?? child);
 				}
 			}
+
+			ignoreNext = getIgnoreCommentKind(child) === 'next';
 		}
 	}
 
