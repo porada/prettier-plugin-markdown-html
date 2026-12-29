@@ -131,20 +131,12 @@ export async function checkFormattedHTML(
 	options: FormatOptions
 ): Promise<void> {
 	try {
-		await parseHTML(text, options);
+		// Only Prettier’s debug API can parse with the configured plugins.
+		const { __debug } = prettier as unknown as PrettierWithDebug;
+		await __debug.parse(text, getHTMLOptions(options));
 	} catch (error: unknown) {
 		reportFormatterFailure({ cause: error });
 	}
-}
-
-/**
- * Parses HTML with the configured parser and the options that formatting uses.
- */
-async function parseHTML(text: string, options: FormatOptions): Promise<void> {
-	// Prettier exposes parsing with the configured plugins only for debugging.
-	const { __debug } = prettier as unknown as PrettierWithDebug;
-
-	await __debug.parse(text, getHTMLOptions(options));
 }
 
 /**
@@ -152,38 +144,41 @@ async function parseHTML(text: string, options: FormatOptions): Promise<void> {
  * fragment options override Prettier’s matching options.
  */
 function getHTMLOptions(options: FormatOptions): Options {
-	const formattingOptions = omitParserOptions(options);
+	const html = omitParserOptions(options);
 	const {
 		htmlFragmentBracketSameLine: bracketSameLine,
 		htmlFragmentEmbeddedLanguageFormatting: embeddedLanguageFormatting,
 		htmlFragmentPrintWidth: printWidth,
 		htmlFragmentSingleAttributePerLine: singleAttributePerLine,
 		htmlFragmentWhitespaceSensitivity: htmlWhitespaceSensitivity,
-	} = formattingOptions;
+	} = html;
 
-	return {
-		...formattingOptions,
+	// The outer Markdown printer applies the requested line endings.
+	html.endOfLine = 'lf';
+	html.parser = 'html';
+	html.plugins = [pluginHTML, ...html.plugins];
 
-		// The outer Markdown printer applies the requested line endings.
-		endOfLine: 'lf',
+	if (bracketSameLine !== undefined) {
+		html.bracketSameLine = bracketSameLine;
+	}
 
-		parser: 'html',
-		plugins: [pluginHTML, ...formattingOptions.plugins],
+	if (typeof embeddedLanguageFormatting === 'string') {
+		html.embeddedLanguageFormatting = embeddedLanguageFormatting;
+	}
 
-		...(bracketSameLine !== undefined && { bracketSameLine }),
-		...(typeof embeddedLanguageFormatting === 'string' && {
-			embeddedLanguageFormatting,
-		}),
-		...(typeof htmlWhitespaceSensitivity === 'string' && {
-			htmlWhitespaceSensitivity,
-		}),
-		...(typeof printWidth === 'number' && {
-			printWidth,
-		}),
-		...(singleAttributePerLine !== undefined && {
-			singleAttributePerLine,
-		}),
-	};
+	if (typeof htmlWhitespaceSensitivity === 'string') {
+		html.htmlWhitespaceSensitivity = htmlWhitespaceSensitivity;
+	}
+
+	if (typeof printWidth === 'number') {
+		html.printWidth = printWidth;
+	}
+
+	if (singleAttributePerLine !== undefined) {
+		html.singleAttributePerLine = singleAttributePerLine;
+	}
+
+	return html;
 }
 
 /**

@@ -10,9 +10,9 @@ const CLOSING_TAG_PATTERN = /^<\/([a-z][a-z0-9-]*)\s*>$/i;
 const OPENING_TAG_PATTERN = /^<([a-z][a-z0-9-]*)(?=[\t\n\f\r />])/i;
 
 /**
- * Formats inline tags on one line by default and adjusts leading tags
- * that could start HTML blocks. Reports whether a change could affect
- * wrapping at a different list width.
+ * Formats inline tags on one line by default and adjusts leading tags that
+ * could start HTML blocks. Reports whether a change could affect wrapping if
+ * the list width changes.
  */
 export default async function layOutInlineHTML(
 	nodes: ReadonlyArray<AST.HTMLNode>,
@@ -122,17 +122,9 @@ function createTagFormatter(options: ParserOptions) {
 }
 
 /**
- * Returns the node after the leading tag, skipping any sentence wrapper.
- */
-function getLeadingTagSeparator(paragraph: AST.Node): AST.Node | undefined {
-	const [, next] = paragraph.children!;
-	return next?.type === 'sentence' ? next.children?.[0] : next;
-}
-
-/**
  * Keeps a leading tag with the following content or splits a standalone void
- * tag across lines. In list items, the trial print checks whether a break
- * after the tag would start an HTML block.
+ * tag across lines. In list items, the trial print checks whether a break after
+ * the tag would start an HTML block.
  */
 async function keepLeadingTagInParagraph(
 	node: AST.HTMLNode,
@@ -140,15 +132,16 @@ async function keepLeadingTagInParagraph(
 	options: ParserOptions,
 	shortened: boolean
 ): Promise<boolean> {
-	const separator = getLeadingTagSeparator(paragraph);
+	const [, next] = paragraph.children!;
+	const separator = next?.type === 'sentence' ? next.children?.[0] : next;
 
 	if (!isAloneOnLine(node.value, separator, options)) {
 		return false;
 	}
 
 	if (separator?.type === 'whitespace') {
-		// In a list, shortening even the next tag can remove the break
-		// after the first one and turn a block into a wrapped paragraph.
+		// In a list, shortening even the next tag can remove the break after
+		// the first one and turn a block into a wrapped paragraph.
 		if (container.type === 'listItem') {
 			if (shortened && options.proseWrap === 'always') {
 				reportUnsafeLayout(node);

@@ -1765,7 +1765,7 @@ test.each([
 	['redirect a link', '- [ ] [a]: <br> x\n- [a]\n\n[a]: /guide\n', 17],
 	['create a link', '- [ ] [a]: /guide <img src=q> x\n- [a]\n', 31],
 	[
-		'lose a nonbreaking space in a destination',
+		'lose a no-break space in a destination',
 		'- [ ] [a]: /docs\u00A0v\n  <br     > hi\n\n[a]\n',
 		25,
 	],
@@ -3250,6 +3250,19 @@ test.each([
 	expect(notices).toHaveLength(1);
 });
 
+test('formats indented HTML under a heading outside the preceding list', async () => {
+	const input =
+		"- <div>foo</div>\nbar\n\n## baz\n\n  <p class='qux'>quux</p>\n";
+	const expectedOutput =
+		'- <div>foo</div>\n\nbar\n\n## baz\n\n<p class="qux">quux</p>\n';
+	const options = { parser: 'markdown', plugins: [pluginMarkdownHTML] };
+
+	const output = await format(input, options);
+
+	expect(output).toBe(expectedOutput);
+	await expect(format(output, options)).resolves.toBe(output);
+});
+
 test.each([
 	['a list', "- Build\n\n{% include %}\n\n  <div class='tip'>Tip</div>\n"],
 	[
@@ -4172,7 +4185,7 @@ test.each([
 	expect(notices).toHaveLength(1);
 });
 
-test('leaves a wrapping image after a visible task link to plain Prettier', async () => {
+test('uses plain Prettier when an image wraps after a visible task link', async () => {
 	const input =
 		"- [x] [Guide](/guide)\n\n  # Guide\n  <img src='a.png'> Read more\n";
 	const plainOptions = {
@@ -4232,7 +4245,7 @@ test.each([
 		"- -\n\n  # Guide\n  <img src='a.png'> Read more\n\n  [guide]: /guide\n",
 	],
 ])(
-	'uses plain Prettier for a wrapping image when the list %s',
+	'uses plain Prettier when an image wraps and the list %s',
 	async (_, input) => {
 		const plainOptions = {
 			parser: 'markdown',

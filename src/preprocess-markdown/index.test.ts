@@ -266,6 +266,7 @@ test('measures ordered list markers without a start number from 1', async () => 
 test.each([
 	{ output: '1. <div id="foo">bar</div>\n', tabWidth: 3 },
 	{ output: '1.  <div id="foo">\n        bar\n    </div>\n', tabWidth: 4 },
+	{ output: '1. <div id="foo">bar</div>\n', tabWidth: 7 },
 	{ output: '1. <div id="foo">bar</div>\n', tabWidth: 8 },
 ])(
 	'measures aligned ordered list markers at $tabWidth-column tab stops',
@@ -277,7 +278,7 @@ test.each([
 			tabWidth,
 		};
 
-		const output = await format('1.  <div id="foo">bar</div>\n', options);
+		const output = await format("1.  <div id='foo'>bar</div>\n", options);
 
 		expect(output).toBe(expectedOutput);
 		await expect(format(output, options)).resolves.toBe(output);

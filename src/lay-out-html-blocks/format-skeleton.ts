@@ -28,14 +28,14 @@ export default function createSkeletonFormatter(
 
 	// Use `div` for an enclosing `p` so an HTML block in a nested Markdown
 	// container can’t close it early.
-	const ancestors = scope.ancestors.map((name) =>
-		name === 'p' ? 'div' : name
-	);
-	const prefix = ancestors.map((name) => `<${name}>`).join('');
-	const suffix = ancestors
-		.toReversed()
-		.map((name) => `</${name}>`)
-		.join('');
+	let prefix = '';
+	let suffix = '';
+
+	for (const ancestor of scope.ancestors) {
+		const name = ancestor === 'p' ? 'div' : ancestor;
+		prefix += `<${name}>`;
+		suffix = `</${name}>${suffix}`;
+	}
 
 	return async (broken) => {
 		const { pieces, text } = buildSkeleton(scope, marker, broken, prefix);
@@ -136,39 +136,35 @@ function buildSkeleton(
 		addMarker();
 	}
 
-	let previous: AST.HTMLNode | undefined;
+	function endBlock(): void {
+		// Separate ignored HTML from closing tags and Markdown.
+		const previous = pieces.at(-1);
 
-	for (const child of scope.children) {
-		if (isHTMLNode(child) && scope.blockFragments.has(child)) {
-			if (
-				previous &&
-				(!isVerbatimComment(previous.value) ||
-					IGNORE_COMMENT_PATTERN.test(previous.value.trim()) ||
-					isHTMLAttributeIgnoreDirective(previous.value.trim()))
-			) {
-				addMarker();
-			}
-
-			const source = child.value.replace(/\r?\n$/, '');
-			lines.push(broken.has(child) ? marker.insertBreak(source) : source);
-			pieces.push(child);
-			previous = child;
-		} else {
-			// Separate ignored HTML from closing tags and Markdown.
-			if (previous && scope.ignoredNodes.has(previous)) {
-				addMarker();
-			}
-
+		if (previous && scope.ignoredNodes.has(previous)) {
 			addMarker();
-			previous = undefined;
 		}
-	}
 
-	if (previous && scope.ignoredNodes.has(previous)) {
 		addMarker();
 	}
 
-	addMarker();
+	for (const child of scope.children) {
+		if (!isHTMLNode(child) || !scope.blockFragments.has(child)) {
+			endBlock();
+			continue;
+		}
+
+		const previous = pieces.at(-1);
+
+		if (previous && !canSeparateBlocks(previous.value)) {
+			addMarker();
+		}
+
+		const source = child.value.replace(/\r?\n$/, '');
+		lines.push(broken.has(child) ? marker.insertBreak(source) : source);
+		pieces.push(child);
+	}
+
+	endBlock();
 	return { pieces, text: lines.join('\n') };
 }
 
@@ -196,8 +192,9 @@ function createMarker(scope: AST.BlockScope): Marker {
 	// Markers contain no quotes, so they can stand inside a quoted attribute
 	// value that spans several fragments.
 	const markerPattern = new RegExp(String.raw`<!--${name}-(\d+)-->`, 'g');
+	const breakTag = String.raw`<div\s+${name}-break\s*>\s*<\/div\s*>`;
 	const breakPattern = new RegExp(
-		String.raw`\n[\t ]*<div\s+${name}-break\s*>\s*<\/div\s*>(?=\n)|<div\s+${name}-break\s*>\s*<\/div\s*>`,
+		String.raw`\n[\t ]*${breakTag}(?=\n)|${breakTag}`,
 		'g'
 	);
 
@@ -258,12 +255,21 @@ function checkAddedBlankLines(value: string, node: AST.HTMLNode): void {
 }
 
 /**
- * Checks for attribute ignore directives in HTML comments.
+ * Checks whether a verbatim comment can separate blocks without a marker.
+ * Ignore directives need their own markers.
  */
-function isHTMLAttributeIgnoreDirective(comment: string): boolean {
-	const value = comment.slice(4, -3).trim();
+function canSeparateBlocks(html: string): boolean {
+	if (!isVerbatimComment(html)) {
+		return false;
+	}
 
-	return /^prettier-ignore-attribute(?:\s+.+)?$/s.test(value);
+	const comment = html.trim();
+	return (
+		!IGNORE_COMMENT_PATTERN.test(comment) &&
+		!/^prettier-ignore-attribute(?:\s+.+)?$/s.test(
+			comment.slice(4, -3).trim()
+		)
+	);
 }
 
 /**

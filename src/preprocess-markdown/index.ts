@@ -34,17 +34,13 @@ type ScopeLayout = Pick<
 };
 
 type ListScope =
-	| {
-			container: AST.ParentNode;
-			orderedDepth: number;
-			scope: AST.BlockScope;
-	  }
+	| (AST.BlockScope & { container: AST.ParentNode; orderedDepth: number })
 	| { prefixWidth: number; region: Regions.InlineRegion; tag: AST.HTMLNode };
 
-type ScopeState = {
-	decisions: LayoutDecisions;
+type LayoutState = {
 	formattedNodes: WeakSet<AST.Node>;
 	options: ParserOptions;
+	print: TrialPrinter;
 	snapshots: Map<AST.Node, AST.Node>;
 };
 
@@ -98,17 +94,14 @@ export default async function preprocessMarkdown(
 	);
 	formattedHTMLNodesByRoot.set(root, formattedNodes);
 
+	const state = { formattedNodes, options, print, snapshots };
+
 	// Each retry leaves at least one more region to plain Prettier.
 	for (;;) {
 		const rejections = await layOutDocument(
 			root,
-			{
-				decisions: prepareLayout(decisions),
-				formattedNodes,
-				options,
-				snapshots,
-			},
-			print
+			prepareLayout(decisions),
+			state
 		);
 
 		if (rejections.length === 0) {
@@ -143,21 +136,17 @@ export default async function preprocessMarkdown(
  */
 async function layOutDocument(
 	root: AST.RootNode,
-	state: ScopeState,
-	print: TrialPrinter
+	decisions: LayoutDecisions,
+	{ formattedNodes, options, print, snapshots }: LayoutState
 ): Promise<LayoutRejections> {
-	const { decisions, formattedNodes, options, snapshots } = state;
 	const { ignoredNodes } = decisions.document;
 	const { blockFragments, containerAncestors, rejectedNodes } = decisions;
 	const listScopes: ListScope[] = [];
 	const orderedWidths = new Map<AST.Node, number>();
 
-	for (const {
-		container,
-		markerWidth,
-		orderedDepth,
-		...layout
-	} of listBlockScopes(root, options)) {
+	for (const layout of listBlockScopes(root, options)) {
+		const { container, markerWidth, orderedDepth } = layout;
+
 		if (orderedDepth > 0 && options.proseWrap === 'always') {
 			orderedWidths.set(container, layout.prefixWidth);
 		}
@@ -196,7 +185,7 @@ async function layOutDocument(
 		}
 
 		if (orderedDepth > 0) {
-			listScopes.push({ container, orderedDepth, scope });
+			listScopes.push(scope);
 		}
 	}
 
@@ -215,11 +204,11 @@ async function layOutDocument(
 					!isInReferenceLabel && !ignoredNodes.has(node)
 			)
 			.map(({ node }) => node);
-		const { container, node } = region;
+		const { index, node } = region;
+		const container = region.container.node;
 		const layout =
-			node.type === 'paragraph' &&
-			container.node.children[region.index] === node
-				? { container: container.node, paragraph: node, snapshots }
+			node.type === 'paragraph' && container.children[index] === node
+				? { container, paragraph: node, snapshots }
 				: undefined;
 
 		try {
@@ -230,19 +219,14 @@ async function layOutDocument(
 				formattedNodes
 			);
 
-			const prefixWidth = layout && orderedWidths.get(container.node);
+			const prefixWidth = layout && orderedWidths.get(container);
 
 			if (prefixWidth !== undefined && needsWidthCheck) {
 				listScopes.push({ prefixWidth, region, tag: nodes[0]! });
 			}
 		} catch (error: unknown) {
 			// Failures confined to individual inline regions can share a retry.
-			const failures = rejectLayout(
-				error,
-				container.node,
-				decisions,
-				region
-			);
+			const failures = rejectLayout(error, container, decisions, region);
 
 			if (!getLayoutNode(error)) {
 				return [...failures, ...rejections];
@@ -256,12 +240,8 @@ async function layOutDocument(
 	if (rejections.length > 0 || decisions.document.fragments.length === 0) {
 		return rejections;
 	}
-	return checkPrintedRegions(
-		root,
-		decisions,
-		options,
-		print,
-		checkListWidths.bind(undefined, state, listScopes)
+	return checkPrintedRegions(root, decisions, options, print, async (trial) =>
+		checkListWidths(decisions, options, listScopes, trial)
 	);
 }
 
@@ -322,8 +302,8 @@ function* listBlockScopes(
 					continue;
 				}
 
-				// Only check the first marker after prose. A later marker
-				// and even a template before it may be inside raw HTML.
+				// Only check the first marker after prose. A later marker and
+				// even a template before it may be inside raw HTML.
 				if (itemIndex === 0 && firstList) {
 					followsProse &&=
 						(ordered && start !== 1) ||
@@ -376,11 +356,12 @@ function* listBlockScopes(
 }
 
 /**
- * Rechecks HTML whose available width changes with ordered list
- * alignment. Prettier uses the trial print’s columns on the next pass.
+ * Rechecks HTML whose available width changes with ordered list alignment.
+ * Prettier uses the trial print’s columns on the next pass.
  */
 async function checkListWidths(
-	{ decisions, options }: ScopeState,
+	decisions: LayoutDecisions,
+	options: ParserOptions,
 	listScopes: ListScope[],
 	{ inlineStarts, offsets, root, text }: Trial
 ): Promise<LayoutRejections> {
@@ -409,12 +390,12 @@ async function checkListWidths(
 	// Retry layout once for all items affected by realignment.
 	const rejections: LayoutRejections = [];
 
-	for (const entry of listScopes) {
-		// When the marker changes width, a line break can leave a tag alone
-		// on its line. Let Prettier wrap that paragraph with the original tags.
-		if ('region' in entry) {
-			const { prefixWidth, region } = entry;
-			const paragraph = inlineStarts.get(offsets.get(entry.tag))!.block;
+	for (const scope of listScopes) {
+		// When the marker changes width, a line break can leave a tag alone on
+		// its line. Let Prettier wrap that paragraph with the original tags.
+		if ('region' in scope) {
+			const { prefixWidth, region } = scope;
+			const paragraph = inlineStarts.get(offsets.get(scope.tag))!.block;
 
 			if (widths.get(paragraph.position!.start.offset!) !== prefixWidth) {
 				rejections.push({
@@ -428,7 +409,6 @@ async function checkListWidths(
 			continue;
 		}
 
-		const { container, orderedDepth, scope } = entry;
 		const block = scope.children.find((child) =>
 			scope.formattedNodes.has(child)
 		);
@@ -441,7 +421,7 @@ async function checkListWidths(
 		try {
 			// Aligning an outer marker can move the next list to a tab stop.
 			// Its final width may still change after the trial print.
-			if (orderedDepth > 1 && isHTMLNode(block)) {
+			if (scope.orderedDepth > 1 && isHTMLNode(block)) {
 				reportUnsafeLayout(block);
 			}
 
@@ -450,13 +430,17 @@ async function checkListWidths(
 				options
 			);
 
-			for (const [node, { value }] of values) {
+			for (const [node, value] of values) {
 				if (node.value !== value) {
 					reportUnsafeLayout(node);
 				}
 			}
 		} catch (error: unknown) {
-			for (const rejection of rejectLayout(error, container, decisions)) {
+			for (const rejection of rejectLayout(
+				error,
+				scope.container,
+				decisions
+			)) {
 				rejections.push(rejection);
 			}
 		}

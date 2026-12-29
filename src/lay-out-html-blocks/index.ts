@@ -1,5 +1,4 @@
 import type { ParserOptions } from 'prettier';
-import type { BlockReading } from '../markdown-html-blocks/index.ts';
 import type { AST } from '../types/index.ts';
 import findTagEnd from '../find-tag-end/index.ts';
 import createHTMLFormatter from '../format-html/index.ts';
@@ -16,8 +15,6 @@ import {
 } from '../report-error/index.ts';
 import { readHTMLBlockText } from '../slice-markdown-source/index.ts';
 import createSkeletonFormatter, { isHTMLNode } from './format-skeleton.ts';
-
-type FormattedBlock = { reading: BlockReading; value: string };
 
 // GFM can recognize a list where Prettier reads a paragraph or heading.
 export const PROSE_LIST_MARKER_PATTERN = /^(?:[*+-]|\d{1,9}[).])(?=[\t\n ]|$)/u;
@@ -43,8 +40,8 @@ export default async function layOutHTMLBlocks(
 		const previous = children[index - 1];
 
 		if (!isHTMLNode(node)) {
-			// GFM can keep a list open across an adjacent line of text
-			// or start one at a marker that Prettier reads as prose.
+			// GFM can keep a list open across an adjacent line of text or start
+			// one at a marker that Prettier reads as prose.
 			const start = node.position?.start;
 
 			if (
@@ -88,11 +85,11 @@ export default async function layOutHTMLBlocks(
 
 		const formatted = values.get(node);
 
-		if (!formatted) {
+		if (formatted === undefined) {
 			continue;
 		}
 
-		const { reading } = formatted;
+		const reading = readHTMLBlocks(formatted);
 		const source = readHTMLBlockText(node);
 		const original = readHTMLBlocks(source);
 		const next = children[index + 1];
@@ -112,7 +109,7 @@ export default async function layOutHTMLBlocks(
 			// blocks that stay on one line. Changing line breaks or
 			// indentation can hide a link definition inside raw HTML.
 			(scope.ambiguousList === true &&
-				(/^[\t ]|\n/.test(source) || formatted.value.includes('\n'))) ||
+				(/^[\t ]|\n/.test(source) || formatted.includes('\n'))) ||
 			!formsHTMLBlocks(reading, canStayOpen ? reading : original)
 		) {
 			// Reject the affected regions together so one retry can recheck the
@@ -136,7 +133,7 @@ export default async function layOutHTMLBlocks(
 		reportUnsafeLayout(boundary);
 	}
 
-	for (const [node, { value }] of values) {
+	for (const [node, value] of values) {
 		node.value = value;
 		scope.formattedNodes.add(node);
 	}
@@ -150,15 +147,30 @@ export default async function layOutHTMLBlocks(
 export async function formatFragments(
 	scope: AST.BlockScope,
 	options: ParserOptions
-): Promise<ReadonlyMap<AST.HTMLNode, FormattedBlock>> {
-	const formattingOptions = getScopeOptions(scope, options);
+): Promise<ReadonlyMap<AST.HTMLNode, string>> {
+	// The Markdown container prefixes occupy part of every line.
+	const width =
+		typeof options.htmlFragmentPrintWidth === 'number'
+			? options.htmlFragmentPrintWidth
+			: options.printWidth;
+	const formattingOptions = {
+		...options,
+		htmlFragmentPrintWidth: undefined,
+		printWidth: Math.max(width - scope.prefixWidth, 0),
+	};
 	const format = createSkeletonFormatter(scope, formattingOptions);
 	const broken = new Set<AST.HTMLNode>();
 	let formatted = await format(broken);
 
 	// Expand fragments whose first tag needs a line of its own.
 	for (const [node, value] of formatted) {
-		if (needsExpandedLayout(scope, node, value)) {
+		if (scope.ignoredNodes.has(node)) {
+			continue;
+		}
+
+		const end = firstTagEnd(value);
+
+		if (end !== undefined && /^[^\n]*\S/.test(value.slice(end))) {
 			broken.add(node);
 		}
 	}
@@ -167,68 +179,32 @@ export async function formatFragments(
 		formatted = await format(broken);
 	}
 
-	const values = new Map<AST.HTMLNode, FormattedBlock>();
-
 	for (const [node, text] of formatted) {
 		// Let Prettier print protected source and standalone ignore directives.
 		if (
 			scope.ignoredNodes.has(node) ||
 			getIgnoreCommentKind(node) !== undefined
 		) {
-			continue;
+			formatted.delete(node);
+		} else {
+			formatted.set(node, await joinFirstTag(text, formattingOptions));
 		}
-
-		const value = await joinFirstTag(text, formattingOptions);
-		values.set(node, { reading: readHTMLBlocks(value), value });
 	}
 
-	return values;
+	return formatted;
 }
 
 /**
- * Narrows the formatting width by the Markdown container prefixes that precede
- * each line of the scope.
+ * Returns the end of the first tag if it must occupy its own line.
  */
-function getScopeOptions(
-	scope: Pick<AST.BlockScope, 'prefixWidth'>,
-	options: ParserOptions
-): ParserOptions {
-	const { htmlFragmentPrintWidth, printWidth } = options;
-	const width =
-		typeof htmlFragmentPrintWidth === 'number'
-			? htmlFragmentPrintWidth
-			: printWidth;
-
-	return {
-		...options,
-		htmlFragmentPrintWidth: undefined,
-		printWidth: Math.max(width - scope.prefixWidth, 0),
-	};
+function firstTagEnd(value: string): number | undefined {
+	return needsCompleteTagLine(value) ? findTagEnd(value, 0) : undefined;
 }
 
 /**
- * Checks whether a fragment needs Prettier’s expanded layout because its first
- * tag shares a line with content, which would turn the block into a paragraph.
+ * Checks whether GFM can read a separate Prettier block as part of the
+ * preceding paragraph.
  */
-function needsExpandedLayout(
-	scope: AST.BlockScope,
-	node: AST.HTMLNode,
-	value: string
-): boolean {
-	if (scope.ignoredNodes.has(node) || !needsCompleteTagLine(value)) {
-		return false;
-	}
-
-	const tagEnd = findTagEnd(value, 0);
-	const lineEnd = value.indexOf('\n', tagEnd);
-
-	return (
-		tagEnd !== undefined &&
-		/\S/.test(value.slice(tagEnd, lineEnd === -1 ? undefined : lineEnd))
-	);
-}
-
-/** Prettier can split these blocks from a paragraph that GFM keeps open. */
 export function canContinueProse(node: AST.Node): boolean {
 	return (
 		node.type === 'footnoteDefinition' ||
@@ -256,14 +232,9 @@ async function joinFirstTag(
 	value: string,
 	options: ParserOptions
 ): Promise<string> {
-	if (!needsCompleteTagLine(value)) {
-		return value;
-	}
+	const tagEnd = firstTagEnd(value);
 
-	const tagEnd = findTagEnd(value, 0);
-	const firstLineEnd = value.indexOf('\n');
-
-	if (tagEnd === undefined || firstLineEnd === -1 || tagEnd <= firstLineEnd) {
+	if (tagEnd === undefined || !value.slice(0, tagEnd).includes('\n')) {
 		return value;
 	}
 
@@ -289,21 +260,8 @@ async function joinFirstTag(
  * Collapses runs of whitespace outside quoted attribute values to one space.
  */
 function joinTagLines(tag: string): string {
-	let joined = '';
-	let quote: string | undefined;
-
-	for (const character of tag) {
-		if (quote) {
-			joined += character;
-			quote = character === quote ? undefined : quote;
-		} else if (/\s/.test(character)) {
-			joined += joined.endsWith(' ') ? '' : ' ';
-		} else {
-			joined += character;
-			quote =
-				character === '"' || character === "'" ? character : undefined;
-		}
-	}
-
-	return joined;
+	return tag.replaceAll(
+		/("[^"]*"?|'[^']*'?)|\s+/gu,
+		(_, quoted: string | undefined) => quoted ?? ' '
+	);
 }
