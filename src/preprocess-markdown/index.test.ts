@@ -6,8 +6,9 @@ import * as pluginHTML from 'prettier/plugins/html';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
 import { assert, expect, onTestFinished, test, vi } from 'vite-plus/test';
 import formatWithNotices from '../../tests/utilities/format-with-notices.ts';
+import * as printedBlocks from '../check-printed-regions/blocks.ts';
 import * as printedRegions from '../check-printed-regions/index.ts';
-import * as printedFragments from '../check-printed-regions/printed-fragments/index.ts';
+import * as printedInline from '../check-printed-regions/inline.ts';
 import * as pluginMarkdownHTML from '../index.ts';
 import * as blockLayout from '../lay-out-html-blocks/index.ts';
 import * as inlineLayout from '../lay-out-inline-html/index.ts';
@@ -60,7 +61,7 @@ async function layOutWithoutPrinting(root: AST.RootNode, options = OPTIONS) {
 
 function mockFirstRegionRoleChange() {
 	const findChangedRoles = vi
-		.spyOn(printedFragments, 'findChangedRoles')
+		.spyOn(printedInline, 'findChangedRoles')
 		.mockImplementation((decisions) => [
 			{
 				region: decisions.allRegions[0]!,
@@ -445,7 +446,7 @@ test('restores the document when a repeated role check leaves no region to rejec
 test('rejects remaining regions when a failed role check names only rejected ones', async () => {
 	mockFirstRegionRoleChange();
 	const findChangedBlocks = vi
-		.spyOn(printedFragments, 'findChangedBlocks')
+		.spyOn(printedBlocks, 'findChangedBlocks')
 		.mockReturnValue([]);
 	onTestFinished(() => {
 		findChangedBlocks.mockRestore();

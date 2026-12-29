@@ -11,10 +11,10 @@ import {
 import readRawHTML from '../read-raw-html/index.ts';
 import { getFormatterFailure } from '../report-error/index.ts';
 
-export type LayoutProblem = Extract<Regions.Problem, { kind: 'unsafe-layout' }>;
-
-type LayoutRejection =
-	Extract<Regions.Problem, { kind: 'unformattable' }> | LayoutProblem;
+type LayoutRejection = Extract<
+	Regions.Problem,
+	{ kind: 'unformattable' | 'unsafe-layout' }
+>;
 
 export type LayoutRejections = Array<{
 	problem: LayoutRejection;

@@ -1,5 +1,6 @@
 import type { ParserOptions } from 'prettier';
 import type { TrialPrinter } from '../check-printed-regions/index.ts';
+import type { Trial } from '../check-printed-regions/trial.ts';
 import type {
 	LayoutDecisions,
 	LayoutRejections,
@@ -381,9 +382,7 @@ function* listBlockScopes(
 async function checkListWidths(
 	{ decisions, options }: ScopeState,
 	listScopes: ListScope[],
-	root: AST.RootNode,
-	{ offsets, text }: { offsets: ReadonlyMap<AST.Node, number>; text: string },
-	inlineStarts: ReadonlyMap<number | undefined, { block: AST.Node }>
+	{ inlineStarts, offsets, root, text }: Trial
 ): Promise<LayoutRejections> {
 	if (listScopes.length === 0) {
 		return [];

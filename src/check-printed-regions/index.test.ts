@@ -1,16 +1,14 @@
 import type { ParserOptions } from 'prettier';
-import type { AST } from '../../types/index.ts';
+import type { AST } from '../types/index.ts';
+import type { PrintedMarkdown } from './markers.ts';
 import * as pluginMarkdown from 'prettier/plugins/markdown';
 import { expect, onTestFinished, test, vi } from 'vite-plus/test';
-import decideRegions, { prepareLayout } from '../../decide-regions/index.ts';
-import * as markdownSource from '../../slice-markdown-source/index.ts';
-import {
-	createRoleSentinels,
-	findChangedBlocks,
-	findChangedRoles,
-	indexTrial,
-	locateRoleSentinels,
-} from './index.ts';
+import decideRegions, { prepareLayout } from '../decide-regions/index.ts';
+import * as markdownSource from '../slice-markdown-source/index.ts';
+import { findChangedBlocks } from './blocks.ts';
+import { findChangedRoles } from './inline.ts';
+import { createRoleSentinels, locateRoleSentinels } from './markers.ts';
+import { indexTrial } from './trial.ts';
 
 async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 	return (await pluginMarkdown.parsers.markdown.parse(markdown, {
@@ -19,9 +17,9 @@ async function parseMarkdown(markdown: string): Promise<AST.RootNode> {
 }
 
 async function parseTrial(
-	markdown: string
+	printed: PrintedMarkdown
 ): Promise<ReturnType<typeof indexTrial>> {
-	return indexTrial(await parseMarkdown(markdown), markdown, markdown);
+	return indexTrial(await parseMarkdown(printed.text), printed.text, printed);
 }
 
 async function decideMarkdown(
@@ -37,7 +35,11 @@ async function decideMarkdown(
 test('distinguishes block and inline HTML in a printed footnote', async () => {
 	const markdown =
 		'[^note]: <p>foo</p>\n\n    > <p>bar</p>\n\n    Text <b>baz</b>\n\n    - <div>qux</div>\n';
-	const trial = await parseTrial(markdown);
+	const trial = await parseTrial({
+		text: markdown,
+		offsets: new Map(),
+		paragraphStarts: new Map(),
+	});
 
 	expect(trial.inlineStarts.get(markdown.indexOf('<p>'))?.block.type).toBe(
 		'root'
@@ -55,7 +57,13 @@ test('skips HTML blocks without a position in the trial print', async () => {
 	const root = await parseMarkdown('<p>foo</p>\n');
 	delete root.children[0]!.position;
 
-	expect(indexTrial(root, '', '').blocks).toStrictEqual([]);
+	expect(
+		indexTrial(root, '', {
+			text: '',
+			offsets: new Map(),
+			paragraphStarts: new Map(),
+		}).blocks
+	).toStrictEqual([]);
 });
 
 test('finds inline fragments whose role changes in the formatted document', async () => {
@@ -69,11 +77,7 @@ test('finds inline fragments whose role changes in the formatted document', asyn
 	const findChanges = async (printed: string) => {
 		const located = locateRoleSentinels(printed, sentinels);
 
-		return findChangedRoles(
-			decisions,
-			await parseTrial(located.text),
-			located
-		);
+		return findChangedRoles(decisions, await parseTrial(located));
 	};
 
 	await expect(
@@ -107,7 +111,7 @@ test('finds inline fragments whose role changes in the formatted document', asyn
 	).toStrictEqual(['unsafe-layout']);
 });
 
-test('reports runs of sentinel characters that no sentinel explains as ambiguous', async () => {
+test('flags characters in duplicate or unrecognized sentinels as ambiguous', async () => {
 	const decisions = await decideMarkdown('<div>foo</div>\n\n<p>bar</p>\n');
 	const sentinels = createRoleSentinels(decisions, new Set());
 	const [div, p] = [...sentinels.markers.values()];
@@ -155,11 +159,7 @@ test.each([
 			sentinels
 		);
 
-		const changes = findChangedRoles(
-			decisions,
-			await parseTrial(located.text),
-			located
-		);
+		const changes = findChangedRoles(decisions, await parseTrial(located));
 
 		expect(changes.map(({ problem }) => problem.kind)).toStrictEqual([
 			'unsafe-layout',
@@ -205,11 +205,7 @@ test.each([
 		sentinels
 	);
 
-	const changes = findChangedRoles(
-		decisions,
-		await parseTrial(located.text),
-		located
-	);
+	const changes = findChangedRoles(decisions, await parseTrial(located));
 
 	expect(changes.map(({ problem }) => problem.kind)).toStrictEqual([
 		'unsafe-layout',
@@ -226,11 +222,9 @@ test('reports the first fragment of a region that changes role', async () => {
 	);
 
 	expect(
-		findChangedRoles(
-			decisions,
-			await parseTrial(located.text),
-			located
-		).map(({ problem }) => problem.position)
+		findChangedRoles(decisions, await parseTrial(located)).map(
+			({ problem }) => problem.position
+		)
 	).toStrictEqual([{ column: 5, line: 1, offset: 4 }]);
 });
 
@@ -247,7 +241,7 @@ test('reads the lines of each printed paragraph once for all of its tags', async
 		`${first}${paragraphStartSuffix}foo ${b}<b>bar${closingB}</b>\n${i}<i>baz${closingI}</i> qux${first}\n\n${last}${paragraphStartSuffix}quux ${second}<b>corge${closingSecond}</b>${last}\n`,
 		sentinels
 	);
-	const trial = await parseTrial(located.text);
+	const trial = await parseTrial(located);
 	const readLinesFromContentEdge = vi.spyOn(
 		markdownSource,
 		'readLinesFromContentEdge'
@@ -256,7 +250,7 @@ test('reads the lines of each printed paragraph once for all of its tags', async
 		readLinesFromContentEdge.mockRestore();
 	});
 
-	const changes = findChangedRoles(decisions, trial, located);
+	const changes = findChangedRoles(decisions, trial);
 
 	expect(changes).toStrictEqual([]);
 	expect(readLinesFromContentEdge).toHaveBeenCalledTimes(2);
@@ -268,16 +262,15 @@ test('locates identical fragments by their own sentinels', async () => {
 	);
 	const sentinels = createRoleSentinels(decisions, new Set());
 	const [first, second] = [...sentinels.markers.values()];
-	const { offsets, text } = locateRoleSentinels(
+	const located = locateRoleSentinels(
 		`foo\n\`\`\`\n\n${first}<div>bar</div>\n\nbaz\n\`\`\`\n\n${second}<div>bar</div>\n`,
 		sentinels
 	);
 
 	expect(
-		findChangedBlocks(decisions, await parseTrial(text), {
-			offsets,
-			text,
-		}).map(({ problem }) => problem.position)
+		findChangedBlocks(decisions, await parseTrial(located)).map(
+			({ problem }) => problem.position
+		)
 	).toStrictEqual([{ column: 1, line: 3, offset: 5 }]);
 });
 
@@ -296,15 +289,10 @@ test('distinguishes a terminating line feed from Markdown absorbed by an HTML bl
 	const atEnd = locate('\n');
 	const followedByText = locate('\nfoo\n');
 
-	const endChanges = findChangedBlocks(
-		decisions,
-		await parseTrial(atEnd.text),
-		atEnd
-	);
+	const endChanges = findChangedBlocks(decisions, await parseTrial(atEnd));
 	const textChanges = findChangedBlocks(
 		decisions,
-		await parseTrial(followedByText.text),
-		followedByText
+		await parseTrial(followedByText)
 	);
 
 	expect(endChanges).toStrictEqual([]);
@@ -320,11 +308,7 @@ test('rejects a fragment printed as consecutive HTML blocks', async () => {
 	node.value = '<!-- foo -->\n<div>bar</div>';
 	const printed = locateRoleSentinels(`${marker}${node.value}\n`, sentinels);
 
-	const changes = findChangedBlocks(
-		decisions,
-		await parseTrial(printed.text),
-		printed
-	);
+	const changes = findChangedBlocks(decisions, await parseTrial(printed));
 
 	expect(changes.map(({ problem }) => problem)).toStrictEqual([
 		{ kind: 'unsafe-layout', position: { column: 1, line: 1, offset: 0 } },
@@ -345,18 +329,12 @@ test('defers a following fragment when an HTML block absorbs it', async () => {
 	);
 
 	expect(
-		findChangedBlocks(
-			decisions,
-			await parseTrial(separated.text),
-			separated
-		)
+		findChangedBlocks(decisions, await parseTrial(separated))
 	).toStrictEqual([]);
 	expect(
-		findChangedBlocks(
-			decisions,
-			await parseTrial(adjacent.text),
-			adjacent
-		).map(({ problem }) => problem)
+		findChangedBlocks(decisions, await parseTrial(adjacent)).map(
+			({ problem }) => problem
+		)
 	).toStrictEqual([
 		{ kind: 'unsafe-layout', position: { column: 1, line: 1, offset: 0 } },
 	]);
@@ -372,11 +350,9 @@ test('finds HTML blocks whose lines or container change in the formatted documen
 	const findChanges = async (printed: string) => {
 		const located = locateRoleSentinels(printed, sentinels);
 
-		return findChangedBlocks(
-			decisions,
-			await parseTrial(located.text),
-			located
-		).map(({ problem, region }) => [region.position.line, problem.kind]);
+		return findChangedBlocks(decisions, await parseTrial(located)).map(
+			({ problem, region }) => [region.position.line, problem.kind]
+		);
 	};
 
 	await expect(
@@ -416,11 +392,9 @@ test('reports the first HTML block of a region that formatting reads differently
 
 	const findChanges = async (text: string) => {
 		const located = locateRoleSentinels(text, sentinels);
-		return findChangedBlocks(
-			decisions,
-			await parseTrial(located.text),
-			located
-		).map(({ problem, region }) => [region.position.line, problem.kind]);
+		return findChangedBlocks(decisions, await parseTrial(located)).map(
+			({ problem, region }) => [region.position.line, problem.kind]
+		);
 	};
 
 	await expect(findChanges(printed)).resolves.toStrictEqual([
@@ -443,11 +417,7 @@ test('defers blocks a split fragment absorbs and reports independently moved blo
 	const printed = `- ${outer![1]}${value.replaceAll('\n', '\n  ')}\n    - ${nested![1]}<p>nested</p>\n\n${independent![1]}<p>independent</p>\n`;
 	const located = locateRoleSentinels(printed, sentinels);
 
-	const changes = findChangedBlocks(
-		decisions,
-		await parseTrial(located.text),
-		located
-	);
+	const changes = findChangedBlocks(decisions, await parseTrial(located));
 
 	expect(changes.map(({ problem }) => problem)).toStrictEqual([
 		{ kind: 'unsafe-layout', position: { column: 3, line: 1, offset: 2 } },

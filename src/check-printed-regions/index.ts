@@ -4,16 +4,13 @@ import type {
 	LayoutRejections,
 } from '../decide-regions/index.ts';
 import type { AST } from '../types/index.ts';
-import type { RoleSentinels } from './printed-fragments/index.ts';
+import type { RoleSentinels } from './markers.ts';
+import type { Changes, Trial } from './trial.ts';
 import { parsers as markdownParsers } from 'prettier/plugins/markdown';
-import {
-	createRoleSentinels,
-	findChangedBlocks,
-	findChangedRoles,
-	indexTrial,
-	listUnmarkableRegions,
-	locateRoleSentinels,
-} from './printed-fragments/index.ts';
+import { findChangedBlocks } from './blocks.ts';
+import { findChangedRoles } from './inline.ts';
+import { createRoleSentinels, locateRoleSentinels } from './markers.ts';
+import { describeChanges, indexTrial } from './trial.ts';
 
 export type TrialPrinter = (
 	root: AST.RootNode,
@@ -28,11 +25,7 @@ export default async function checkPrintedRegions(
 	decisions: LayoutDecisions,
 	options: ParserOptions,
 	print: TrialPrinter,
-	checkListWidths: (
-		root: AST.RootNode,
-		printed: ReturnType<typeof locateRoleSentinels>,
-		inlineStarts: ReturnType<typeof indexTrial>['inlineStarts']
-	) => Promise<LayoutRejections>
+	checkListWidths: (trial: Trial) => Promise<LayoutRejections>
 ): Promise<LayoutRejections> {
 	// Exclude characters that also appear outside sentinels in the trial print.
 	const excluded = new Set<string>();
@@ -41,16 +34,14 @@ export default async function checkPrintedRegions(
 	// Each ambiguous trial print excludes at least one more character.
 	for (;;) {
 		const sentinels = createRoleSentinels(decisions, excluded);
+		// Print even without markers so Prettier can report errors.
+		const output = await print(root, sentinels);
 
-		// Without sentinels, the affected regions fall back to plain Prettier.
-		// Print first so Prettier can report its own error if printing fails.
 		if (sentinels.markers.size === 0) {
-			await print(root, sentinels);
-
 			return listUnmarkableRegions(decisions);
 		}
 
-		printed = locateRoleSentinels(await print(root, sentinels), sentinels);
+		printed = locateRoleSentinels(output, sentinels);
 
 		if (printed.ambiguous.size === 0) {
 			break;
@@ -72,21 +63,32 @@ export default async function checkPrintedRegions(
 	].parse(printed.text, {
 		originalText: '',
 	} as ParserOptions)) as AST.RootNode;
-	const trial = indexTrial(
-		formattedRoot,
-		decisions.document.source,
-		printed.text
-	);
-	const changedBlocks = findChangedBlocks(decisions, trial, printed);
+	const trial = indexTrial(formattedRoot, decisions.document.source, printed);
+	const changedBlocks = findChangedBlocks(decisions, trial);
 
 	// Check roles on the next pass. A changed block can absorb later fragments.
 	if (changedBlocks.length > 0) {
 		return changedBlocks;
 	}
 
-	const changes = findChangedRoles(decisions, trial, printed);
+	const changes = findChangedRoles(decisions, trial);
 
-	return changes.length > 0
-		? changes
-		: checkListWidths(formattedRoot, printed, trial.inlineStarts);
+	return changes.length > 0 ? changes : checkListWidths(trial);
+}
+
+/**
+ * Reports each accepted region at its first unprotected fragment if the trial
+ * print has no markers or their positions are unreliable.
+ */
+function listUnmarkableRegions(decisions: LayoutDecisions): LayoutRejections {
+	const changes: Changes = new Map();
+
+	for (const fragment of decisions.checkedFragments) {
+		const region = fragment.region!;
+
+		if (!changes.has(region)) {
+			changes.set(region, fragment);
+		}
+	}
+	return describeChanges(decisions.document, changes);
 }
