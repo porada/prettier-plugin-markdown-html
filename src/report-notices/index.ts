@@ -71,7 +71,11 @@ function describeProblem(problem: Notice): {
 		case 'input':
 			return {
 				position,
-				reason: 'The plugin can’t format this markup in its Markdown context',
+				reason:
+					problem.unmatchedTag &&
+					!/[`\p{C}\p{Z}]/u.test(problem.unmatchedTag)
+						? `No matching closing tag for \`<${problem.unmatchedTag}>\` in this Markdown container’s HTML blocks`
+						: 'The plugin can’t format this markup in its Markdown context',
 			};
 
 		case 'nesting':

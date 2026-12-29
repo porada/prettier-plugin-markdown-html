@@ -200,7 +200,20 @@ function findTagProblems(
 				endFragment !== opening.fragment) ||
 			opening.fragment.protection !== endFragment?.protection
 		) {
-			problems.push({ kind: 'input', position: opening.position });
+			const problem: Regions.Problem = {
+				kind: 'input',
+				position: opening.position,
+			};
+
+			if (
+				unmatched &&
+				opening.fragment.checkedImplicitClosures &&
+				!opening.isSelfClosing
+			) {
+				problem.unmatchedTag = opening.sourceName;
+			}
+
+			problems.push(problem);
 		}
 	}
 

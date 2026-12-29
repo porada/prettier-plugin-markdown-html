@@ -18,6 +18,9 @@ const SPEC_EXAMPLE_OPTIONS = {
 	tabWidth: 4,
 } satisfies Options;
 
+const UNCLOSED_DIV_REASON =
+	'No matching closing tag for `<div>` in this Markdown container’s HTML blocks';
+
 const WRAPPING_OPTIONS = {
 	...SPEC_EXAMPLE_OPTIONS,
 	proseWrap: 'always',
@@ -4621,6 +4624,59 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 	test.each([
 		...[
 			{
+				input: '<Details>\n\nRead the guide.\n\n<br></Details>\n',
+				position: '1:1',
+				reason: 'No matching closing tag for `<Details>` in this Markdown container’s HTML blocks',
+				shape: '`<Details>` in an HTML block and `</Details>` in a paragraph',
+			},
+			{
+				input: '<div>\n<x-café>\n\nRead the guide.\n\n</div>\n',
+				position: '2:1',
+				reason: 'No matching closing tag for `<x-café>` in this Markdown container’s HTML blocks',
+				shape: 'a custom element left open until a later block closes its parent',
+			},
+			{
+				input: '<div>\n\n> Read the guide.\n>\n> </div>\n',
+				position: '1:1',
+				reason: UNCLOSED_DIV_REASON,
+				shape: '`<div>` outside a block quote and `</div>` inside it',
+			},
+			{
+				input: '<p>One\n<p>Two</br></p>\n',
+				position: '1:1',
+				shape: 'an invalid closing tag after an implicitly closed paragraph',
+			},
+			{
+				input: '<ul>\n<li>One\n<li><p><div>Two</div></p></li>\n\n</ul>\n',
+				position: '2:1',
+				shape: 'invalid nesting after an implicitly closed list item',
+			},
+			{
+				input: '<!-- prettier-ignore -->\n<div>\n\n</div>\n',
+				position: '2:1',
+				shape: 'a matched pair with only the opening tag protected',
+			},
+			{
+				input: '<div />\n',
+				position: '1:1',
+				shape: 'a `div` with a self-closing slash',
+			},
+			{
+				input: '<p></p><x-a`b>\n',
+				position: '1:8',
+				shape: 'a tag name containing a backtick',
+			},
+			{
+				input: '<p></p><x-a\u200Db>\n',
+				position: '1:8',
+				shape: 'a tag name containing a zero-width joiner',
+			},
+			{
+				input: '<p></p><Foo\u2028Bar>\n',
+				position: '1:8',
+				shape: 'a tag name containing a line separator',
+			},
+			{
 				input: `<div><!-- prettier-ignore -->${LATER_HTML}`,
 				position: '1:1',
 				shape: 'HTML after an ignored unclosed `div`',
@@ -4660,21 +4716,25 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			{
 				input: '<div>\n\nPlain prose.\n',
 				position: '1:1',
+				reason: UNCLOSED_DIV_REASON,
 				shape: 'prose after an unclosed `div`',
 			},
 			{
 				input: '<div>\n\n<p   class="foo"><!-- prettier-ignore -->bar</p>\n',
 				position: '1:1',
+				reason: UNCLOSED_DIV_REASON,
 				shape: 'ignored HTML after an unclosed `div`',
 			},
 			{
 				input: `<!-- prettier-ignore -->\n<div>${LATER_HTML}`,
 				position: '2:1',
+				reason: UNCLOSED_DIV_REASON,
 				shape: 'HTML after a directive-protected `div`',
 			},
 			{
 				input: `<div>\n\n<span><!-- prettier-ignore --></span>${LATER_HTML}`,
 				position: '1:1',
+				reason: UNCLOSED_DIV_REASON,
 				shape: 'HTML after a `div` and an ignored `span`',
 			},
 			{
@@ -4695,6 +4755,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			{
 				input: '<div   >\n\n<!-- prettier-ignore -->\n<p   >foo\n',
 				position: '1:1',
+				reason: UNCLOSED_DIV_REASON,
 				shape: 'a directive-protected `p` after a `div`',
 			},
 			{
@@ -4715,6 +4776,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			{
 				input: '<!-- prettier-ignore-start -->\n<div>\n<!-- prettier-ignore-end -->\n\nPlain prose.\n',
 				position: '2:1',
+				reason: UNCLOSED_DIV_REASON,
 				shape: 'a range that ends inside an unclosed `div`',
 			},
 			{
@@ -4742,7 +4804,7 @@ Read the <a href="CONTRIBUTING.md">contributing guide</a>.
 			notice: 'one notice',
 			expectedNotices: [
 				[
-					`[prettier-plugin-markdown-html] Skipped HTML formatting (${row.position}). The plugin can’t format this markup in its Markdown context`,
+					`[prettier-plugin-markdown-html] Skipped HTML formatting (${row.position}). ${row.reason ?? 'The plugin can’t format this markup in its Markdown context'}`,
 				],
 			],
 		})),

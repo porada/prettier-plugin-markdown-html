@@ -196,6 +196,8 @@ export declare namespace Regions {
 	export type Fragment = {
 		// For inline HTML, this is the enclosing Markdown block.
 		block: AST.Node | undefined;
+		// Only a successful block parse can rule out an implicit closing tag.
+		checkedImplicitClosures?: boolean;
 		container: Container;
 		// This index locates the fragment’s block within its container.
 		index: number;
@@ -314,7 +316,7 @@ export declare namespace Regions {
 				position: AST.Point;
 		  }
 		| { cause?: unknown; kind: 'unsafe-layout'; position: AST.Point }
-		| { kind: 'input'; position: AST.Point }
+		| { kind: 'input'; position: AST.Point; unmatchedTag?: string }
 		| { kind: 'open-elements'; position: AST.Point };
 
 	export type Suppression = { kind: 'embedded-ignore' };

@@ -292,6 +292,8 @@ async function closeImplicitElements(
 		return;
 	}
 
+	fragment.checkedImplicitClosures = true;
+
 	// Only the last entries can belong to this block. Elements from earlier
 	// blocks still need closing tags. A self-closing slash on a non-void
 	// element causes rejection but doesn’t prevent a later match.
