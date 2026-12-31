@@ -37,7 +37,9 @@
 
 ### Run Benchmarks
 
-Run `pnpm bench` locally to build the plugin and time each [fixture](tests/benchmarks/fixtures) with Vitest. Add a case if the fixtures miss the affected path. Keep the fixtures out of automatic formatting. Give each accepted HTML region a single-quoted attribute so the [benchmark](tests/benchmarks/format.bench.ts) can verify that the plugin formatted it.
+Run `pnpm bench` locally to build the plugin and time each [fixture](tests/benchmarks/fixtures) with Vitest. Add a case if the fixtures miss the affected path. Keep the fixtures out of automatic formatting.
+
+Give each accepted HTML region in the source fixture a single-quoted attribute so the [benchmark](tests/benchmarks/format.bench.ts) can verify that the plugin formatted it. Before timing an already formatted document, check that each build formats the source and preserves the expected output on the next pass. Unchanged text alone doesn’t establish which regions the plugin accepted.
 
 Before editing, save the baseline build. Replace `<baseline-file>` with the absolute path to a temporary `.mjs` file outside the repository. If you expect output or notices to change, use `pnpm bench` in place of `pnpm build` to record the original timings.
 
@@ -55,7 +57,7 @@ After editing, run both builds together. The command rebuilds the current plugin
 BENCHMARK_BASELINE="<baseline-file>" pnpm bench
 ```
 
-The benchmark checks formatting coverage and compares output and notices before timing each case in both orders. A difference in output or notices stops that case. For intentional changes, apply the [formatting coverage rules](#size-and-performance) and compare separate `pnpm bench` runs from before and after the edit.
+The benchmark checks formatting coverage and compares output and notices before timing each case in both orders. A difference in output or notices stops that case. For intentional changes, apply the [formatting coverage rules](#size-and-performance), update the affected expectations, and compare separate `pnpm bench` runs from before and after the edit.
 
 Report the change in median time per document and the variability across runs. Keep results out of version control.
 

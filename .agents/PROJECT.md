@@ -58,7 +58,7 @@ For example, with `printWidth: 30`, `proseWrap: 'always'`, and `tabWidth: 4`, ea
 
 ### Option Definitions
 
-The plugin registers Prettier’s HTML and Markdown options for standalone formatting. When multiple plugins define the same option, Prettier uses the last plugin’s definition across languages unless Prettier core defines the option. Adding this plugin can therefore replace another plugin’s defaults or accepted values, even when formatting an HTML file.
+Prettier uses the last plugin’s definition of each option across languages unless Prettier core defines it. The plugin registers Prettier’s HTML and Markdown options for standalone formatting. Adding this plugin can therefore replace another plugin’s defaults or accepted values, even when formatting an HTML file.
 
 ### Void Closing Tags
 

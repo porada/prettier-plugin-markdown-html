@@ -9,7 +9,10 @@ import TEST_MARKDOWN_INLINE from './fixtures/inline.md?raw';
 import TEST_MARKDOWN_MIXED from './fixtures/mixed.md?raw';
 import TEST_MARKDOWN_NESTED from './fixtures/nested.md?raw';
 import TEST_MARKDOWN_PLAIN from './fixtures/plain.md?raw';
+import TEST_MARKDOWN_PROJECT from './fixtures/project.md?raw';
 import TEST_MARKDOWN_REJECTED from './fixtures/rejected.md?raw';
+
+type FormatResult = Awaited<ReturnType<typeof formatWithNotices>>;
 
 const baselinePath: string | undefined = import.meta.env.BENCHMARK_BASELINE;
 
@@ -24,33 +27,46 @@ const FORMAT_OPTIONS = {
 	tabWidth: 4,
 };
 
+function repeat(text: string, count: number, separator = ''): string {
+	return Array.from({ length: count }, (_, index) =>
+		text.replaceAll('INDEX', String(index + 1))
+	).join(separator);
+}
+
 function listWithFootnote(imageCount: number): string {
-	const images = Array.from(
-		{ length: imageCount },
-		() => "<img src='install.png'> Read the guide."
-	).join('\n\n    ');
+	const images = repeat(
+		"<img src='step-INDEX.png'> Read the guide.",
+		imageCount,
+		'\n\n    '
+	);
 
 	return `- ${images}\n\n    # Install\n\n    [^1]: Run the installer from an empty directory and follow the instructions for your operating system.\n`;
+}
+
+async function checkBaseline(
+	input: string,
+	options: Options,
+	result: FormatResult
+): Promise<Options | undefined> {
+	if (!baseline) {
+		return;
+	}
+
+	const previous = { ...options, plugins: [baseline] };
+	const expectedResult = await formatWithNotices(input, previous);
+
+	expect(result).toStrictEqual(expectedResult);
+
+	return previous;
 }
 
 async function measure(
 	bench: Bench,
 	input: string,
 	options: Options,
-	result: Awaited<ReturnType<typeof formatWithNotices>>
+	result: FormatResult
 ): Promise<void> {
-	const previous = baseline && {
-		...options,
-		plugins: [baseline],
-	};
-
-	if (previous) {
-		const expectedResult = await formatWithNotices(input, previous);
-
-		/* oxlint-disable-next-line vitest/no-conditional-expect */
-		expect(result).toStrictEqual(expectedResult);
-	}
-
+	const previous = await checkBaseline(input, options, result);
 	const notices = new Set(result.notices.map(([message]) => message));
 
 	if (notices.size > 0) {
@@ -69,9 +85,15 @@ async function measure(
 	}
 
 	const candidate = bench('current', async () => format(input, options));
+	const settings = {
+		iterations: 8,
+		time: 500,
+		warmupIterations: 2,
+		warmupTime: 125,
+	};
 
 	if (!previous) {
-		const { latency } = await candidate.run();
+		const { latency } = await candidate.run(settings);
 
 		console.info(`Median ${latency.p50.toFixed(3)} ms`);
 		return;
@@ -84,10 +106,7 @@ async function measure(
 		[reference, candidate],
 		[candidate, reference],
 	] as const) {
-		const results = await bench.compare(first, second, {
-			time: 500,
-			warmupTime: 125,
-		});
+		const results = await bench.compare(first, second, settings);
 		const before = results.get('baseline').latency.p50;
 		const after = results.get('current').latency.p50;
 		const delta = (after / before - 1) * 100;
@@ -97,6 +116,76 @@ async function measure(
 		);
 	}
 }
+
+const readmeWithBadge = TEST_MARKDOWN_PROJECT.replace(
+	'![Build passing](https://example.com/build.svg)',
+	"<img src='https://example.com/build.svg' alt='Build passing' />"
+);
+
+const readmeWithHTML = readmeWithBadge
+	.replace('`Enter`', "<kbd class='key'>Enter</kbd>")
+	.replace('**Export**', "<strong class='button'>Export</strong>")
+	.replace('**Save Preset**', "<strong class='button'>Save Preset</strong>")
+	.replace('`Esc`', "<kbd class='key'>Esc</kbd>");
+
+/* oxlint-disable-next-line vitest/consistent-each-for */
+test.for([
+	{
+		name: 'formats a README without raw HTML',
+		source: TEST_MARKDOWN_PROJECT,
+		regions: 0,
+	},
+	{
+		name: 'formats a README with one HTML region',
+		source: readmeWithBadge,
+		regions: 1,
+	},
+	{
+		name: 'formats a README with five HTML regions',
+		source: readmeWithHTML,
+		regions: 5,
+	},
+	{
+		name: 'preserves a README with five HTML regions on the second pass',
+		source: readmeWithHTML,
+		regions: 5,
+		formatted: true,
+	},
+	{
+		name: 'matches plain Prettier on the second pass over an ordered list with inline tags',
+		source: repeat(
+			"1. Press <kbd title='Step INDEX'>Enter</kbd> to continue.\n",
+			40
+		),
+		regions: 40,
+		formatted: true,
+		proseWrap: 'always' as const,
+	},
+])('$name', async ({ formatted, proseWrap, regions, source }, { bench }) => {
+	const plainOptions = { ...FORMAT_OPTIONS, proseWrap };
+	const options = { ...plainOptions, plugins: [current] };
+
+	// Each region has one opening tag, and only the attribute quotes change.
+	const output = source.replaceAll(/='([^']+)'/g, '="$1"');
+	const first = await formatWithNotices(source, options);
+
+	expect(source.match(/<\w+ [\w-]+='/g) ?? []).toHaveLength(regions);
+	expect(first).toStrictEqual({ notices: [], output });
+
+	if (!formatted) {
+		await measure(bench, source, options, first);
+		return;
+	}
+
+	// The second pass alone can’t show whether the plugin skipped the HTML.
+	await checkBaseline(source, options, first);
+	const second = await formatWithNotices(output, options);
+
+	expect(second).toStrictEqual(first);
+	expect(second.output).toBe(await format(output, plainOptions));
+
+	await measure(bench, output, options, second);
+});
 
 /* oxlint-disable-next-line vitest/consistent-each-for */
 test.for([
@@ -127,12 +216,6 @@ test.for([
 		printWidth: 24,
 		proseWrap: 'always' as const,
 		tabWidth: 5,
-	},
-	{
-		name: 'unchanged inline tags in an ordered list',
-		input: '1. Press <kbd>Enter</kbd> to continue.\n'.repeat(40),
-		notices: 0,
-		proseWrap: 'always' as const,
 	},
 	{
 		name: 'an inline tag in an ordered list that realigns',
@@ -174,7 +257,7 @@ test.for([
 );
 
 test('formats a block after independent block failures', async ({ bench }) => {
-	const failures = '<!-- Comment --> <b  >foo</b>\n\n'.repeat(40);
+	const failures = repeat('<!-- Comment INDEX --> <b  >foo</b>\n\n', 40);
 	const input = `${failures}<div class='bar'>baz</div>\n`;
 	const options = { ...FORMAT_OPTIONS, plugins: [current] };
 	const result = await formatWithNotices(input, options);
@@ -218,8 +301,10 @@ test('formats a preformatted block beside rejected list HTML', async ({
 });
 
 test('formats inline tags between rejected images', async ({ bench }) => {
-	const input =
-		"<img\n  src='foo'>\n\nfoo <b   title='bar'>baz</b>\n\n".repeat(20);
+	const input = repeat(
+		"<img\n  src='image-INDEX.png'>\n\nfoo <b   title='item-INDEX'>baz</b>\n\n",
+		20
+	);
 	const options = { ...FORMAT_OPTIONS, plugins: [current] };
 	const result = await formatWithNotices(input, options);
 	const plain = await format(input, FORMAT_OPTIONS);
@@ -227,7 +312,7 @@ test('formats inline tags between rejected images', async ({ bench }) => {
 	// The plugin summarizes all notices after the first five.
 	expect(result.notices).toHaveLength(6);
 	expect(result.output).toBe(
-		plain.replaceAll("<b   title='bar'>", '<b title="bar">')
+		plain.replaceAll(/<b {3}title='(item-\d+)'>/g, '<b title="$1">')
 	);
 
 	await measure(bench, input, options, result);
@@ -241,7 +326,8 @@ test.for([
 	},
 	{
 		name: 'several tags in unchecked task items',
-		input: "- [ ] Read <b  title='foo'>one</b> and <i  title='bar'>two</i> before <kbd  title='baz'>Enter</kbd>.\n".repeat(
+		input: repeat(
+			"- [ ] Read <b  title='foo-INDEX'>one</b> and <i  title='bar-INDEX'>two</i> before <kbd  title='baz-INDEX'>Enter</kbd>.\n",
 			12
 		),
 	},
